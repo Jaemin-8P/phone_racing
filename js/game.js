@@ -182,7 +182,7 @@ applyGraphics();
 
 // ── 랩 타임
 const lap = { timing: false, start: 0, halfway: false, last: null, best: null };
-const bestKey = `pr-best-${CAR_KEY}-practice`;
+const bestKey = `pr-best-${CAR_KEY}-practice-v${circuit.version || 1}`;
 try { const b = Number(localStorage.getItem(bestKey)); if (b > 0) lap.best = b; } catch (e) {}
 const fmt = (t) => (t == null ? '-:--.---' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`);
 function updateLap(prevIdx, idx, now) {

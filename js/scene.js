@@ -146,10 +146,14 @@ export function buildWorld(scene, track, renderer) {
   const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x6b4a2f }), count);
   const leaves = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: 0x2f6b34, flatShading: true }), count);
   const m4 = new THREE.Matrix4();
+  // 트랙을 감싸는 범위 + 여유 300m 안에 흩뿌린다(트랙 크기가 바뀌어도 맞춰짐)
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const s of samples) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); }
+  x0 -= 300; x1 += 300; y0 -= 300; y1 += 300;
   let placed = 0, tries = 0;
   while (placed < count && tries < 6000) {
     tries++;
-    const x = -500 + r() * 1500, y = -350 + r() * 1300;
+    const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
     const i = track.nearest(x, y);
     if (Math.abs(track.lateral(i, x, y)) < half + 25) continue;
     const sc = 0.7 + r() * 0.8;

@@ -4,6 +4,8 @@
 export const CIRCUITS = {
   practice: {
     name: '연습 서킷',
+    version: 2,                // 모양·크기를 바꾸면 올린다(최고 랩 기록이 따로 저장됨)
+    scale: 0.6,                // 제어점 전체 크기 배율. 1 = 약 3.2km, 0.6 = 약 1.9km
     width: 13,                 // m, 도로 폭
     kerb: 1.4,                 // m, 연석 폭
     // 시계 반대 방향으로 도는 평지 서킷 (단위 m). 0번 근처가 출발선.
@@ -31,7 +33,8 @@ function catmull(p0, p1, p2, p3, t) {
 }
 
 export function buildTrack(def, spacing = 2) {
-  const P = def.points, n = P.length;
+  const k = def.scale || 1;
+  const P = def.points.map(([x, y]) => [x * k, y * k]), n = P.length;
   // 1) 촘촘하게 뽑기
   const dense = [];
   for (let i = 0; i < n; i++) {
