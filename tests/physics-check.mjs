@@ -74,6 +74,20 @@ function check(key) {
   }, { abs: true, tcs: false, speedSteer: false });
   out['TCS 끄고 코너에서 풀악셀 → 미끄러진 시간 (s)'] = driftTime.toFixed(2);
 
+  // 5) 조향 보정 켜고 100km/h에서 핸들 끝까지(키보드처럼): 돌긴 돌되 스핀하지 않아야 함
+  car = new Car(p);
+  car.vx = 100 / 3.6;
+  for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+  car.gear = 3;
+  let spun = false, maxG = 0;
+  run(car, 4, (t, c) => {
+    maxG = Math.max(maxG, Math.abs(c.accelLat) / 9.81);
+    if (Math.abs(Math.atan2(c.lateral, Math.abs(c.forward))) > 0.5) spun = true;
+    return { throttle: 0.35, brake: 0, steer: 1, handbrake: 0 };
+  }, { abs: true, tcs: true, speedSteer: true });
+  out['보정 켜고 100km/h 핸들 끝까지 → 횡가속 (G)'] = maxG.toFixed(2);
+  out['  └ 스핀 여부'] = spun ? '스핀함' : '안정';
+
   return out;
 }
 

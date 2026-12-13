@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Car } from './physics/car.js';
 import { CARS } from './data/cars.js';
 import { buildTrack, CIRCUITS } from './track.js';
-import { buildWorld, buildCar, toV3 } from './scene.js';
+import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
 
@@ -14,7 +14,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { abs: true, tcs: true, speedSteer: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase' };
+const DEFAULTS = { abs: true, tcs: true, speedSteer: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
 })();
@@ -37,12 +37,22 @@ function resetToTrack(i) {
 // ── 화면
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 3000);
-buildWorld(scene, track);
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 12000);
+const world = buildWorld(scene, track, renderer);
 const view = buildCar(params);
 scene.add(view.group);
+
+// 3D 모델 파일이 있으면 자동으로 불러온다: assets/cars/<차 키>.glb (차량 데이터의 model로 바꿀 수 있음)
+const modelUrl = params.model || `assets/cars/${CAR_KEY}.glb`;
+fetch(modelUrl, { method: 'HEAD' })
+  .then((r) => (r.ok ? loadCarModel(modelUrl, params, view) : null))
+  .then((info) => { if (info) console.log('차 모델 불러옴:', modelUrl, '바퀴 부품', info.wheelsFound); })
+  .catch((e) => console.warn('차 모델을 불러오지 못했어요:', e));
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
@@ -57,20 +67,50 @@ function applyGraphics() {
   renderer.domElement.style.imageRendering = settings.style === 'retro' ? 'pixelated' : 'auto';
   camera.fov = settings.fov;
   camera.updateProjectionMatrix();
+  if (renderer.shadowMap.enabled !== settings.shadows) {
+    renderer.shadowMap.enabled = settings.shadows;
+    scene.traverse((o) => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); });
+  }
+  view.fakeShadow.visible = !settings.shadows;
 }
 
 // ── 입력: 키보드(부드럽게 변하는 아날로그 값) + 폰
 const keys = {};
 const kb = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
-function updateKeyboard(dt) {
+// 키보드 페달: 오래 누를수록 세진다(살짝 톡 = 약하게). Shift를 같이 누르면 최대 45%.
+function updateKeyboard(dt, speed) {
   const up = keys.ArrowUp || keys.KeyW, down = keys.ArrowDown || keys.KeyS;
   const left = keys.ArrowLeft || keys.KeyA, right = keys.ArrowRight || keys.KeyD;
-  kb.throttle = approach(kb.throttle, up ? 1 : 0, up ? 3.5 : 7, dt);
-  kb.brake = approach(kb.brake, down ? 1 : 0, down ? 4 : 8, dt);
+  const cap = keys.ShiftLeft || keys.ShiftRight ? 0.45 : 1;
+  kb.throttle = approach(kb.throttle, up ? cap : 0, up ? 1.7 : 6, dt);
+  kb.brake = approach(kb.brake, down ? cap : 0, down ? 1.5 : 8, dt);
   const target = (right ? 1 : 0) - (left ? 1 : 0);
   const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
-  kb.steer = approach(kb.steer, target, target === 0 ? 4 : reversing ? 5 : 2.2, dt);
+  const rateIn = 2.4 / (1 + speed / 25);               // 빠를수록 핸들을 천천히 꺾는다
+  kb.steer = approach(kb.steer, target, target === 0 ? 4 : reversing ? Math.max(2.5, rateIn * 2) : rateIn, dt);
   kb.handbrake = keys.Space ? 1 : 0;
+}
+
+// 게임패드(엑스박스·플스 패드): 트리거가 아날로그라 페달 세기를 섬세하게 조절할 수 있다
+const pad = { active: false, last: 0, throttle: 0, brake: 0, steer: 0, handbrake: 0, prevY: false, prevBack: false };
+function readGamepad(now) {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null;
+  for (const g of list) if (g && g.connected) { gp = g; break; }
+  if (!gp) { pad.active = false; return; }
+  const dz = (x, d = 0.08) => (Math.abs(x) < d ? 0 : Math.sign(x) * (Math.abs(x) - d) / (1 - d));
+  const sx = dz(gp.axes[0] || 0);
+  const val = (i) => (gp.buttons[i] ? gp.buttons[i].value : 0);
+  const pressed = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+  pad.steer = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);   // 가운데는 섬세하게
+  pad.throttle = val(7);                                     // RT / R2
+  pad.brake = val(6);                                        // LT / L2
+  pad.handbrake = pressed(0) ? 1 : 0;                        // A / X
+  if (Math.abs(pad.steer) > 0.02 || pad.throttle > 0.02 || pad.brake > 0.02 || pad.handbrake) pad.last = now;
+  pad.active = now - pad.last < 3000;
+  if (pressed(3) && !pad.prevY) toggleCamera();              // Y / △
+  if (pressed(8) && !pad.prevBack) resetToTrack(track.nearest(car.x, car.y, trackIdx)); // View / Share
+  pad.prevY = pressed(3); pad.prevBack = pressed(8);
 }
 
 const audio = new CarAudio();
@@ -116,7 +156,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 // 설정 창 연결
 function bindSettings() {
-  for (const k of ['abs', 'tcs', 'speedSteer', 'comfort']) {
+  for (const k of ['abs', 'tcs', 'speedSteer', 'comfort', 'shadows']) {
     const el = $('set-' + k);
     el.checked = settings[k];
     el.addEventListener('change', () => {
@@ -215,11 +255,13 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
 
-  updateKeyboard(dt);
+  updateKeyboard(dt, car.speed);
+  readGamepad(now);
   const usePhone = phone.active;
+  const usePad = !usePhone && pad.active;
   const inp = usePhone
     ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
-    : kb;
+    : usePad ? pad : kb;
   const assists = { abs: settings.abs, tcs: settings.tcs, speedSteer: settings.speedSteer };
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
@@ -243,6 +285,7 @@ function frame(now) {
   view.steering.rotation.z = inp.steer * 2.2;
 
   offroad = car.wheels.filter((w) => w.surface === 'grass').length / 4;
+  world.follow(view.group.position);
   updateCamera(dt);
 
   // 소리
@@ -256,12 +299,14 @@ function frame(now) {
   $('rpmFill').style.width = `${clamp(car.rpm / params.redline, 0, 1) * 100}%`;
   $('rpmFill').style.background = car.rpm > params.redline - 600 ? '#ff5c6c' : '#4cc9f0';
   car.wheels.forEach((w, i) => { tireEls[i].style.background = w.fz > 50 ? tireColor(w.rho) : '#555'; });
+  $('thrFill').style.width = `${inp.throttle * 100}%`;
+  $('brkFill').style.width = `${inp.brake * 100}%`;
   if (hudTimer > 0.05) {
     hudTimer = 0;
     $('lapNow').textContent = lap.timing ? fmt(now / 1000 - lap.start) : '출발선을 지나면 시작';
     $('lapLast').textContent = fmt(lap.last);
     $('lapBest').textContent = fmt(lap.best);
-    $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : '키보드 조작';
+    $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : usePad ? '게임패드 조작' : '키보드 조작';
     $('assistAbs').classList.toggle('off', !settings.abs);
     $('assistTcs').classList.toggle('off', !settings.tcs);
     $('drift').hidden = !car.drifting;

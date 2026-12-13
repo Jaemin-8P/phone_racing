@@ -40,6 +40,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #gear { font-size: 40px; font-weight: 800; color: var(--accent); }
 #rpmBar { height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden; margin-top: 6px; }
 #rpmFill { height: 100%; width: 0; background: var(--accent); }
+.pedal { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--dim); }
+.pedal span { width: 48px; }
+.pbar { flex: 1; height: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px; overflow: hidden; }
+#thrFill { height: 100%; width: 0; background: var(--good); }
+#brkFill { height: 100%; width: 0; background: var(--bad); }
 
 #drift { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
   letter-spacing: 0.2em; color: #ffd166; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
@@ -47,7 +52,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 #fps { position: absolute; top: 60px; right: 18px; font-size: 11px; color: var(--dim); }
 #help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--dim);
-  background: var(--panel); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+  background: var(--panel); padding: 6px 12px; border-radius: 12px; max-width: calc(100% - 520px); text-align: center; }
 
 #start, .modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(8, 10, 14, 0.55); }

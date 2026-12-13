@@ -92,9 +92,20 @@ export class Car {
     if (this.dir < 0) { throttle = inp.brake; brake = inp.throttle; }
 
     // ── 조향
-    let maxSteer = p.maxSteer;
-    if (assists.speedSteer) maxSteer = p.maxSteer / (1 + Math.abs(u) / p.steerSpeedRef);
-    const delta = -clamp(inp.steer, -1, 1) * maxSteer;   // 입력 +(오른쪽) → 바퀴각 −
+    // 조향 보정이 켜져 있으면 '앞바퀴가 그립 한계 근처까지만' 꺾이게 제한한다.
+    // (그 속도에서 최대 그립으로 돌 때 필요한 각도 + 타이어 최대 그립 각도)
+    // 키보드처럼 끝까지 꺾는 입력에서도 앞바퀴가 과하게 미끄러지지 않는다.
+    // 차가 미끄러지는 중이면 카운터 방향으로는 미끄러진 각도만큼 더 꺾을 수 있다.
+    const want = -clamp(inp.steer, -1, 1);                // 입력 +(오른쪽) → 바퀴각 −
+    let limit = p.maxSteer;
+    if (assists.speedSteer) {
+      const uu = Math.max(Math.abs(u), 1);
+      const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * 1.15;
+      const beta = Math.atan2(v, uu);                    // 차체 미끄럼각(+: 진행 방향이 차 머리보다 왼쪽)
+      const counter = want !== 0 && Math.sign(want) === Math.sign(beta) ? Math.abs(beta) : 0;
+      limit = Math.min(p.maxSteer, grip + counter);
+    }
+    const delta = want * limit;
     this.delta = delta;
 
     // ── 공력

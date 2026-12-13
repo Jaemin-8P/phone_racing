@@ -9,7 +9,10 @@
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
 </script>
 </head>
 <body>
@@ -41,12 +44,14 @@
   <div id="speedBox" class="panel">
     <div class="speedRow"><span id="speed">0</span><span class="unit">km/h</span><span id="gear">1</span></div>
     <div id="rpmBar"><div id="rpmFill"></div></div>
+    <div class="pedal"><span>악셀</span><div class="pbar"><div id="thrFill"></div></div></div>
+    <div class="pedal"><span>브레이크</span><div class="pbar"><div id="brkFill"></div></div></div>
   </div>
 
   <div id="drift" hidden>DRIFT</div>
   <div id="msg"></div>
   <div id="fps"></div>
-  <div id="help">W/↑ 악셀 · S/↓ 브레이크(멈춘 뒤 계속 누르면 후진) · A/D ←/→ 핸들 · Space 사이드브레이크 · C 시점 · R 트랙 복귀</div>
+  <div id="help">W/↑ 악셀 · S/↓ 브레이크(오래 누를수록 셈, 멈춘 뒤 계속 누르면 후진) · Shift 같이 누르면 절반 세기 · A/D 핸들 · Space 사이드 · C 시점 · R 복귀 · 게임패드 지원</div>
 </div>
 
 <div id="start">
@@ -54,7 +59,8 @@
     <h1>폰 레이서</h1>
     <p class="sub">연습 서킷 · Mazda MX-5</p>
     <ul>
-      <li><b>키보드</b>: W/↑ 악셀, S/↓ 브레이크, A/D 또는 ←/→ 핸들, Space 사이드브레이크</li>
+      <li><b>키보드</b>: W/↑ 악셀, S/↓ 브레이크, A/D 또는 ←/→ 핸들, Space 사이드브레이크. 페달은 오래 누를수록 세지고, Shift를 같이 누르면 절반 세기</li>
+      <li><b>게임패드</b>: 연결하면 바로 인식돼요. RT 악셀, LT 브레이크, 왼쪽 스틱 핸들, A 사이드, Y 시점</li>
       <li><b>폰</b>: P를 눌러 QR을 아이폰 카메라로 찍으세요 (같은 와이파이 권장)</li>
       <li>무리하면 미끄러져요. 오른쪽 아래 타이어 색이 빨개지면 한계를 넘은 거예요</li>
     </ul>
@@ -79,7 +85,7 @@
     <h3>보조 장치 (실제 차처럼 켜고 끄기)</h3>
     <label><input type="checkbox" id="set-abs"> ABS (급제동 때 바퀴 잠김 방지)</label>
     <label><input type="checkbox" id="set-tcs"> TCS (출발·코너 탈출 때 헛바퀴 방지 · 드리프트하려면 끄기)</label>
-    <label><input type="checkbox" id="set-speedSteer"> 고속 조향 보정 (빠를수록 핸들을 덜 꺾이게)</label>
+    <label><input type="checkbox" id="set-speedSteer"> 조향 보정 (앞바퀴가 그립 한계까지만 꺾이게 · 미끄러질 땐 카운터 허용)</label>
     <h3>멀미 방지</h3>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
     <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>
@@ -93,6 +99,7 @@
         <option value="low">많이 낮춤</option>
       </select>
     </label>
+    <label><input type="checkbox" id="set-shadows"> 그림자</label>
     <label class="range">그래픽 스타일
       <select id="set-style">
         <option value="normal">기본</option>

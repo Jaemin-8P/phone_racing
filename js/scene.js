@@ -1,6 +1,7 @@
 // 화면 만들기(Three.js): 서킷, 주변, 차 모델.
 // 물리 좌표 (x, y) → 화면 좌표 (x, 높이, -y)
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
 
 export const toV3 = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
 
@@ -53,15 +54,37 @@ function strip(track, from, to, h, colorFn) {
   return geo;
 }
 
-export function buildWorld(scene, track) {
+export function buildWorld(scene, track, renderer) {
   const { samples, N, half, def } = track;
 
-  scene.background = new THREE.Color(0x9cc7e8);
-  scene.fog = new THREE.Fog(0x9cc7e8, 250, 1400);
-  scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a6b3a, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-  sun.position.set(-300, 500, 200);
-  scene.add(sun);
+  // 하늘: 실제 대기 산란을 계산하는 하늘 + 그 하늘로 만든 주변광(차 도장에 비침)
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 38), THREE.MathUtils.degToRad(150));
+  const makeSky = () => {
+    const sky = new Sky();
+    sky.scale.setScalar(10000);
+    const u = sky.material.uniforms;
+    u.turbidity.value = 2.5; u.rayleigh.value = 2.2; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.8;
+    u.sunPosition.value.copy(sunDir);
+    return sky;
+  };
+  scene.add(makeSky());
+  if (renderer) {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new THREE.Scene();
+    envScene.add(makeSky());
+    scene.environment = pmrem.fromScene(envScene).texture;
+    scene.environmentIntensity = 0.8;
+  }
+  scene.fog = new THREE.Fog(0xc9dcec, 300, 1600);
+  scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a6b3a, 0.35));
+  const sun = new THREE.DirectionalLight(0xfff4e0, 2.6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 700;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.03;
+  scene.add(sun, sun.target);
 
   // 잔디: 결이 있는 텍스처라 속도감이 난다
   const grass = new THREE.Mesh(
@@ -69,6 +92,7 @@ export function buildWorld(scene, track) {
     new THREE.MeshStandardMaterial({ map: noiseTexture(128, [86, 132, 64], 40, 400), roughness: 1 })
   );
   grass.rotation.x = -Math.PI / 2;
+  grass.receiveShadow = true;
   scene.add(grass);
 
   // 아스팔트
@@ -78,7 +102,9 @@ export function buildWorld(scene, track) {
   const uv = [];
   for (let i = 0; i <= N; i++) { const v = i * 0.25; uv.push(0, v, 4, v); }
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  scene.add(new THREE.Mesh(roadGeo, asphaltMat));
+  const road = new THREE.Mesh(roadGeo, asphaltMat);
+  road.receiveShadow = true;
+  scene.add(road);
 
   // 흰 가장자리 선
   const lineMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
@@ -134,6 +160,7 @@ export function buildWorld(scene, track) {
     placed++;
   }
   trunks.count = leaves.count = placed;
+  trunks.castShadow = leaves.castShadow = true;
   scene.add(trunks, leaves);
 
   // 코너 앞 거리 표지판(100m 단위)으로 제동 지점 잡기
@@ -146,9 +173,19 @@ export function buildWorld(scene, track) {
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 1.6), boardMat);
       b.position.copy(toV3(s.x + s.nx * side * (half + 5), s.y + s.ny * side * (half + 5), 1));
       b.rotation.y = Math.atan2(s.ty, s.tx);
+      b.castShadow = true;
       scene.add(b);
     }
   }
+
+  // 그림자는 차 주변만 선명하게: 해가 차를 따라다닌다
+  return {
+    sun,
+    follow(pos) {
+      sun.target.position.copy(pos);
+      sun.position.copy(pos).addScaledVector(sunDir, 300);
+    },
+  };
 }
 
 // 로우폴리 차 모델 (앞 = +X)
@@ -160,16 +197,18 @@ export function buildCar(p) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x1d2a33, roughness: 0.1, metalness: 0.5 });
   const L = p.length, W = p.width;
+  const procedural = new THREE.Group();   // 기본 상자 모델(3D 모델 파일을 넣으면 숨김)
+  body.add(procedural);
 
   const lower = new THREE.Mesh(new THREE.BoxGeometry(L, 0.42, W), paint);
   lower.position.y = 0.42;
-  body.add(lower);
+  procedural.add(lower);
   const hood = new THREE.Mesh(new THREE.BoxGeometry(L * 0.38, 0.14, W * 0.92), paint);
   hood.position.set(L * 0.27, 0.68, 0);
-  body.add(hood);
+  procedural.add(hood);
   const deck = new THREE.Mesh(new THREE.BoxGeometry(L * 0.22, 0.16, W * 0.92), paint);
   deck.position.set(-L * 0.37, 0.69, 0);
-  body.add(deck);
+  procedural.add(deck);
   // 지붕·유리: 차 안 시점에서는 숨긴다
   const exterior = new THREE.Group();
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(L * 0.3, 0.42, W * 0.82), dark);
@@ -179,14 +218,14 @@ export function buildCar(p) {
   screen.position.set(L * 0.06, 0.86, 0);
   screen.rotation.z = -0.6;
   exterior.add(screen);
-  body.add(exterior);
+  procedural.add(exterior);
   for (const z of [-W * 0.33, W * 0.33]) {
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xfff6d8 }));
     lamp.position.set(L / 2 + 0.01, 0.52, z);
-    body.add(lamp);
+    procedural.add(lamp);
     const tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.28), new THREE.MeshBasicMaterial({ color: 0xa50f15 }));
     tail.position.set(-L / 2 - 0.01, 0.55, z);
-    body.add(tail);
+    procedural.add(tail);
   }
 
   // 그림자 대신 바닥의 어두운 판
@@ -194,6 +233,7 @@ export function buildCar(p) {
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.05;
   car.add(shadow);
+  procedural.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
   // 바퀴
   const R = p.wheelRadius;
@@ -209,6 +249,7 @@ export function buildCar(p) {
     const spin = new THREE.Group();
     const t = new THREE.Mesh(tireGeo, tireMat);
     const rim = new THREE.Mesh(new THREE.BoxGeometry(R * 1.2, R * 0.25, 0.22), rimMat);
+    t.castShadow = true;
     spin.add(t, rim);
     pivot.add(spin);
     car.add(pivot);
@@ -243,5 +284,50 @@ export function buildCar(p) {
 
   // 왼쪽 운전석(z = -0.37)
   const eye = new THREE.Vector3(-L * 0.16, 1.12, -0.37);
-  return { group: car, body, wheels, cockpit, exterior, steering: tilt, eye };
+  return { group: car, body, wheels, cockpit, exterior, procedural, fakeShadow: shadow, steering: tilt, eye };
+}
+
+// 3D 모델 파일(GLB/glTF) 불러와서 차 크기에 자동으로 맞추기
+// - 가로 방향 중 긴 축을 앞뒤로 돌리고, 길이를 실제 차 길이에 맞추고, 바닥에 붙인다
+// - 이름에 wheel/tire/rim이 들어간 부품이 4개 이상이면 그건 숨기고 게임의 바퀴(돌고 꺾이는)를 쓴다
+// - 앞뒤가 반대로 서 있으면 차량 데이터에 modelYaw: 180 을 넣는다
+export async function loadCarModel(url, p, view) {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const model = gltf.scene;
+  const holder = new THREE.Group();
+  holder.add(model);
+
+  const wheelParts = [];
+  model.traverse((o) => {
+    if (o.isMesh) {
+      const names = `${o.name} ${o.parent ? o.parent.name : ''}`;
+      if (/wheel|tire|tyre|rim/i.test(names) && !/steering/i.test(names)) wheelParts.push(o);
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+
+  let box = new THREE.Box3().setFromObject(holder);
+  let size = box.getSize(new THREE.Vector3());
+  if (size.z > size.x) model.rotation.y = Math.PI / 2;
+  model.rotation.y += THREE.MathUtils.degToRad(p.modelYaw || 0);
+  box = new THREE.Box3().setFromObject(holder);
+  size = box.getSize(new THREE.Vector3());
+  model.scale.multiplyScalar(p.length / size.x);
+  box = new THREE.Box3().setFromObject(holder);
+  const c = box.getCenter(new THREE.Vector3());
+  model.position.x -= c.x;
+  model.position.z -= c.z;
+  model.position.y -= box.min.y;
+
+  view.procedural.visible = false;
+  view.body.add(holder);
+  view.model = holder;
+  if (wheelParts.length >= 4) {
+    for (const w of wheelParts) w.visible = false;      // 게임 바퀴로 대체(돌고 꺾임)
+  } else {
+    for (const w of view.wheels) w.pivot.visible = false; // 모델 바퀴를 그대로 보여줌
+  }
+  return { wheelsFound: wheelParts.length };
 }
