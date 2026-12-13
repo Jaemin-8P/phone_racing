@@ -44,6 +44,23 @@ export class CarAudio {
     noise().connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.master);
   }
 
+  // 벽 충돌: 세기(속도 변화 m/s)에 따라 '쿵' 소리
+  hit(strength) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (this._lastHit && t - this._lastHit < 0.12) return;
+    this._lastHit = t;
+    const len = 0.35;
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.06));
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500 + Math.min(1, strength / 8) * 1800;
+    const g = ctx.createGain(); g.gain.value = Math.min(1, 0.15 + strength / 10);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t);
+  }
+
   // slip: 네 바퀴 중 가장 큰 rho(1 = 그립 한계), offroad: 0~1
   update(rpm, throttle, slip, speed, offroad) {
     if (!this.ctx) return;

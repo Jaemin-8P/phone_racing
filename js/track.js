@@ -4,16 +4,18 @@
 export const CIRCUITS = {
   practice: {
     name: '연습 서킷',
-    version: 2,                // 모양·크기를 바꾸면 올린다(최고 랩 기록이 따로 저장됨)
-    scale: 0.6,                // 제어점 전체 크기 배율. 1 = 약 3.2km, 0.6 = 약 1.9km
-    width: 13,                 // m, 도로 폭
-    kerb: 1.4,                 // m, 연석 폭
-    // 시계 반대 방향으로 도는 평지 서킷 (단위 m). 0번 근처가 출발선.
+    version: 3,                // 모양·크기를 바꾸면 올린다(최고 랩 기록이 따로 저장됨)
+    scale: 1,                  // 제어점 전체 크기 배율
+    width: 11,                 // m, 도로 폭
+    kerb: 1.2,                 // m, 연석 폭
+    runoff: { straight: 6, outside: 12, inside: 3 },   // m, 연석 바깥 ~ 방호벽 사이 여유(코너 바깥은 자갈밭)
+    pitWall: [0, 172],         // m(출발선부터 거리): 이 구간 안쪽 벽에도 철망(피트 벽)
+    grandstand: [28, 148],     // m: 메인 직선 바깥 관중석
+    // 시계 반대 방향으로 도는 평지 서킷, 약 700m (단위 m). 0번 근처가 출발선.
+    // 175m 메인 직선 → 1번 고속 좌코너 → S자 → 긴 좌코너 → 좌·우 연속 → 마지막 좌코너
     points: [
-      [0, 0], [300, 0], [600, 0], [720, 40], [760, 140], [700, 240],
-      [560, 280], [420, 260], [330, 330], [360, 450], [480, 520], [600, 600],
-      [560, 700], [420, 690], [250, 600], [100, 520], [-60, 420], [-150, 300],
-      [-120, 180], [-160, 80], [-100, 10],
+      [0, 0], [90, 0], [175, 0], [214, 12], [226, 46], [205, 77], [167, 82], [136, 68],
+      [108, 60], [86, 78], [70, 110], [34, 125], [-4, 108], [-14, 74], [-40, 50], [-45, 18], [-30, 2], [-12, 0],
     ],
   },
 };
@@ -22,6 +24,7 @@ const SURF = {
   asphalt: { mu: 1.0, roll: 1, name: 'asphalt' },
   kerb: { mu: 0.9, roll: 1.5, name: 'kerb' },
   grass: { mu: 0.55, roll: 8, name: 'grass' },
+  gravel: { mu: 0.5, roll: 40, name: 'gravel' },   // 자갈밭: 바퀴가 파묻혀 빨리 느려진다
 };
 
 function catmull(p0, p1, p2, p3, t) {
@@ -76,7 +79,9 @@ export function buildTrack(def, spacing = 2) {
   }
 
   const half = def.width / 2;
+  const walls = buildWalls(samples, N, spacing, def, half);
   const track = {
+    ...walls,                  // wallL/wallR: 중심선에서 방호벽 안쪽 면까지 거리, gravelL/R, fenceL/R
     def, samples, N, length: N * spacing, half,
     // 가장 가까운 중심선 점 찾기(hint 근처만 탐색해서 빠르게)
     nearest(x, y, hint = -1) {
@@ -95,11 +100,68 @@ export function buildTrack(def, spacing = 2) {
       return (x - s.x) * s.nx + (y - s.y) * s.ny;
     },
     surfaceAt(i, x, y) {
-      const d = Math.abs(this.lateral(i, x, y));
+      const lat = this.lateral(i, x, y), d = Math.abs(lat);
       if (d <= half) return SURF.asphalt;
       if (d <= half + def.kerb) return SURF.kerb;
-      return SURF.grass;
+      return (lat > 0 ? this.gravelL[i] : this.gravelR[i]) ? SURF.gravel : SURF.grass;
     },
   };
   return track;
+}
+
+// ── 방호벽 위치 계산
+// 연석 바깥에 여유 공간(런오프)을 두고 벽을 세운다. 코너 바깥은 넓게(자갈밭), 안쪽은 좁게.
+// 1) 코너 안쪽 벽은 코너 반지름보다 안쪽으로 못 들어가게 제한(벽이 꼬이지 않게)
+// 2) 다른 구간 도로에 닿지 않게 제한
+// 3) 앞뒤로 부드럽게 이어지게 다듬기
+// 시계 반대 방향 서킷이라 진행 방향 오른쪽(R)이 항상 서킷 바깥 = 철망 펜스.
+function buildWalls(samples, N, spacing, def, half) {
+  const ro = def.runoff || { straight: 6, outside: 12, inside: 3 };
+  const edge = half + def.kerb;
+  const win = Math.round(24 / spacing);
+  const near = new Float32Array(N);                 // 주변 ±24m 안에서 가장 센 곡률(부호 포함)
+  for (let i = 0; i < N; i++) {
+    let best = 0;
+    for (let k = -win; k <= win; k++) { const c = samples[(i + k + N) % N].curv; if (Math.abs(c) > Math.abs(best)) best = c; }
+    near[i] = best;
+  }
+  const want = (i, side) => {                       // side +1 = 왼쪽, -1 = 오른쪽
+    const c = near[i];
+    if (Math.abs(c) < 1 / 70) return { off: edge + ro.straight, gravel: false };
+    const outside = Math.sign(c) !== side;          // 왼쪽으로 도는 코너(c>0)의 바깥은 오른쪽
+    if (outside) return { off: edge + ro.outside, gravel: true };
+    const r = 1 / Math.abs(samples[i].curv || 1e-6);
+    return { off: Math.max(edge + 1.5, Math.min(edge + ro.inside, r * 0.6)), gravel: false };
+  };
+  // 다른 구간 도로까지의 여유: 벽 점이 다른 구간 중심선에서 (도로 반폭 + 연석 + 3m) 안으로 못 들어가게
+  const clearOK = (i, side, off) => {
+    const s = samples[i];
+    const x = s.x + s.nx * side * off, y = s.y + s.ny * side * off;
+    const skip = Math.round(off * 2.5 / spacing) + 4;
+    for (let j = 0; j < N; j++) {
+      const dj = Math.min(Math.abs(j - i), N - Math.abs(j - i));
+      if (dj <= skip) continue;
+      const t = samples[j];
+      if ((t.x - x) ** 2 + (t.y - y) ** 2 < (edge + 3) ** 2) return false;
+    }
+    return true;
+  };
+  const out = {};
+  for (const [name, side] of [['L', 1], ['R', -1]]) {
+    const raw = new Float32Array(N), gravel = new Array(N);
+    for (let i = 0; i < N; i++) {
+      const w = want(i, side);
+      let off = w.off;
+      while (off > edge + 1.5 && !clearOK(i, side, off)) off -= 0.5;
+      raw[i] = off; gravel[i] = w.gravel;
+    }
+    // 다듬기: 최솟값으로 먼저 깎고(좁은 곳 유지) 평균으로 부드럽게
+    const minF = new Float32Array(N), sm = new Float32Array(N);
+    for (let i = 0; i < N; i++) { let m = Infinity; for (let k = -6; k <= 6; k++) m = Math.min(m, raw[(i + k + N) % N]); minF[i] = m; }
+    for (let i = 0; i < N; i++) { let a = 0; for (let k = -8; k <= 8; k++) a += minF[(i + k + N) % N]; sm[i] = Math.min(a / 17, raw[i]); }
+    out['wall' + name] = sm;
+    out['gravel' + name] = gravel;
+    out['fence' + name] = samples.map((sm) => side < 0 || (def.pitWall && sm.s >= def.pitWall[0] && sm.s <= def.pitWall[1]));
+  }
+  return out;
 }

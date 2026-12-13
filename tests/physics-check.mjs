@@ -2,6 +2,8 @@
 // 실제 차의 공개 성능과 비교해서 물리 값이 말이 되는지 확인한다.
 import { Car } from '../js/physics/car.js';
 import { CARS } from '../js/data/cars.js';
+import { buildTrack, CIRCUITS } from '../js/track.js';
+import { collideWalls } from '../js/physics/walls.js';
 
 const DT = 1 / 1000;
 const ASPHALT = { mu: 1, roll: 1, name: 'asphalt' };
@@ -121,6 +123,30 @@ function check(key) {
     run(car, 0.5, () => ({ throttle: thr, brake: 0, steer: -0.2, handbrake: 0 }), { abs: true, tcs, speedSteer: true, autoCounter: true });
     const dv = (Math.hypot(car.vx, car.vy) - v0) / 0.5;
     out[`미끄러지는 중 악셀 ${thr * 100}%${thr ? (tcs ? ', TCS 켬' : ', TCS 끔') : ''} → 속도 변화 (km/h/초)`] = (dv * 3.6).toFixed(1);
+  }
+
+  // 8) 방호벽 충돌: 메인 직선에서 바깥 벽으로 비스듬히(각도별) 들이받기
+  const track = buildTrack(CIRCUITS.practice);
+  for (const [ang, kmhIn] of [[15, 100], [35, 80], [90, 50]]) {
+    car = new Car(p);
+    const i0 = 40, s0 = track.samples[i0];
+    const psi = Math.atan2(s0.ty, s0.tx) - ang * Math.PI / 180;      // 오른쪽(바깥 벽) 쪽으로 틀기
+    car.reset(s0.x, s0.y, psi);
+    car.vx = Math.cos(psi) * kmhIn / 3.6; car.vy = Math.sin(psi) * kmhIn / 3.6;
+    for (const w of car.wheels) w.omega = kmhIn / 3.6 / p.wheelRadius;
+    car.gear = 3;
+    let idx = i0, firstHit = null, maxOut = 0, vAfter = null, tHit = 0;
+    run(car, 3, (t, c) => {
+      idx = track.nearest(c.x, c.y, idx);
+      const h = collideWalls(c, track, idx);
+      if (h > 0 && firstHit === null) { firstHit = h; tHit = t; }
+      if (firstHit !== null && vAfter === null && t - tHit > 0.15) vAfter = c.speed;
+      const lat = track.lateral(idx, c.x, c.y);
+      maxOut = Math.max(maxOut, Math.abs(lat) - (lat > 0 ? track.wallL[idx] : track.wallR[idx]));
+      return { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+    });
+    out[`벽 충돌 ${ang}° ${kmhIn}km/h → 0.15초 뒤 속도 (km/h)`] = vAfter === null ? '안 부딪힘' : kmh(vAfter).toFixed(0);
+    out[`  └ ${ang}° 벽 뚫림`] = maxOut > 0.05 ? `뚫림 ${maxOut.toFixed(2)}m` : '없음';
   }
 
   return out;

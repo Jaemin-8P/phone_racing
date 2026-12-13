@@ -1,6 +1,7 @@
 // 게임 본체: 입력 → 물리(초당 1000번) → 화면·소리·HUD
 import * as THREE from 'three';
 import { Car } from './physics/car.js';
+import { collideWalls } from './physics/walls.js';
 import { CARS } from './data/cars.js';
 import { buildTrack, CIRCUITS } from './track.js';
 import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
@@ -199,7 +200,7 @@ function updateLap(prevIdx, idx, now) {
 }
 
 // ── 카메라
-let camYaw = 0, camInit = false, fovKick = 0;
+let camYaw = 0, camInit = false, fovKick = 0, shake = 0;
 const camPos = new THREE.Vector3();
 function updateCamera(dt) {
   const cockpit = settings.camera === 'cockpit';
@@ -241,6 +242,12 @@ function updateCamera(dt) {
   fovKick += (kick - fovKick) * (1 - Math.exp(-dt * 3));
   const fovNow = settings.fov + fovKick;
   if (Math.abs(camera.fov - fovNow) > 0.05) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
+  if (shake > 0.002) {                      // 벽에 부딪힌 충격(멀미 방지 모드에선 아주 약하게)
+    const a = shake * (settings.comfort ? 0.2 : 1);
+    camera.position.x += (Math.random() - 0.5) * a;
+    camera.position.y += (Math.random() - 0.5) * a;
+    shake *= Math.exp(-dt * 9);
+  }
   if (!settings.comfort && offroad > 0) {   // 잔디 위 흔들림
     const a = offroad * Math.min(1, car.speed / 20) * 0.04;
     camera.position.y += (Math.random() - 0.5) * a;
@@ -255,7 +262,7 @@ function tireColor(rho) { return rho < 0.85 ? '#3ecf6e' : rho < 1.05 ? '#f2c94c'
 const STEP = 1 / 1000;
 let acc = 0, last = performance.now(), offroad = 0;
 let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
-resetToTrack(track.N - 15);
+resetToTrack(track.N - 5);   // 출발선 10m 앞, 메인 직선 위
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -276,7 +283,13 @@ function frame(now) {
   acc += dt;
   let n = 0;
   const prevIdx = trackIdx;
-  while (acc >= STEP && n < 120) { car.step(STEP, inp, assists, surf); acc -= STEP; n++; }
+  let impact = 0;
+  while (acc >= STEP && n < 120) {
+    car.step(STEP, inp, assists, surf);
+    impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
+    acc -= STEP; n++;
+  }
+  if (impact > 0.6) { audio.hit(impact); shake = Math.max(shake, Math.min(0.35, impact * 0.04)); }
   trackIdx = track.nearest(car.x, car.y, trackIdx);
   updateLap(prevIdx, trackIdx, now / 1000);
 
@@ -291,7 +304,7 @@ function frame(now) {
   });
   view.steering.rotation.z = inp.steer * 2.2;
 
-  offroad = car.wheels.filter((w) => w.surface === 'grass').length / 4;
+  offroad = car.wheels.filter((w) => w.surface === 'grass' || w.surface === 'gravel').length / 4;
   world.follow(view.group.position);
   updateCamera(dt);
 

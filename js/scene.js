@@ -54,6 +54,104 @@ function strip(track, from, to, h, colorFn) {
   return geo;
 }
 
+// 옆 거리가 지점마다 다른 바닥 띠(자갈밭). include(i)가 참인 구간만 만든다. off 값은 부호 포함(+ 왼쪽).
+function stripVar(track, fromFn, toFn, h, include) {
+  const { samples, N } = track;
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    if (!include(i) || !include(j)) continue;
+    const base = pos.length / 3;
+    for (const k of [i, j]) {
+      const s = samples[k];
+      for (const off of [fromFn(k), toFn(k)]) {
+        const v = toV3(s.x + s.nx * off, s.y + s.ny * off, h);
+        pos.push(v.x, v.y, v.z); uv.push(v.x / 3, v.z / 3);
+      }
+    }
+    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 트랙을 따라 세우는 벽(안쪽 면·윗면·바깥 면). offFn: 벽 안쪽 면의 옆 거리(부호 포함), colorFn: 구간 색
+function wallGeo(track, offFn, y0, y1, thick, colorFn, include = () => true) {
+  const { samples, N } = track;
+  const pos = [], col = [], uv = [], idx = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    if (!include(i) || !include(j)) continue;
+    colorFn(i, c);
+    const faces = [];
+    for (const k of [i, j]) {
+      const s = samples[k], o = offFn(k), o2 = o + Math.sign(o) * thick;
+      const P = (off, y) => toV3(s.x + s.nx * off, s.y + s.ny * off, y);
+      faces.push([P(o, y0), P(o, y1)], [P(o, y1), P(o2, y1)], [P(o2, y1), P(o2, y0)]);
+    }
+    for (let f = 0; f < 3; f++) {
+      const [a0, a1] = faces[f], [b0, b1] = faces[f + 3];
+      const base = pos.length / 3;
+      for (const v of [a0, a1, b0, b1]) { pos.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); }
+      uv.push(0, 0, 0, 1, 1, 0, 1, 1);
+      idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 철망 무늬(마름모) 투명 텍스처
+function fenceTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(205,210,215,1)';
+  g.lineWidth = 2;
+  for (let k = -64; k <= 64; k += 16) {
+    g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 64, 64); g.stroke();
+    g.beginPath(); g.moveTo(k + 64, 0); g.lineTo(k, 64); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+// 철망 면: 벽 위에 세운 띠. 길이 3m마다 무늬 한 장
+function fenceGeo(track, offFn, y0, y1, include) {
+  const { samples, N } = track;
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    if (!include(i) || !include(j)) continue;
+    const base = pos.length / 3;
+    for (const k of [i, j]) {
+      const s = samples[k], o = offFn(k);
+      const u = (k === j && j === 0 ? N : k) * 2 / 3;
+      for (const y of [y0, y1]) { const v = toV3(s.x + s.nx * o, s.y + s.ny * o, y); pos.push(v.x, v.y, v.z); uv.push(u, (y - y0) / 3 * 4); }
+    }
+    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function buildWorld(scene, track, renderer) {
   const { samples, N, half, def } = track;
 
@@ -120,6 +218,116 @@ export function buildWorld(scene, track, renderer) {
   scene.add(new THREE.Mesh(strip(track, half, half + def.kerb, 0.025, kerbColor), lineMat));
   scene.add(new THREE.Mesh(strip(track, -half - def.kerb, -half, 0.025, kerbColor), lineMat));
 
+  // ── 자갈밭(코너 바깥 런오프)
+  const edge = half + def.kerb;
+  const gravelMat = new THREE.MeshStandardMaterial({ map: noiseTexture(64, [176, 160, 128], 50, 1), roughness: 1, side: THREE.DoubleSide });
+  for (const side of [1, -1]) {
+    const wall = side > 0 ? track.wallL : track.wallR;
+    const gr = side > 0 ? track.gravelL : track.gravelR;
+    const geo = stripVar(track, () => side * edge, (k) => side * wall[k], 0.015, (k) => gr[k]);
+    const m = new THREE.Mesh(geo, gravelMat);
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // ── 방호벽: 콘크리트(높이 1m). 코너 바깥은 빨강·흰색으로 칠해 눈에 띄게
+  const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
+  const WALL_H = 1.0, WALL_T = 0.35;
+  for (const side of [1, -1]) {
+    const wall = side > 0 ? track.wallL : track.wallR;
+    const gr = side > 0 ? track.gravelL : track.gravelR;
+    const color = (i, c) => {
+      if (gr[i]) c.setHex(Math.floor(i / 3) % 2 ? 0xc8282e : 0xeeeeee);
+      else c.setHex(0xb9bcc0);
+    };
+    const m = new THREE.Mesh(wallGeo(track, (k) => side * wall[k], 0, WALL_H, WALL_T, color), wallMat);
+    m.castShadow = true; m.receiveShadow = true;
+    scene.add(m);
+  }
+
+  // ── 철망 펜스: 바깥 벽 전체 + 피트 벽. 높이 3.2m, 8m마다 기둥
+  const FENCE_H = 3.2;
+  const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTexture(), transparent: true, alphaTest: 0.35, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
+  const postGeo = new THREE.CylinderGeometry(0.06, 0.06, FENCE_H + 0.2, 6);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x8b9096, metalness: 0.6, roughness: 0.4 });
+  const postSpots = [];
+  for (const side of [1, -1]) {
+    const wall = side > 0 ? track.wallL : track.wallR;
+    const fe = side > 0 ? track.fenceL : track.fenceR;
+    const off = (k) => side * (wall[k] + WALL_T / 2);
+    scene.add(new THREE.Mesh(fenceGeo(track, off, WALL_H, WALL_H + FENCE_H, (k) => fe[k]), fenceMat));
+    // 맨 위 가로대
+    const rail = new THREE.Mesh(wallGeo(track, off, WALL_H + FENCE_H - 0.05, WALL_H + FENCE_H + 0.05, 0.08, (i, c) => c.setHex(0x8b9096), (k) => fe[k]), wallMat);
+    scene.add(rail);
+    for (let i = 0; i < N; i += 4) if (fe[i]) postSpots.push(toV3(samples[i].x + samples[i].nx * off(i), samples[i].y + samples[i].ny * off(i), WALL_H + FENCE_H / 2));
+  }
+  const posts = new THREE.InstancedMesh(postGeo, postMat, postSpots.length);
+  postSpots.forEach((v, k) => posts.setMatrixAt(k, new THREE.Matrix4().setPosition(v)));
+  scene.add(posts);
+
+  // ── 관중석(메인 직선 바깥)과 피트 건물(안쪽)
+  if (def.grandstand) {
+    const i0 = Math.round(def.grandstand[0] / 2), i1 = Math.round(def.grandstand[1] / 2);
+    const a = samples[i0], b = samples[i1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y), dir = Math.atan2(b.y - a.y, b.x - a.x);
+    const nx = -Math.sin(dir), ny = Math.cos(dir);          // 왼쪽 법선
+    let wmax = 0; for (let i = i0; i <= i1; i++) wmax = Math.max(wmax, track.wallR[i]);
+    const standMat = new THREE.MeshStandardMaterial({ color: 0x9a9ea5, roughness: 0.9 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x2b5fa8, roughness: 0.7 });
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const stand = new THREE.Group();
+    const STEPS = 9, STEP_H = 0.55, STEP_D = 1.0, start = wmax + 5;
+    for (let k = 0; k < STEPS; k++) {
+      const o = start + k * STEP_D + STEP_D / 2;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(len, (k + 1) * STEP_H, STEP_D), k % 2 ? standMat : seatMat);
+      box.position.set(0, (k + 1) * STEP_H / 2, o);
+      box.castShadow = box.receiveShadow = true;
+      stand.add(box);
+    }
+    // 지붕
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(len, 0.2, STEPS * STEP_D + 2), new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.6 }));
+    roof.position.set(0, STEPS * STEP_H + 3.2, start + STEPS * STEP_D / 2);
+    roof.castShadow = true;
+    stand.add(roof);
+    for (let x = -len / 2; x <= len / 2 + 0.1; x += 15) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, STEPS * STEP_H + 3.2, 0.3), standMat);
+      post.position.set(x, (STEPS * STEP_H + 3.2) / 2, start + STEPS * STEP_D + 0.6);
+      stand.add(post);
+    }
+    // 관중: 색깔 있는 작은 상자
+    const rr = rng(3);
+    const crowdGeo = new THREE.BoxGeometry(0.45, 0.8, 0.4);
+    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), 900);
+    const cc2 = new THREE.Color();
+    let n = 0;
+    for (let k = 0; k < STEPS && n < 900; k++) {
+      for (let x = -len / 2 + 0.5; x < len / 2 && n < 900; x += 0.7) {
+        if (rr() < 0.45) continue;
+        crowd.setMatrixAt(n, new THREE.Matrix4().setPosition(x + (rr() - 0.5) * 0.2, (k + 1) * STEP_H + 0.4, start + k * STEP_D + 0.5));
+        crowd.setColorAt(n, cc2.setHSL(rr(), 0.55, 0.35 + rr() * 0.3));
+        n++;
+      }
+    }
+    crowd.count = n;
+    stand.add(crowd);
+    // 오른쪽(바깥)으로: 그룹의 +z가 바깥을 향하게
+    stand.position.copy(toV3(mx, my, 0));
+    stand.rotation.y = dir;
+    stand.scale.z = 1;
+    scene.add(stand);
+    // 피트 건물(안쪽 벽 뒤)
+    let wl = 0; for (let i = i0; i <= i1; i++) wl = Math.max(wl, track.wallL[i]);
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(len * 0.7, 6, 10), new THREE.MeshStandardMaterial({ color: 0xdfe3e8, roughness: 0.7 }));
+    pit.position.copy(toV3(mx + nx * (wl + 12), my + ny * (wl + 12), 3));
+    pit.rotation.y = dir;
+    pit.castShadow = pit.receiveShadow = true;
+    scene.add(pit);
+    const glassStrip = new THREE.Mesh(new THREE.BoxGeometry(len * 0.7 - 1, 1.4, 10.1), new THREE.MeshStandardMaterial({ color: 0x223344, metalness: 0.5, roughness: 0.15 }));
+    glassStrip.position.copy(pit.position).setY(4.3);
+    glassStrip.rotation.y = dir;
+    scene.add(glassStrip);
+  }
+
   // 출발선(체크무늬)
   const cc = document.createElement('canvas');
   cc.width = 160; cc.height = 20;
@@ -155,7 +363,10 @@ export function buildWorld(scene, track, renderer) {
     tries++;
     const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
     const i = track.nearest(x, y);
-    if (Math.abs(track.lateral(i, x, y)) < half + 25) continue;
+    const lat = track.lateral(i, x, y);
+    if (Math.abs(lat) < (lat > 0 ? track.wallL[i] : track.wallR[i]) + 8) continue;   // 벽 안쪽엔 안 심음
+    if (def.grandstand && lat < 0 && i * 2 > def.grandstand[0] - 20 && i * 2 < def.grandstand[1] + 20 && -lat < track.wallR[i] + 30) continue;
+    if (def.grandstand && lat > 0 && i * 2 > def.grandstand[0] - 20 && i * 2 < def.grandstand[1] + 20 && lat < track.wallL[i] + 30) continue;
     const sc = 0.7 + r() * 0.8;
     m4.makeScale(sc, sc, sc).setPosition(x, 1.5 * sc, -y);
     trunks.setMatrixAt(placed, m4);
@@ -175,7 +386,8 @@ export function buildWorld(scene, track, renderer) {
       const s = samples[i];
       const side = ahead.curv > 0 ? -1 : 1;   // 코너 바깥쪽
       const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 1.6), boardMat);
-      b.position.copy(toV3(s.x + s.nx * side * (half + 5), s.y + s.ny * side * (half + 5), 1));
+      const bo = half + def.kerb + 2;
+      b.position.copy(toV3(s.x + s.nx * side * bo, s.y + s.ny * side * bo, 1));
       b.rotation.y = Math.atan2(s.ty, s.tx);
       b.castShadow = true;
       scene.add(b);
