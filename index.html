@@ -38,7 +38,7 @@
       <span id="t2" class="tire rl"></span><span id="t3" class="tire rr"></span>
     </div>
     <div class="legend">초록 여유 · 노랑 한계 · 빨강 미끄러짐</div>
-    <div class="assists"><span id="assistAbs" class="badge">ABS</span><span id="assistTcs" class="badge">TCS</span></div>
+    <div class="assists"><span id="assistAbs" class="badge" title="노랗게 깜빡이면 지금 개입 중">ABS</span><span id="assistTcs" class="badge" title="노랗게 깜빡이면 지금 개입 중">TCS</span></div>
   </div>
 
   <div id="speedBox" class="panel">
@@ -85,7 +85,8 @@
     <h3>보조 장치 (실제 차처럼 켜고 끄기)</h3>
     <label><input type="checkbox" id="set-abs"> ABS (급제동 때 바퀴 잠김 방지)</label>
     <label><input type="checkbox" id="set-tcs"> TCS (출발·코너 탈출 때 헛바퀴 방지 · 드리프트하려면 끄기)</label>
-    <label><input type="checkbox" id="set-speedSteer"> 조향 보정 (앞바퀴가 그립 한계까지만 꺾이게 · 미끄러질 땐 카운터 허용)</label>
+    <label><input type="checkbox" id="set-speedSteer"> 조향 보정 (앞바퀴가 그립 한계까지만 꺾이게)</label>
+    <label><input type="checkbox" id="set-autoCounter"> 핸들 복원력 (뒤가 미끄러지면 앞바퀴가 저절로 그쪽으로 · 실제 차의 캐스터 효과)</label>
     <h3>멀미 방지</h3>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
     <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>

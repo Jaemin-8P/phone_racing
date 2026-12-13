@@ -200,15 +200,59 @@ export function buildCar(p) {
   const procedural = new THREE.Group();   // 기본 상자 모델(3D 모델 파일을 넣으면 숨김)
   body.add(procedural);
 
-  const lower = new THREE.Mesh(new THREE.BoxGeometry(L, 0.42, W), paint);
-  lower.position.y = 0.42;
-  procedural.add(lower);
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(L * 0.38, 0.14, W * 0.92), paint);
-  hood.position.set(L * 0.27, 0.68, 0);
-  procedural.add(hood);
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(L * 0.22, 0.16, W * 0.92), paint);
-  deck.position.set(-L * 0.37, 0.69, 0);
-  procedural.add(deck);
+  // ── 차체: 옆모습 윤곽을 폭 방향으로 밀어낸 모양. 바퀴 자리는 반원으로 파내서(휠 아치) 바퀴와 안 겹친다.
+  //    가운데 몸통은 앞바퀴가 끝까지 꺾여도 닿지 않을 만큼 좁게, 바깥 펜더 판에만 아치를 낸다.
+  const R = p.wheelRadius;
+  const a = p.wheelbase * (1 - p.frontWeight), b = p.wheelbase * p.frontWeight;
+  const tireW = p.tireWidth || 0.21;
+  const archR = R + 0.055;                         // 아치 반지름: 바퀴보다 5.5cm 크게
+  const floorY = 0.17;                              // 바닥 높이(최저 지상고)
+  const halfIn = Math.min(p.trackF, p.trackR) / 2 - tireW / 2 - R * Math.sin(p.maxSteer) - 0.02; // 앞바퀴가 꺾여도 안 닿는 몸통 반폭
+  const archHalf = Math.sqrt(archR * archR - (R - floorY) ** 2);
+  const archStart = Math.atan2(floorY - R, -archHalf), archEnd = Math.atan2(floorY - R, archHalf);
+  const outline = (withArches) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(-L / 2, 0.30);
+    sh.lineTo(-L / 2 + 0.12, floorY);
+    for (const xc of [-b, a]) {
+      if (withArches) {
+        sh.lineTo(xc - archHalf, floorY);
+        sh.absarc(xc, R, archR, archStart + Math.PI * 2, archEnd, true);   // 바퀴 위로 넘어가는 반원
+      }
+    }
+    sh.lineTo(L / 2 - 0.12, floorY + 0.03);
+    sh.lineTo(L / 2, 0.32);                 // 앞범퍼 아래
+    sh.lineTo(L / 2, 0.54);                 // 앞범퍼 위
+    sh.lineTo(L / 2 - 0.28, 0.66);          // 보닛 앞 경사
+    sh.lineTo(a, 0.72);                     // 앞펜더 위
+    sh.lineTo(-b, 0.75);                    // 뒤펜더 위
+    sh.lineTo(-L / 2 + 0.1, 0.73);
+    sh.lineTo(-L / 2, 0.62);                // 트렁크 끝
+    sh.closePath();
+    return sh;
+  };
+  const extrude = (shape, z0, z1) => {
+    const g = new THREE.ExtrudeGeometry(shape, { depth: z1 - z0, bevelEnabled: false, curveSegments: 20 });
+    g.translate(0, 0, z0);
+    return g;
+  };
+  procedural.add(new THREE.Mesh(extrude(outline(false), -halfIn, halfIn), paint));      // 가운데 몸통
+  procedural.add(new THREE.Mesh(extrude(outline(true), halfIn, W / 2), paint));         // 오른쪽 펜더
+  procedural.add(new THREE.Mesh(extrude(outline(true), -W / 2, -halfIn), paint));       // 왼쪽 펜더
+  // 휠하우스 안쪽은 검게(아치 천장 + 몸통 옆면)
+  const liner = new THREE.MeshStandardMaterial({ color: 0x0b0c0e, roughness: 0.9, side: THREE.DoubleSide });
+  for (const xc of [-b, a]) {
+    for (const sgn of [-1, 1]) {
+      const sweep = archStart + Math.PI * 2 - archEnd;   // 아치가 덮는 각도
+      const roof = new THREE.Mesh(new THREE.CylinderGeometry(archR - 0.004, archR - 0.004, W / 2 - halfIn - 0.004, 20, 1, true, archEnd + Math.PI / 2, sweep), liner);
+      roof.rotation.x = Math.PI / 2;
+      roof.position.set(xc, R, sgn * (halfIn + W / 2) / 2);
+      procedural.add(roof);
+      const wall = new THREE.Mesh(new THREE.CircleGeometry(archR, 20, archEnd, sweep), liner);
+      wall.position.set(xc, R, sgn * (halfIn + 0.003));
+      procedural.add(wall);
+    }
+  }
   // 지붕·유리: 차 안 시점에서는 숨긴다
   const exterior = new THREE.Group();
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(L * 0.3, 0.42, W * 0.82), dark);
@@ -236,21 +280,28 @@ export function buildCar(p) {
   procedural.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
   // 바퀴
-  const R = p.wheelRadius;
-  const tireGeo = new THREE.CylinderGeometry(R, R, 0.21, 14);
+  const tireGeo = new THREE.CylinderGeometry(R, R, tireW, 24);
   tireGeo.rotateX(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(R * 0.66, R * 0.66, tireW + 0.006, 20);
+  rimGeo.rotateX(Math.PI / 2);
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, metalness: 0.7, roughness: 0.3 });
-  const a = p.wheelbase * (1 - p.frontWeight), b = p.wheelbase * p.frontWeight;
+  const spokeMat = new THREE.MeshStandardMaterial({ color: 0x2a2d31, metalness: 0.4, roughness: 0.5 });
   const wheels = [];
   for (const [x, z] of [[a, -p.trackF / 2], [a, p.trackF / 2], [-b, -p.trackR / 2], [-b, p.trackR / 2]]) {
     const pivot = new THREE.Group();
     pivot.position.set(x, R, z);
     const spin = new THREE.Group();
     const t = new THREE.Mesh(tireGeo, tireMat);
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(R * 1.2, R * 0.25, 0.22), rimMat);
+    const rim = new THREE.Mesh(rimGeo, rimMat);
     t.castShadow = true;
     spin.add(t, rim);
+    for (let k = 0; k < 5; k++) {           // 도는 게 보이게 바퀴살 5개
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(R * 0.55, 0.045, tireW + 0.012), spokeMat);
+      sp.rotation.z = (k / 5) * Math.PI * 2;
+      sp.position.set(Math.cos(sp.rotation.z) * R * 0.3, Math.sin(sp.rotation.z) * R * 0.3, 0);
+      spin.add(sp);
+    }
     pivot.add(spin);
     car.add(pivot);
     wheels.push({ pivot, spin });

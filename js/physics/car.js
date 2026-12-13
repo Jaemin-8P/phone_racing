@@ -55,8 +55,8 @@ export class Car {
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
-    this.tcsCut = 1;
-    this.delta = 0;
+    this.tcsCut = 1; this.tcsActive = false; this.absActive = false;
+    this.delta = 0; this.counter = 0;
     this.clutchSlip = true;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
     this.forward = 0; this.lateral = 0; this.speed = 0;
@@ -92,20 +92,34 @@ export class Car {
     if (this.dir < 0) { throttle = inp.brake; brake = inp.throttle; }
 
     // ── 조향
-    // 조향 보정이 켜져 있으면 '앞바퀴가 그립 한계 근처까지만' 꺾이게 제한한다.
-    // (그 속도에서 최대 그립으로 돌 때 필요한 각도 + 타이어 최대 그립 각도)
-    // 키보드처럼 끝까지 꺾는 입력에서도 앞바퀴가 과하게 미끄러지지 않는다.
-    // 차가 미끄러지는 중이면 카운터 방향으로는 미끄러진 각도만큼 더 꺾을 수 있다.
+    // 1) 조향 보정: 앞바퀴가 '그 속도에서 그립 한계 근처'까지만 꺾인다
+    //    (최대 그립으로 돌 때 필요한 각도 + 타이어 최대 그립 각도). 키보드로 끝까지 꺾어도 앞이 덜 밀린다.
+    // 2) 핸들 복원력(자동 카운터): 실제 차는 뒤가 미끄러지면 앞바퀴가 캐스터 때문에 미끄러지는 쪽으로
+    //    저절로 돌아간다(손에 힘을 빼면 핸들이 혼자 돈다). 폰·키보드엔 이 손맛이 없으니
+    //    뒷바퀴가 옆으로 끌리는 각도만큼 앞바퀴를 자동으로 그쪽에 맞춘다. 미끄러짐이 줄면 같이 풀린다.
     const want = -clamp(inp.steer, -1, 1);                // 입력 +(오른쪽) → 바퀴각 −
+    const uu = Math.max(Math.abs(u), 1);
     let limit = p.maxSteer;
     if (assists.speedSteer) {
-      const uu = Math.max(Math.abs(u), 1);
       const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * 1.15;
-      const beta = Math.atan2(v, uu);                    // 차체 미끄럼각(+: 진행 방향이 차 머리보다 왼쪽)
-      const counter = want !== 0 && Math.sign(want) === Math.sign(beta) ? Math.abs(beta) : 0;
-      limit = Math.min(p.maxSteer, grip + counter);
+      let extra = 0;
+      if (!assists.autoCounter) {                        // 복원력이 꺼져 있으면 카운터 방향으로 미끄러진 만큼 더 허용
+        const beta = Math.atan2(v, uu);
+        if (want !== 0 && Math.sign(want) === Math.sign(beta)) extra = Math.abs(beta);
+      }
+      limit = Math.min(p.maxSteer, grip + extra);
     }
-    const delta = want * limit;
+    let counterTarget = 0;
+    if (assists.autoCounter && this.dir > 0 && u > 3) {
+      const thetaR = Math.atan2(v - this.b * r, uu);     // 뒤차축이 실제로 가는 방향(차 머리 기준)
+      const dz = p.tire.peakAngle * 0.6;                 // 평소 코너링의 작은 미끄러짐은 무시
+      counterTarget = Math.sign(thetaR) * Math.max(0, Math.abs(thetaR) - dz);
+    }
+    this.counter += (counterTarget - this.counter) * Math.min(1, dt / 0.05);
+    // 플레이어가 직접 카운터를 넣으면 자동분은 그만큼 물러난다(둘이 겹쳐 과하게 꺾이지 않게)
+    const share = assists.counterShare ?? 0.3;
+    const same = want !== 0 && Math.sign(want) === Math.sign(this.counter) ? Math.abs(want) : 0;
+    const delta = clamp(want * limit + this.counter * (1 - share * same), -p.maxSteer, p.maxSteer);
     this.delta = delta;
 
     // ── 공력
@@ -140,24 +154,25 @@ export class Car {
     const rearAngle = Math.max(Math.abs(ws[2].alpha), Math.abs(ws[3].alpha));
     this.drifting = speed > 5 && (rearAngle > 0.17 || rearSlip > 0.25);
 
-    // 트랙션 컨트롤: 구동 바퀴가 너무 헛돌면 엔진 힘을 줄인다
-    if (assists.tcs) {
+    // 트랙션 컨트롤: 구동 바퀴의 헛돎을 '최대 그립 슬립' 근처로 유지한다(실제 TCS처럼 끊지 않고 조절).
+    // 미끄러지는 중에도 그립이 남는 만큼은 악셀이 먹는다. 드리프트처럼 일부러 헛돌리려면 끈다.
+    if (assists.tcs && throttle > 0.02) {
       let spin = 0;
       for (const w of drivenWheels) spin = Math.max(spin, w.kappa);
-      const over = spin / p.tire.peakSlip - 1.1;
-      if (over > 0) this.tcsCut = Math.max(0.1, this.tcsCut - dt * 12 * over);
-      else this.tcsCut = Math.min(1, this.tcsCut + dt * 4);
+      const err = spin / (p.tire.peakSlip * 1.05) - 1;   // + 면 너무 헛돎
+      this.tcsCut = clamp(this.tcsCut - dt * (err > 0 ? 14 : 5) * err, 0.05, 1);
       throttle *= this.tcsCut;
-    } else this.tcsCut = 1;
+    } else this.tcsCut = Math.min(1, this.tcsCut + dt * 5);
+    this.tcsActive = !!assists.tcs && this.tcsCut < 0.97 && inp.throttle > 0.05;
 
     if (this.shiftTimer > 0) { this.shiftTimer -= dt; throttle = 0; }
     if (this.shiftCooldown > 0) this.shiftCooldown -= dt;
 
     // 자동 클러치: 저속에서는 엔진이 일정 rpm을 유지하며 클러치를 미끄러뜨린다
+    // (자동변속기의 토크컨버터처럼 어느 기어든 바퀴가 너무 느리면 미끄러뜨려 엔진이 힘 나는 rpm을 유지)
     const clutchRpm = p.idleRpm + throttle * (p.launchRpm - p.idleRpm);
     let rpmTarget;
-    if ((this.gear === 1 || this.dir < 0) && rpmWheel < clutchRpm) { rpmTarget = clutchRpm; this.clutchSlip = true; }
-    else if (rpmWheel < p.idleRpm) { rpmTarget = p.idleRpm; this.clutchSlip = true; }
+    if (rpmWheel < clutchRpm) { rpmTarget = clutchRpm; this.clutchSlip = true; }
     else { rpmTarget = rpmWheel; this.clutchSlip = false; }
     // 사이드브레이크를 당기면 자동으로 클러치를 끊는다(뒷바퀴가 잠길 수 있게)
     const hbOn = p.handbrake && (inp.handbrake || 0) > 0.3;
@@ -184,7 +199,7 @@ export class Car {
     const reflected = this.clutchSlip ? 0 : p.engineInertia * ratio * ratio / drivenWheels.length;
 
     // ── 바퀴마다 타이어 힘
-    let Fx = 0, Fy = 0, Mz = 0;
+    let Fx = 0, Fy = 0, Mz = 0, absNow = false;
     const lowV = p.tire.lowSpeed;
     for (let i = 0; i < 4; i++) {
       const w = ws[i];
@@ -207,11 +222,13 @@ export class Car {
       w.fx = this._tire.fx; w.fy = this._tire.fy; w.rho = this._tire.rho;
 
       // 제동 토크(+ABS) + 사이드브레이크 + 구름 저항
+      // ABS: 바퀴마다 '최대 그립 슬립' 근처를 유지하도록 제동력을 계속 조절(잠기면 미끄러져 그립 약 75%)
       let Tb = brake * p.brakeTorque * (w.front ? p.brakeBias : 1 - p.brakeBias) / 2;
-      if (assists.abs && speed > 2) {
-        if (w.kappa < -p.tire.peakSlip * 1.15) w.absF = Math.max(0.15, w.absF - dt * 25);
-        else w.absF = Math.min(1, w.absF + dt * 10);
+      if (assists.abs && speed > 2 && brake > 0.02) {
+        const err = -w.kappa / (p.tire.peakSlip * 1.05) - 1;   // + 면 잠기는 중
+        w.absF = clamp(w.absF - dt * (err > 0 ? 30 : 8) * err, 0.1, 1);
         Tb *= w.absF;
+        if (w.absF < 0.97) absNow = true;
       } else w.absF = 1;
       if (!w.front && p.handbrake) Tb += (inp.handbrake || 0) * p.handbrakeTorque / 2;
       Tb += p.rollRes * w.fz * R * surf.roll;
@@ -229,6 +246,7 @@ export class Car {
       Mz += w.x * fyB - w.y * fxB;
     }
     Fx += drag;
+    this.absActive = absNow;
 
     // ── 차체 움직임(지면 좌표에서 적분)
     const FxW = Fx * cos - Fy * sin;
@@ -258,10 +276,16 @@ export class Car {
       const upRpm = lerp(4200, p.redline - 80, inp.throttle);
       const downRpm = lerp(1600, 3600, inp.throttle);
       if (this.gear < p.gears.length && vehRpm > upRpm) this.shift(1);
-      else if (this.gear > 1 && !this.drifting) {
-        const lower = toRpm(this.gear - 1);
-        const kick = inp.throttle > 0.95 && lower < p.redline - 900;
-        if ((vehRpm < downRpm || kick) && lower < p.redline - 400) this.shift(-1);
+      else if (this.gear > 1) {
+        if (!this.drifting) {
+          const lower = toRpm(this.gear - 1);
+          const kick = inp.throttle > 0.95 && lower < p.redline - 900;
+          if ((vehRpm < downRpm || kick) && lower < p.redline - 400) this.shift(-1);
+        } else if (this.rpm < 3000) {
+          // 미끄러지는 중엔 기어를 유지하되, 엔진 힘이 빠질 만큼 rpm이 떨어지면 한 단 내린다
+          const lowerEngine = this.rpm * p.gears[this.gear - 2] / p.gears[this.gear - 1];
+          if (lowerEngine < p.redline - 800) this.shift(-1);
+        }
       }
     }
 

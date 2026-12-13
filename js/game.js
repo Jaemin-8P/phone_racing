@@ -14,7 +14,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { abs: true, tcs: true, speedSteer: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
+const DEFAULTS = { abs: true, tcs: true, speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
 })();
@@ -82,12 +82,13 @@ function updateKeyboard(dt, speed) {
   const up = keys.ArrowUp || keys.KeyW, down = keys.ArrowDown || keys.KeyS;
   const left = keys.ArrowLeft || keys.KeyA, right = keys.ArrowRight || keys.KeyD;
   const cap = keys.ShiftLeft || keys.ShiftRight ? 0.45 : 1;
-  kb.throttle = approach(kb.throttle, up ? cap : 0, up ? 1.7 : 6, dt);
-  kb.brake = approach(kb.brake, down ? cap : 0, down ? 1.5 : 8, dt);
+  kb.throttle = approach(kb.throttle, up ? cap : 0, up ? 3 : 6, dt);      // 끝까지 약 0.33초
+  kb.brake = approach(kb.brake, down ? cap : 0, down ? 4 : 8, dt);        // 끝까지 약 0.25초
   const target = (right ? 1 : 0) - (left ? 1 : 0);
   const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
   const rateIn = 2.4 / (1 + speed / 25);               // 빠를수록 핸들을 천천히 꺾는다
-  kb.steer = approach(kb.steer, target, target === 0 ? 4 : reversing ? Math.max(2.5, rateIn * 2) : rateIn, dt);
+  // 반대로 꺾거나(카운터) 놓을 때는 빠르게: 실제로도 손을 놓으면 핸들이 금방 돌아온다
+  kb.steer = approach(kb.steer, target, target === 0 ? 6 : reversing ? Math.max(5, rateIn * 2.5) : rateIn, dt);
   kb.handbrake = keys.Space ? 1 : 0;
 }
 
@@ -156,7 +157,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 // 설정 창 연결
 function bindSettings() {
-  for (const k of ['abs', 'tcs', 'speedSteer', 'comfort', 'shadows']) {
+  for (const k of ['abs', 'tcs', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
     const el = $('set-' + k);
     el.checked = settings[k];
     el.addEventListener('change', () => {
@@ -198,7 +199,7 @@ function updateLap(prevIdx, idx, now) {
 }
 
 // ── 카메라
-let camYaw = 0, camInit = false;
+let camYaw = 0, camInit = false, fovKick = 0;
 const camPos = new THREE.Vector3();
 function updateCamera(dt) {
   const cockpit = settings.camera === 'cockpit';
@@ -216,6 +217,7 @@ function updateCamera(dt) {
     camera.lookAt(view.body.localToWorld(ahead));
     if (!settings.comfort) camera.rotateZ(-view.body.rotation.x * 0.6);
     camInit = false;
+    if (camera.fov !== settings.fov) { camera.fov = settings.fov; camera.updateProjectionMatrix(); }
     return;
   }
   // 3인칭: 차 머리와 진행 방향을 섞고, '레일' 비율만큼 도로 방향을 따라간다
@@ -234,6 +236,11 @@ function updateCamera(dt) {
   camera.position.copy(camPos);
   camera.up.set(0, 1, 0);
   camera.lookAt(toV3(car.x + fx * 3, car.y + fy * 3, 1.0));
+  // 속도감: 빠를수록, 세게 가속할수록 시야가 살짝 넓어진다(멀미 방지 모드에선 끔)
+  const kick = settings.comfort ? 0 : Math.min(9, Math.abs(car.forward) * 0.15) + clamp(car.axF * 0.6, 0, 3);
+  fovKick += (kick - fovKick) * (1 - Math.exp(-dt * 3));
+  const fovNow = settings.fov + fovKick;
+  if (Math.abs(camera.fov - fovNow) > 0.05) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
   if (!settings.comfort && offroad > 0) {   // 잔디 위 흔들림
     const a = offroad * Math.min(1, car.speed / 20) * 0.04;
     camera.position.y += (Math.random() - 0.5) * a;
@@ -262,7 +269,7 @@ function frame(now) {
   const inp = usePhone
     ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
     : usePad ? pad : kb;
-  const assists = { abs: settings.abs, tcs: settings.tcs, speedSteer: settings.speedSteer };
+  const assists = { abs: settings.abs, tcs: settings.tcs, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
@@ -309,6 +316,8 @@ function frame(now) {
     $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : usePad ? '게임패드 조작' : '키보드 조작';
     $('assistAbs').classList.toggle('off', !settings.abs);
     $('assistTcs').classList.toggle('off', !settings.tcs);
+    $('assistAbs').classList.toggle('active', car.absActive);   // 지금 개입 중이면 노랗게
+    $('assistTcs').classList.toggle('active', car.tcsActive);
     $('drift').hidden = !car.drifting;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
     $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';

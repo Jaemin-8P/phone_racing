@@ -25,23 +25,27 @@ function check(key) {
 
   // 1) 0→100 km/h, 최고속
   let car = new Car(p);
-  let t100 = null;
+  let t100 = null, t30 = null;
   run(car, 120, (t, c) => {
+    if (t30 === null && kmh(c.forward) >= 30) t30 = t;
     if (t100 === null && kmh(c.forward) >= 100) t100 = t;
     return { throttle: 1, brake: 0, steer: 0, handbrake: 0 };
   });
+  out['0-30 km/h (s)'] = t30?.toFixed(2);
   out['0-100 km/h (s)'] = t100?.toFixed(2);
   out['최고속 (km/h)'] = kmh(car.forward).toFixed(0);
   out['최고속 기어'] = car.gear;
 
-  // 2) 100→0 km/h 제동 거리(ABS)
-  car = new Car(p);
-  car.vx = 100 / 3.6;
-  for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
-  car.gear = 3;
-  const x0 = car.x;
-  run(car, 10, (t, c) => (t > 0.01 && c.forward < 0.3 ? null : { throttle: 0, brake: 1, steer: 0, handbrake: 0 }));
-  out['100-0 제동 (m)'] = (car.x - x0).toFixed(1);
+  // 2) 100→0 km/h 제동 거리(ABS 켜고/끄고)
+  for (const abs of [true, false]) {
+    car = new Car(p);
+    car.vx = 100 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = 3;
+    const x0 = car.x;
+    run(car, 10, (t, c) => (t > 0.01 && c.forward < 0.3 ? null : { throttle: 0, brake: 1, steer: 0, handbrake: 0 }), { abs, tcs: true, speedSteer: false });
+    out[abs ? '100-0 제동, ABS (m)' : '100-0 제동, ABS 끔·바퀴 잠김 (m)'] = (car.x - x0).toFixed(1);
+  }
 
   // 3) 정상 선회 최대 횡가속도(G): 속도를 유지하며 핸들을 천천히 더 꺾는다
   for (const target of [15, 25]) {
@@ -84,9 +88,40 @@ function check(key) {
     maxG = Math.max(maxG, Math.abs(c.accelLat) / 9.81);
     if (Math.abs(Math.atan2(c.lateral, Math.abs(c.forward))) > 0.5) spun = true;
     return { throttle: 0.35, brake: 0, steer: 1, handbrake: 0 };
-  }, { abs: true, tcs: true, speedSteer: true });
+  }, { abs: true, tcs: true, speedSteer: true, autoCounter: true });
   out['보정 켜고 100km/h 핸들 끝까지 → 횡가속 (G)'] = maxG.toFixed(2);
   out['  └ 스핀 여부'] = spun ? '스핀함' : '안정';
+
+  // 6) 뒤가 12° 미끄러진 뒤 핸들을 놓고 악셀 30%: 복원력 켜고/끄고 다시 잡히는 시간
+  for (const autoCounter of [true, false]) {
+    car = new Car(p);
+    car.vx = 70 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = 2;
+    let phase = 0, tc = 0, res = '10초 넘게 못 잡음', steer = 0;
+    run(car, 10, (t, c) => {
+      const beta = Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI;
+      if (!phase && Math.abs(beta) > 12) { phase = 1; tc = t; }
+      if (phase && Math.abs(beta) > 75) { res = '스핀'; return null; }
+      if (phase && t - tc > 0.3 && Math.abs(beta) < 3 && Math.abs(c.r) < 0.15) { res = `${(t - tc).toFixed(1)}초`; return null; }
+      steer = phase ? Math.min(0, steer + 5 * DT) : -1;     // 미끄러지면 핸들을 0.2초에 걸쳐 놓는다
+      return { throttle: phase ? 0.3 : 1, brake: 0, steer, handbrake: 0 };
+    }, { abs: true, tcs: false, speedSteer: true, autoCounter });
+    out[`12° 미끄러짐 후 핸들 놓기, 복원력 ${autoCounter ? '켬' : '끔'}`] = res;
+  }
+
+  // 7) 미끄러지는 중 악셀: 사이드로 뒤를 날린 뒤 악셀을 밟으면 앞으로 미는 힘이 생기는지
+  for (const [tcs, thr] of [[false, 0], [false, 1], [true, 1]]) {
+    car = new Car(p);
+    car.vx = 60 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = 2;
+    run(car, 0.6, (t) => ({ throttle: 0, brake: 0, steer: -0.6, handbrake: t < 0.35 ? 1 : 0 }), { abs: true, tcs: false, speedSteer: true, autoCounter: true });
+    const v0 = Math.hypot(car.vx, car.vy);
+    run(car, 0.5, () => ({ throttle: thr, brake: 0, steer: -0.2, handbrake: 0 }), { abs: true, tcs, speedSteer: true, autoCounter: true });
+    const dv = (Math.hypot(car.vx, car.vy) - v0) / 0.5;
+    out[`미끄러지는 중 악셀 ${thr * 100}%${thr ? (tcs ? ', TCS 켬' : ', TCS 끔') : ''} → 속도 변화 (km/h/초)`] = (dv * 3.6).toFixed(1);
+  }
 
   return out;
 }
