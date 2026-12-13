@@ -92,8 +92,8 @@ export class Car {
     if (this.dir < 0) { throttle = inp.brake; brake = inp.throttle; }
 
     // ── 조향
-    // 1) 조향 보정: 앞바퀴가 '그 속도에서 그립 한계 근처'까지만 꺾인다
-    //    (최대 그립으로 돌 때 필요한 각도 + 타이어 최대 그립 각도). 키보드로 끝까지 꺾어도 앞이 덜 밀린다.
+    // 1) 조향 보정: 앞바퀴가 '그 속도에서 가장 잘 도는 각도'까지만 꺾인다.
+    //    키보드로 끝까지 꺾어도 앞이 밀리지 않고 최대 그립으로 돈다.
     // 2) 핸들 복원력(자동 카운터): 실제 차는 뒤가 미끄러지면 앞바퀴가 캐스터 때문에 미끄러지는 쪽으로
     //    저절로 돌아간다(손에 힘을 빼면 핸들이 혼자 돈다). 폰·키보드엔 이 손맛이 없으니
     //    뒷바퀴가 옆으로 끌리는 각도만큼 앞바퀴를 자동으로 그쪽에 맞춘다. 미끄러짐이 줄면 같이 풀린다.
@@ -101,7 +101,9 @@ export class Car {
     const uu = Math.max(Math.abs(u), 1);
     let limit = p.maxSteer;
     if (assists.speedSteer) {
-      const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * 1.15;
+      // 그 속도에서 최대 횡G로 돌 때 필요한 각도(L/R) + 약간의 여유.
+      // 앞바퀴를 이보다 더 꺾으면 앞타이어가 최대 그립 각을 넘어 밀려서(언더스티어) 오히려 덜 돈다.
+      const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * (assists.steerMargin ?? 0.35);
       let extra = 0;
       if (!assists.autoCounter) {                        // 복원력이 꺼져 있으면 카운터 방향으로 미끄러진 만큼 더 허용
         const beta = Math.atan2(v, uu);
@@ -112,12 +114,13 @@ export class Car {
     let counterTarget = 0;
     if (assists.autoCounter && this.dir > 0 && u > 3) {
       const thetaR = Math.atan2(v - this.b * r, uu);     // 뒤차축이 실제로 가는 방향(차 머리 기준)
-      const dz = p.tire.peakAngle * 0.6;                 // 평소 코너링의 작은 미끄러짐은 무시
+      const dz = p.tire.peakAngle * (assists.counterDz ?? 0.6);   // 평소 코너링의 작은 미끄러짐은 무시
       counterTarget = Math.sign(thetaR) * Math.max(0, Math.abs(thetaR) - dz);
     }
     this.counter += (counterTarget - this.counter) * Math.min(1, dt / 0.05);
-    // 플레이어가 직접 카운터를 넣으면 자동분은 그만큼 물러난다(둘이 겹쳐 과하게 꺾이지 않게)
-    const share = assists.counterShare ?? 0.3;
+    // share > 0 이면 플레이어가 직접 카운터를 넣을 때 자동분이 그만큼 물러난다.
+    // 시험해 보니 0(자동분 유지)일 때 키보드·폰 모두 가장 잘 잡혀서 0으로 둔다.
+    const share = assists.counterShare ?? 0;
     const same = want !== 0 && Math.sign(want) === Math.sign(this.counter) ? Math.abs(want) : 0;
     const delta = clamp(want * limit + this.counter * (1 - share * same), -p.maxSteer, p.maxSteer);
     this.delta = delta;

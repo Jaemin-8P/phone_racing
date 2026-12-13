@@ -87,7 +87,7 @@ function updateKeyboard(dt, speed) {
   kb.brake = approach(kb.brake, down ? cap : 0, down ? 4 : 8, dt);        // 끝까지 약 0.25초
   const target = (right ? 1 : 0) - (left ? 1 : 0);
   const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
-  const rateIn = 2.4 / (1 + speed / 25);               // 빠를수록 핸들을 천천히 꺾는다
+  const rateIn = 3.2 / (1 + speed / 30);               // 빠를수록 핸들을 천천히 꺾는다(시속 50km에서 끝까지 약 0.45초)
   // 반대로 꺾거나(카운터) 놓을 때는 빠르게: 실제로도 손을 놓으면 핸들이 금방 돌아온다
   kb.steer = approach(kb.steer, target, target === 0 ? 6 : reversing ? Math.max(5, rateIn * 2.5) : rateIn, dt);
   kb.handbrake = keys.Space ? 1 : 0;

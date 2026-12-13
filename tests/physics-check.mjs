@@ -94,6 +94,21 @@ function check(key) {
   out['보정 켜고 100km/h 핸들 끝까지 → 횡가속 (G)'] = maxG.toFixed(2);
   out['  └ 스핀 여부'] = spun ? '스핀함' : '안정';
 
+  // 5-2) 조향 보정 켜고 핸들 끝까지 + 속도 유지: 코너를 최대 그립으로 도는지(위 3번의 최대 횡G와 비교)
+  for (const k of [30, 45, 60]) {
+    car = new Car(p);
+    car.vx = k / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = k < 45 ? 2 : 3;
+    let integ = 0, g = 0, n = 0;
+    run(car, 5, (t, c) => {
+      const err = k / 3.6 - c.speed; integ += err * DT;
+      if (t > 2) { g += Math.abs(c.accelLat) / 9.81; n++; }
+      return { throttle: Math.max(0, Math.min(1, 0.5 * err + 0.3 * integ)), brake: 0, steer: 1, handbrake: 0 };
+    }, { abs: true, tcs: true, speedSteer: true, autoCounter: true });
+    out[`보정 켜고 ${k}km/h 핸들 끝까지 → 횡가속 (G) · 회전반경 (m)`] = `${(g / n).toFixed(2)} · ${((k / 3.6) ** 2 / (g / n * 9.81)).toFixed(0)}`;
+  }
+
   // 6) 뒤가 12° 미끄러진 뒤 핸들을 놓고 악셀 30%: 복원력 켜고/끄고 다시 잡히는 시간
   for (const autoCounter of [true, false]) {
     car = new Car(p);
