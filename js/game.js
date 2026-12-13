@@ -1,0 +1,291 @@
+// 게임 본체: 입력 → 물리(초당 1000번) → 화면·소리·HUD
+import * as THREE from 'three';
+import { Car } from './physics/car.js';
+import { CARS } from './data/cars.js';
+import { buildTrack, CIRCUITS } from './track.js';
+import { buildWorld, buildCar, toV3 } from './scene.js';
+import { CarAudio } from './audio.js';
+import { PhoneLink } from './net.js';
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
+const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
+
+// ── 설정 (브라우저에 저장)
+const DEFAULTS = { abs: true, tcs: true, speedSteer: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase' };
+const settings = (() => {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
+})();
+const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(settings)); } catch (e) {} };
+
+// ── 차·서킷
+const CAR_KEY = 'mx5';
+const params = CARS[CAR_KEY];
+const circuit = CIRCUITS.practice;
+const track = buildTrack(circuit);
+const car = new Car(params);
+let trackIdx = 0;
+function resetToTrack(i) {
+  const s = track.samples[i];
+  car.reset(s.x, s.y, Math.atan2(s.ty, s.tx));
+  trackIdx = i;
+  camInit = false;
+}
+
+// ── 화면
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+$('app').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 3000);
+buildWorld(scene, track);
+const view = buildCar(params);
+scene.add(view.group);
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+let autoScale = 1;
+function applyGraphics() {
+  const base = Math.min(devicePixelRatio || 1, 2);
+  const q = settings.style === 'retro' ? 0.25 : ({ high: 1, mid: 0.75, low: 0.5 }[settings.quality] ?? autoScale);
+  renderer.setPixelRatio(base * q);
+  renderer.domElement.style.imageRendering = settings.style === 'retro' ? 'pixelated' : 'auto';
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+}
+
+// ── 입력: 키보드(부드럽게 변하는 아날로그 값) + 폰
+const keys = {};
+const kb = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
+function updateKeyboard(dt) {
+  const up = keys.ArrowUp || keys.KeyW, down = keys.ArrowDown || keys.KeyS;
+  const left = keys.ArrowLeft || keys.KeyA, right = keys.ArrowRight || keys.KeyD;
+  kb.throttle = approach(kb.throttle, up ? 1 : 0, up ? 3.5 : 7, dt);
+  kb.brake = approach(kb.brake, down ? 1 : 0, down ? 4 : 8, dt);
+  const target = (right ? 1 : 0) - (left ? 1 : 0);
+  const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
+  kb.steer = approach(kb.steer, target, target === 0 ? 4 : reversing ? 5 : 2.2, dt);
+  kb.handbrake = keys.Space ? 1 : 0;
+}
+
+const audio = new CarAudio();
+function startAudio() { audio.start(); $('start').hidden = true; }
+
+const phone = new PhoneLink({
+  onStatus: (text, cls) => {
+    $('phoneStatus').textContent = text;
+    $('phoneStatus').className = cls;
+    $('phoneCode').textContent = phone.code || '····';
+    $('phoneUrl').textContent = phone.url || '';
+    $('qr').innerHTML = phone.qrImgTag();
+  },
+  onCamera: () => toggleCamera(),
+});
+
+function toggleCamera() {
+  settings.camera = settings.camera === 'chase' ? 'cockpit' : 'chase';
+  save();
+}
+function togglePanel(id) {
+  for (const p of ['phonePanel', 'settings']) $(p).hidden = p === id ? !$(p).hidden : true;
+}
+
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.code === 'KeyC') toggleCamera();
+  if (e.code === 'KeyR') resetToTrack(track.nearest(car.x, car.y, trackIdx));
+  if (e.code === 'KeyP') togglePanel('phonePanel');
+  if (e.code === 'Escape') togglePanel('settings');
+  startAudio();
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+$('start').addEventListener('click', startAudio);
+$('btnPhone').addEventListener('click', () => togglePanel('phonePanel'));
+$('btnSettings').addEventListener('click', () => togglePanel('settings'));
+$('btnCam').addEventListener('click', toggleCamera);
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => togglePanel(null)));
+
+// 설정 창 연결
+function bindSettings() {
+  for (const k of ['abs', 'tcs', 'speedSteer', 'comfort']) {
+    const el = $('set-' + k);
+    el.checked = settings[k];
+    el.addEventListener('change', () => {
+      settings[k] = el.checked;
+      if (k === 'comfort' && el.checked) { settings.rail = Math.max(settings.rail, 0.8); $('set-rail').value = settings.rail; }
+      save(); applyGraphics();
+    });
+  }
+  for (const k of ['rail', 'fov']) {
+    const el = $('set-' + k);
+    el.value = settings[k];
+    el.addEventListener('input', () => { settings[k] = Number(el.value); save(); applyGraphics(); });
+  }
+  for (const k of ['quality', 'style']) {
+    const el = $('set-' + k);
+    el.value = settings[k];
+    el.addEventListener('change', () => { settings[k] = el.value; save(); applyGraphics(); });
+  }
+}
+bindSettings();
+applyGraphics();
+
+// ── 랩 타임
+const lap = { timing: false, start: 0, halfway: false, last: null, best: null };
+const bestKey = `pr-best-${CAR_KEY}-practice`;
+try { const b = Number(localStorage.getItem(bestKey)); if (b > 0) lap.best = b; } catch (e) {}
+const fmt = (t) => (t == null ? '-:--.---' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`);
+function updateLap(prevIdx, idx, now) {
+  const N = track.N;
+  if (idx > N * 0.45 && idx < N * 0.55) lap.halfway = true;
+  if (prevIdx > N * 0.9 && idx < N * 0.1) {
+    if (lap.timing && lap.halfway) {
+      const t = now - lap.start;
+      lap.last = t;
+      if (lap.best == null || t < lap.best) { lap.best = t; try { localStorage.setItem(bestKey, String(t)); } catch (e) {} }
+    }
+    lap.timing = true; lap.start = now; lap.halfway = false;
+  }
+}
+
+// ── 카메라
+let camYaw = 0, camInit = false;
+const camPos = new THREE.Vector3();
+function updateCamera(dt) {
+  const cockpit = settings.camera === 'cockpit';
+  view.cockpit.visible = cockpit;
+  view.exterior.visible = !cockpit;
+  if (cockpit) {
+    const eye = view.eye.clone();
+    if (!settings.comfort) {                  // G포스로 머리가 쏠리는 느낌
+      eye.z += clamp(car.ayF * 0.011, -0.13, 0.13);
+      eye.x += clamp(-car.axF * 0.006, -0.08, 0.08);
+    }
+    camera.position.copy(view.body.localToWorld(eye));
+    const ahead = view.eye.clone().add(new THREE.Vector3(12, -0.9, 0));
+    camera.up.set(0, 1, 0);
+    camera.lookAt(view.body.localToWorld(ahead));
+    if (!settings.comfort) camera.rotateZ(-view.body.rotation.x * 0.6);
+    camInit = false;
+    return;
+  }
+  // 3인칭: 차 머리와 진행 방향을 섞고, '레일' 비율만큼 도로 방향을 따라간다
+  const velYaw = car.speed > 3 ? Math.atan2(car.vy, car.vx) : car.psi;
+  let target = lerpAngle(car.psi, velYaw, 0.55);
+  const s = track.samples[trackIdx];
+  const railYaw = Math.atan2(s.ty, s.tx);
+  const onTrack = Math.abs(track.lateral(trackIdx, car.x, car.y)) < track.half + 15;
+  if (onTrack && Math.abs(wrap(railYaw - car.psi)) < 1.6) target = lerpAngle(target, railYaw, settings.rail);
+  if (!camInit) { camYaw = target; }
+  camYaw = lerpAngle(camYaw, target, 1 - Math.exp(-dt * (settings.comfort ? 2.2 : 4)));
+  const fx = Math.cos(camYaw), fy = Math.sin(camYaw);
+  const want = toV3(car.x - fx * 6.4, car.y - fy * 6.4, 2.3);
+  if (!camInit) { camPos.copy(want); camInit = true; }
+  camPos.lerp(want, 1 - Math.exp(-dt * (settings.comfort ? 14 : 9)));
+  camera.position.copy(camPos);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(toV3(car.x + fx * 3, car.y + fy * 3, 1.0));
+  if (!settings.comfort && offroad > 0) {   // 잔디 위 흔들림
+    const a = offroad * Math.min(1, car.speed / 20) * 0.04;
+    camera.position.y += (Math.random() - 0.5) * a;
+  }
+}
+
+// ── HUD
+const tireEls = [0, 1, 2, 3].map((i) => $('t' + i));
+function tireColor(rho) { return rho < 0.85 ? '#3ecf6e' : rho < 1.05 ? '#f2c94c' : '#ff5c6c'; }
+
+// ── 메인 루프
+const STEP = 1 / 1000;
+let acc = 0, last = performance.now(), offroad = 0;
+let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
+resetToTrack(track.N - 15);
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+
+  updateKeyboard(dt);
+  const usePhone = phone.active;
+  const inp = usePhone
+    ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
+    : kb;
+  const assists = { abs: settings.abs, tcs: settings.tcs, speedSteer: settings.speedSteer };
+
+  trackIdx = track.nearest(car.x, car.y, trackIdx);
+  const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
+  acc += dt;
+  let n = 0;
+  const prevIdx = trackIdx;
+  while (acc >= STEP && n < 120) { car.step(STEP, inp, assists, surf); acc -= STEP; n++; }
+  trackIdx = track.nearest(car.x, car.y, trackIdx);
+  updateLap(prevIdx, trackIdx, now / 1000);
+
+  // 차 모델
+  view.group.position.copy(toV3(car.x, car.y, 0));
+  view.group.rotation.y = car.psi;
+  view.body.rotation.x = clamp(car.ayF * 0.0055, -0.07, 0.07);   // 코너에서 바깥으로 기우는 롤
+  view.body.rotation.z = clamp(car.axF * 0.004, -0.05, 0.05);    // 제동하면 앞이 숙여지는 피치
+  car.wheels.forEach((w, i) => {
+    if (w.front) view.wheels[i].pivot.rotation.y = car.delta;
+    view.wheels[i].spin.rotation.z = -w.angle;
+  });
+  view.steering.rotation.z = inp.steer * 2.2;
+
+  offroad = car.wheels.filter((w) => w.surface === 'grass').length / 4;
+  updateCamera(dt);
+
+  // 소리
+  const maxRho = Math.max(...car.wheels.map((w) => (w.fz > 50 ? w.rho : 0)));
+  audio.update(car.rpm, car.dir > 0 ? inp.throttle : inp.brake, maxRho, car.speed, offroad);
+
+  // HUD
+  hudTimer += dt;
+  $('speed').textContent = Math.round(Math.abs(car.forward) * 3.6);
+  $('gear').textContent = car.dir < 0 ? 'R' : car.gear;
+  $('rpmFill').style.width = `${clamp(car.rpm / params.redline, 0, 1) * 100}%`;
+  $('rpmFill').style.background = car.rpm > params.redline - 600 ? '#ff5c6c' : '#4cc9f0';
+  car.wheels.forEach((w, i) => { tireEls[i].style.background = w.fz > 50 ? tireColor(w.rho) : '#555'; });
+  if (hudTimer > 0.05) {
+    hudTimer = 0;
+    $('lapNow').textContent = lap.timing ? fmt(now / 1000 - lap.start) : '출발선을 지나면 시작';
+    $('lapLast').textContent = fmt(lap.last);
+    $('lapBest').textContent = fmt(lap.best);
+    $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : '키보드 조작';
+    $('assistAbs').classList.toggle('off', !settings.abs);
+    $('assistTcs').classList.toggle('off', !settings.tcs);
+    $('drift').hidden = !car.drifting;
+    const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
+    $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';
+  }
+
+  // 자동 해상도: 60프레임 아래로 떨어지면 낮추고, 여유가 생기면 다시 올린다
+  fpsTime += dt; fpsFrames++;
+  if (fpsTime > 2) {
+    const fps = fpsFrames / fpsTime;
+    if (settings.quality === 'auto' && settings.style !== 'retro') {
+      const before = autoScale;
+      if (fps < 52) autoScale = Math.max(0.5, autoScale - 0.1);
+      else if (fps > 58) autoScale = Math.min(1, autoScale + 0.05);
+      if (autoScale !== before) applyGraphics();
+    }
+    $('fps').textContent = `${Math.round(fps)} fps`;
+    fpsTime = 0; fpsFrames = 0;
+  }
+
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+
+// 개발·테스트용
+window.__game = { car, settings, keys, track };

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>폰 레이서</title>
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div id="laps" class="panel">
+    <div class="row"><span class="k">현재</span><span id="lapNow" class="v">-</span></div>
+    <div class="row"><span class="k">지난 랩</span><span id="lapLast" class="v">-</span></div>
+    <div class="row"><span class="k">최고</span><span id="lapBest" class="v best">-</span></div>
+  </div>
+
+  <div id="topRight">
+    <span id="inputSrc" class="chip">키보드 조작</span>
+    <button id="btnPhone" class="btn">폰 연결 (P)</button>
+    <button id="btnCam" class="btn">시점 (C)</button>
+    <button id="btnSettings" class="btn">설정 (Esc)</button>
+  </div>
+
+  <div id="tires" class="panel" aria-label="타이어 그립 상태">
+    <div class="carOutline">
+      <span id="t0" class="tire fl"></span><span id="t1" class="tire fr"></span>
+      <span id="t2" class="tire rl"></span><span id="t3" class="tire rr"></span>
+    </div>
+    <div class="legend">초록 여유 · 노랑 한계 · 빨강 미끄러짐</div>
+    <div class="assists"><span id="assistAbs" class="badge">ABS</span><span id="assistTcs" class="badge">TCS</span></div>
+  </div>
+
+  <div id="speedBox" class="panel">
+    <div class="speedRow"><span id="speed">0</span><span class="unit">km/h</span><span id="gear">1</span></div>
+    <div id="rpmBar"><div id="rpmFill"></div></div>
+  </div>
+
+  <div id="drift" hidden>DRIFT</div>
+  <div id="msg"></div>
+  <div id="fps"></div>
+  <div id="help">W/↑ 악셀 · S/↓ 브레이크(멈춘 뒤 계속 누르면 후진) · A/D ←/→ 핸들 · Space 사이드브레이크 · C 시점 · R 트랙 복귀</div>
+</div>
+
+<div id="start">
+  <div class="card">
+    <h1>폰 레이서</h1>
+    <p class="sub">연습 서킷 · Mazda MX-5</p>
+    <ul>
+      <li><b>키보드</b>: W/↑ 악셀, S/↓ 브레이크, A/D 또는 ←/→ 핸들, Space 사이드브레이크</li>
+      <li><b>폰</b>: P를 눌러 QR을 아이폰 카메라로 찍으세요 (같은 와이파이 권장)</li>
+      <li>무리하면 미끄러져요. 오른쪽 아래 타이어 색이 빨개지면 한계를 넘은 거예요</li>
+    </ul>
+    <button class="btn primary">클릭해서 시작 (소리 켜짐)</button>
+  </div>
+</div>
+
+<div id="phonePanel" class="modal" hidden>
+  <div class="card">
+    <h2>폰으로 조작하기</h2>
+    <div id="qr"></div>
+    <div id="phoneCode" class="code">····</div>
+    <div id="phoneStatus">연결 서버에 접속 중…</div>
+    <p class="small">아이폰 카메라로 QR을 찍고, 센서 권한을 허용한 뒤 폰을 가로로 들어 '중앙 맞추기'를 누르세요.<br><span id="phoneUrl"></span></p>
+    <button class="btn" data-close>닫기</button>
+  </div>
+</div>
+
+<div id="settings" class="modal" hidden>
+  <div class="card">
+    <h2>설정</h2>
+    <h3>보조 장치 (실제 차처럼 켜고 끄기)</h3>
+    <label><input type="checkbox" id="set-abs"> ABS (급제동 때 바퀴 잠김 방지)</label>
+    <label><input type="checkbox" id="set-tcs"> TCS (출발·코너 탈출 때 헛바퀴 방지 · 드리프트하려면 끄기)</label>
+    <label><input type="checkbox" id="set-speedSteer"> 고속 조향 보정 (빠를수록 핸들을 덜 꺾이게)</label>
+    <h3>멀미 방지</h3>
+    <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
+    <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>
+    <label class="range">시야각 <input type="range" id="set-fov" min="55" max="100" step="1"></label>
+    <h3>화면</h3>
+    <label class="range">해상도
+      <select id="set-quality">
+        <option value="auto">자동 (60프레임 유지)</option>
+        <option value="high">일반</option>
+        <option value="mid">조금 낮춤</option>
+        <option value="low">많이 낮춤</option>
+      </select>
+    </label>
+    <label class="range">그래픽 스타일
+      <select id="set-style">
+        <option value="normal">기본</option>
+        <option value="retro">레트로 (픽셀)</option>
+      </select>
+    </label>
+    <button class="btn" data-close>닫기</button>
+  </div>
+</div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

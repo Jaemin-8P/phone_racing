@@ -1,0 +1,80 @@
+// 물리 수치 검증: node tests/physics-check.mjs
+// 실제 차의 공개 성능과 비교해서 물리 값이 말이 되는지 확인한다.
+import { Car } from '../js/physics/car.js';
+import { CARS } from '../js/data/cars.js';
+
+const DT = 1 / 1000;
+const ASPHALT = { mu: 1, roll: 1, name: 'asphalt' };
+const flat = () => ASPHALT;
+const kmh = (ms) => ms * 3.6;
+
+function run(car, seconds, control, assists = { abs: true, tcs: true, speedSteer: false }) {
+  const steps = Math.round(seconds / DT);
+  for (let i = 0; i < steps; i++) {
+    const t = i * DT;
+    const inp = control(t, car);
+    if (inp === null) return t;
+    car.step(DT, inp, assists, flat);
+  }
+  return seconds;
+}
+
+function check(key) {
+  const p = CARS[key];
+  const out = { car: p.name };
+
+  // 1) 0→100 km/h, 최고속
+  let car = new Car(p);
+  let t100 = null;
+  run(car, 120, (t, c) => {
+    if (t100 === null && kmh(c.forward) >= 100) t100 = t;
+    return { throttle: 1, brake: 0, steer: 0, handbrake: 0 };
+  });
+  out['0-100 km/h (s)'] = t100?.toFixed(2);
+  out['최고속 (km/h)'] = kmh(car.forward).toFixed(0);
+  out['최고속 기어'] = car.gear;
+
+  // 2) 100→0 km/h 제동 거리(ABS)
+  car = new Car(p);
+  car.vx = 100 / 3.6;
+  for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+  car.gear = 3;
+  const x0 = car.x;
+  run(car, 10, (t, c) => (t > 0.01 && c.forward < 0.3 ? null : { throttle: 0, brake: 1, steer: 0, handbrake: 0 }));
+  out['100-0 제동 (m)'] = (car.x - x0).toFixed(1);
+
+  // 3) 정상 선회 최대 횡가속도(G): 속도를 유지하며 핸들을 천천히 더 꺾는다
+  for (const target of [15, 25]) {
+    car = new Car(p);
+    car.vx = target;
+    for (const w of car.wheels) w.omega = target / p.wheelRadius;
+    car.gear = 2;
+    let maxG = 0, integ = 0, latF = 0;
+    run(car, 40, (t, c) => {
+      const err = target - c.speed;
+      integ += err * DT;
+      const thr = Math.max(0, Math.min(1, 0.4 * err + 0.2 * integ));
+      latF += (Math.abs(c.accelLat) - latF) * 0.002;
+      if (t > 3 && !c.drifting) maxG = Math.max(maxG, latF / 9.81);
+      if (c.drifting && t > 3) return null;
+      return { throttle: thr, brake: 0, steer: -Math.min(1, t / 40), handbrake: 0 };
+    }, { abs: true, tcs: true, speedSteer: false });
+    out[`최대 횡가속 @${Math.round(target * 3.6)}km/h (G)`] = maxG.toFixed(2);
+  }
+
+  // 4) 파워 오버스티어: 2단 코너에서 TCS 끄고 악셀 꽉
+  car = new Car(p);
+  car.vx = 14;
+  for (const w of car.wheels) w.omega = 14 / p.wheelRadius;
+  car.gear = 2;
+  let driftTime = 0;
+  run(car, 6, (t, c) => {
+    if (c.drifting) driftTime += DT;
+    return { throttle: t > 1 ? 1 : 0.3, brake: 0, steer: -0.6, handbrake: 0 };
+  }, { abs: true, tcs: false, speedSteer: false });
+  out['TCS 끄고 코너에서 풀악셀 → 미끄러진 시간 (s)'] = driftTime.toFixed(2);
+
+  return out;
+}
+
+for (const key of Object.keys(CARS)) console.table(check(key));

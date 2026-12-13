@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0f1115">
+<title>폰 레이서 · 컨트롤러</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#8a90a0;
+    --accent:#4cc9f0; --gas:#57d97a; --brake:#ff5c6c;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body {
+    margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden;
+    font-family: system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    touch-action:none; overscroll-behavior:none;
+  }
+  .screen { position:fixed; inset:0; display:none; }
+  .screen.on { display:flex; }
+
+  /* ---------- 시작 화면 ---------- */
+  #setup { flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:24px; text-align:center; }
+  #setup h1 { margin:0; font-size:22px; letter-spacing:-0.02em; }
+  #setup p { margin:0; color:var(--dim); font-size:14px; line-height:1.6; max-width:320px; }
+  #codeInput {
+    width:200px; font-size:32px; font-weight:700; text-align:center; letter-spacing:0.25em; text-transform:uppercase;
+    background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:12px; padding:10px;
+    -webkit-user-select:text; user-select:text; touch-action:manipulation;
+  }
+  #startBtn {
+    font-size:18px; font-weight:700; padding:14px 34px; border-radius:14px; border:0;
+    background:var(--accent); color:#06222c; touch-action:manipulation;
+  }
+  #setupMsg { color:var(--brake); min-height:1.4em; }
+
+  /* ---------- 컨트롤러 화면 (가로) ---------- */
+  #pad { flex-direction:row; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .pedal {
+    position:relative; width:26%; margin:10px; border-radius:18px; background:var(--panel);
+    border:1px solid var(--line); overflow:hidden;
+  }
+  .pedal .fill { position:absolute; left:0; right:0; bottom:0; height:0%; opacity:0.85; }
+  #brake .fill { background:var(--brake); }
+  #gas .fill { background:var(--gas); }
+  .pedal .label {
+    position:absolute; left:0; right:0; top:12px; text-align:center; font-weight:700; font-size:16px; pointer-events:none;
+  }
+  .pedal .val { position:absolute; left:0; right:0; bottom:12px; text-align:center; font-size:15px; font-weight:600; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,0.6); pointer-events:none; font-variant-numeric:tabular-nums; }
+  .pedal .guide { position:absolute; left:50%; top:20%; bottom:20%; width:2px; background:var(--line); transform:translateX(-50%); pointer-events:none; }
+
+  #center { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:10px 0; min-width:0; }
+  #conn { font-size:13px; color:var(--dim); }
+  #conn.ok { color:var(--gas); }
+  #conn.bad { color:var(--brake); }
+  #wheelWrap { display:flex; flex-direction:column; align-items:center; gap:4px; }
+  #wheel { width:min(34vh, 30vw); height:min(34vh, 30vw); }
+  #deg { font-size:15px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #hbBtn {
+    width:min(46vw, 260px); height:64px; border-radius:16px; border:1px solid var(--line); background:var(--panel);
+    color:var(--text); font-size:17px; font-weight:800; letter-spacing:0.04em; touch-action:none;
+  }
+  #hbBtn.on { background:#ffb020; color:#2a1a00; border-color:#ffb020; }
+  #tools { display:flex; gap:8px; }
+  .tbtn {
+    font-size:13px; padding:8px 12px; border-radius:10px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text);
+  }
+  .tbtn:active { background:var(--line); }
+
+  #rotate {
+    position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center; padding:30px; gap:12px; z-index:10;
+  }
+  #rotate .big { font-size:48px; }
+  #rotate p { margin:0; color:var(--dim); line-height:1.6; }
+  @media (orientation: portrait) {
+    body.playing #rotate { display:flex; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 시작 화면 -->
+<section id="setup" class="screen on">
+  <h1>폰 레이서 컨트롤러</h1>
+  <p>노트북 화면에 보이는 방 코드를 넣고 시작을 누르세요.<br>센서 권한을 물어보면 <b>허용</b>을 눌러주세요.</p>
+  <input id="codeInput" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+  <button id="startBtn">시작</button>
+  <div id="setupMsg"></div>
+</section>
+
+<!-- 컨트롤러 화면 -->
+<section id="pad" class="screen">
+  <div class="pedal" id="brake"><div class="guide"></div><div class="fill"></div><div class="label">브레이크</div><div class="val">0%</div></div>
+
+  <div id="center">
+    <div id="conn">연결 중…</div>
+    <div id="wheelWrap">
+      <svg id="wheel" viewBox="-100 -100 200 200">
+        <g id="wheelRot">
+          <circle r="84" fill="none" stroke="#e8eaf0" stroke-width="14"/>
+          <circle r="16" fill="#e8eaf0"/>
+          <rect x="-84" y="-6" width="168" height="12" rx="6" fill="#e8eaf0"/>
+          <rect x="-6" y="0" width="12" height="84" rx="6" fill="#e8eaf0"/>
+          <rect x="-5" y="-98" width="10" height="20" rx="3" fill="#4cc9f0"/>
+        </g>
+      </svg>
+      <div id="deg">0°</div>
+    </div>
+    <button id="hbBtn">사이드브레이크</button>
+    <div id="tools">
+      <button class="tbtn" id="calBtn">중앙 맞추기</button>
+      <button class="tbtn" id="flipBtn">좌우 반전</button>
+      <button class="tbtn" id="camBtn">시점</button>
+    </div>
+  </div>
+
+  <div class="pedal" id="gas"><div class="guide"></div><div class="fill"></div><div class="label">악셀</div><div class="val">0%</div></div>
+</section>
+
+<div id="rotate">
+  <div class="big">📱↻</div>
+  <p>폰을 <b>가로로</b> 돌려서 핸들처럼 잡아주세요.<br>안 돌아가면 제어 센터에서 <b>화면 세로 고정</b>을 꺼주세요.</p>
+</div>
+
+<script>
+// ====== 설정값 ======
+const PREFIX = 'phoneracer-v1-';   // 노트북 화면과 같아야 함
+const MAX_DEG = 45;                // 폰을 이만큼 기울이면 핸들 끝까지
+const DEADZONE_DEG = 1.5;          // 손떨림 무시 구간
+const SMOOTH = 0.5;                // 센서 노이즈 필터 (0~1, 클수록 반응 빠름)
+
+// ====== 상태 ======
+const inputs = { t: 0, b: 0 };
+let handbrake = 0;                 // 사이드브레이크 (누르고 있는 동안 1)
+let gx = null, gy = null;          // 필터링된 중력 벡터 (화면 평면)
+let center = null;                 // '중앙' 기준 각도
+let flip = 1;
+let steer = 0, deg = 0;
+let gotMotion = false;
+let peer = null, conn = null;
+let wakeLock = null, started = false;
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// URL의 ?room=ABCD 자동 입력
+const qsRoom = new URLSearchParams(location.search).get('room');
+if (qsRoom) $('codeInput').value = qsRoom.toUpperCase().slice(0, 4);
+
+// ====== 시작 버튼 ======
+$('startBtn').addEventListener('click', async () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (code.length !== 4) { $('setupMsg').textContent = '방 코드 4자리를 넣어주세요.'; return; }
+  if (!window.isSecureContext) { $('setupMsg').textContent = 'https 주소에서만 센서를 쓸 수 있어요.'; return; }
+
+  // 안드로이드: 전체화면 (아이폰은 지원 안 해서 그냥 넘어감)
+  try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
+
+  // 아이폰: 센서 권한은 반드시 '탭' 안에서 요청해야 함
+  let perm = 'granted';
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      perm = await DeviceMotionEvent.requestPermission();
+    }
+  } catch (e) { perm = 'denied'; }
+  if (perm !== 'granted') {
+    $('setupMsg').textContent = '센서 권한이 거부됐어요. 사파리 탭을 닫고 다시 열어서 허용해 주세요.';
+    return;
+  }
+
+  window.addEventListener('devicemotion', onMotion);
+  started = true;
+  document.body.classList.add('playing');
+  $('setup').classList.remove('on');
+  $('pad').classList.add('on');
+  requestWakeLock();
+  connect(code);
+  requestAnimationFrame(loop);
+
+  setTimeout(() => {
+    if (!gotMotion) setConn('센서 값이 안 들어와요 — 페이지를 새로고침해 보세요', 'bad');
+  }, 2000);
+});
+
+// ====== 센서 → 핸들 각도 ======
+// 폰을 가로로 세워 들면 중력이 화면 평면(x-y) 위에 놓임.
+// 핸들처럼 돌리면 그 중력 방향의 각도가 바뀌고, 그게 곧 핸들 각도.
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null || a.y == null) return;
+  gotMotion = true;
+  if (gx === null) { gx = a.x; gy = a.y; }
+  gx += SMOOTH * (a.x - gx);
+  gy += SMOOTH * (a.y - gy);
+}
+
+function currentAngle() { return Math.atan2(gy, gx); }
+function wrap(r) { while (r > Math.PI) r -= 2 * Math.PI; while (r < -Math.PI) r += 2 * Math.PI; return r; }
+
+function computeSteer() {
+  if (gx === null) return;
+  // 화면 평면 위 중력이 너무 작으면(폰을 거의 눕힘) 각도가 불안정 → 직전 값 유지
+  if (Math.hypot(gx, gy) < 2.5) return;
+  const ang = currentAngle();
+  if (center === null) center = ang;
+  let d = wrap(ang - center) * 180 / Math.PI * flip;
+  deg = d;
+  const mag = Math.max(0, Math.abs(d) - DEADZONE_DEG);
+  steer = clamp(Math.sign(d) * mag / (MAX_DEG - DEADZONE_DEG), -1, 1);
+}
+
+$('calBtn').addEventListener('click', () => { if (gx !== null) center = currentAngle(); });
+$('flipBtn').addEventListener('click', () => { flip *= -1; });
+
+// ====== 페달 (엄지를 위로 올릴수록 세게) ======
+function bindPedal(el, key) {
+  const fill = el.querySelector('.fill');
+  const val = el.querySelector('.val');
+  let id = null;
+  const set = v => { inputs[key] = v; fill.style.height = (v * 100) + '%'; val.textContent = Math.round(v * 100) + '%'; };
+  const update = e => {
+    const r = el.getBoundingClientRect();
+    // 아래 10%는 0, 위 10%는 100% → 끝까지 안 밀어도 풀악셀 가능
+    const raw = 1 - (e.clientY - r.top) / r.height;
+    set(clamp((raw - 0.1) / 0.8, 0, 1));
+  };
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    id = e.pointerId;
+    try { el.setPointerCapture(id); } catch (_) {}
+    update(e);
+  });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id) { e.preventDefault(); update(e); } });
+  const end = e => { if (e.pointerId === id) { id = null; set(0); } };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
+}
+bindPedal($('gas'), 't');
+bindPedal($('brake'), 'b');
+
+// ====== 사이드브레이크 (누르고 있는 동안) · 시점 전환 ======
+(function () {
+  const el = $('hbBtn');
+  let id = null;
+  const set = (v) => { handbrake = v; el.classList.toggle('on', v === 1); };
+  el.addEventListener('pointerdown', e => { e.preventDefault(); id = e.pointerId; try { el.setPointerCapture(id); } catch (_) {} set(1); });
+  const end = e => { if (e.pointerId === id) { id = null; set(0); } };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('lostpointercapture', end);
+})();
+$('camBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'cam' }); });
+
+// 브라우저 기본 동작(스크롤, 확대, 길게 누르기 메뉴) 막기
+document.addEventListener('touchmove', e => { if (started) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ====== 연결 (WebRTC, PeerJS) ======
+function setConn(text, cls) {
+  const el = $('conn');
+  el.textContent = text;
+  el.className = cls || '';
+}
+
+function connect(code) {
+  setConn('연결 중…');
+  if (typeof Peer === 'undefined') { setConn('연결 라이브러리를 못 불러왔어요 — 인터넷 확인', 'bad'); return; }
+  peer = new Peer();
+  const timer = setTimeout(() => {
+    if (!conn || !conn.open) setConn('연결이 안 돼요 — 같은 와이파이인지, 핫스팟으로도 시도해 보세요', 'bad');
+  }, 12000);
+
+  peer.on('open', () => {
+    conn = peer.connect(PREFIX + code, { reliable: false, serialization: 'json' });
+    conn.on('open', () => { clearTimeout(timer); setConn('연결됨 · 방 ' + code, 'ok'); });
+    conn.on('data', d => {
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'ping') conn.send({ type: 'pong', t: d.t });
+      else if (d.type === 'busy') setConn('이미 다른 폰이 연결돼 있어요', 'bad');
+    });
+    conn.on('close', () => setConn('연결 끊김 — 노트북 페이지를 확인하고 새로고침', 'bad'));
+    conn.on('error', err => console.warn('conn error', err));
+  });
+  peer.on('error', err => {
+    if (err.type === 'peer-unavailable') setConn('방 코드 ' + code + '를 찾을 수 없어요 — 코드 확인', 'bad');
+    else setConn('연결 오류: ' + err.type, 'bad');
+  });
+}
+
+// ====== 메인 루프: 화면 갱신 + 60Hz 전송 ======
+function loop() {
+  requestAnimationFrame(loop);
+  computeSteer();
+  $('wheelRot').setAttribute('transform', 'rotate(' + (steer * MAX_DEG).toFixed(1) + ')');
+  $('deg').textContent = (deg >= 0 ? '+' : '') + deg.toFixed(1) + '°  ·  핸들 ' + Math.round(steer * 100) + '%';
+  if (conn && conn.open) {
+    conn.send({
+      type: 'in',
+      s: Math.round(steer * 1000) / 1000,
+      t: Math.round(inputs.t * 1000) / 1000,
+      b: Math.round(inputs.b * 1000) / 1000,
+      h: handbrake,
+      d: Math.round(deg * 10) / 10
+    });
+  }
+}
+
+// ====== 화면 꺼짐 방지 ======
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && started) requestWakeLock();
+});
+</script>
+</body>
+</html>

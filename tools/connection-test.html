@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>폰 레이서 · 연결 테스트</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<style>
+  :root {
+    --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#8a90a0;
+    --accent:#4cc9f0; --gas:#57d97a; --brake:#ff5c6c;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; background:var(--bg); color:var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  .wrap { max-width:1000px; margin:0 auto; padding:24px; }
+  header { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:18px; gap:12px; }
+  h1 { font-size:20px; margin:0; letter-spacing:-0.02em; }
+  #status { font-size:14px; color:var(--dim); }
+  #status.ok { color:var(--gas); }
+  #status.bad { color:var(--brake); }
+  .grid { display:grid; grid-template-columns: 280px 1fr; gap:18px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .panel h2 { margin:0 0 12px; font-size:13px; font-weight:600; color:var(--dim); letter-spacing:0.04em; }
+  #join { text-align:center; }
+  #qr img { width:220px; height:220px; image-rendering:pixelated; background:#fff; border-radius:10px; padding:8px; }
+  #code { font-size:42px; font-weight:800; letter-spacing:0.25em; margin:12px 0 6px; padding-left:0.25em; font-variant-numeric:tabular-nums; }
+  .hint { font-size:12px; color:var(--dim); line-height:1.6; word-break:break-all; }
+  #warn { display:none; margin-top:12px; padding:10px; border-radius:10px; background:#3a1d22; color:#ffb3bb; font-size:13px; line-height:1.5; text-align:left; }
+  #live { display:grid; grid-template-columns: 1fr 120px 120px; gap:18px; align-items:center; }
+  #wheelBox { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  #wheel { width:200px; height:200px; }
+  #steerTxt { font-size:14px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .bar { display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .bar .track { position:relative; width:46px; height:180px; border-radius:10px; background:#0c0e12; border:1px solid var(--line); overflow:hidden; }
+  .bar .fill { position:absolute; left:0; right:0; bottom:0; height:0%; }
+  #tFill { background:var(--gas); }
+  #bFill { background:var(--brake); }
+  .bar .name { font-size:13px; color:var(--dim); }
+  .bar .num { font-size:15px; font-variant-numeric:tabular-nums; }
+  #stats { display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-top:18px; }
+  .stat { background:#0c0e12; border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .stat .k { font-size:12px; color:var(--dim); }
+  .stat .v { font-size:26px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .stat .sub { font-size:11px; color:var(--dim); margin-top:2px; }
+  #graphPanel { margin-top:18px; }
+  #graph { width:100%; height:220px; display:block; }
+  .legend { display:flex; gap:16px; font-size:12px; color:var(--dim); margin-bottom:8px; }
+  .legend i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  body:not(.connected) #live, body:not(.connected) #stats { opacity:0.35; }
+  @media (max-width: 760px) {
+    .grid { grid-template-columns: 1fr; }
+    #stats { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>폰 레이서 · 연결 테스트</h1>
+    <div id="status">연결 서버에 접속 중…</div>
+  </header>
+  <div class="grid">
+    <div class="panel" id="join">
+      <h2>폰으로 접속</h2>
+      <div id="qr"></div>
+      <div id="code">····</div>
+      <div class="hint">아이폰 카메라로 QR을 찍거나<br><span id="url"></span></div>
+      <div id="warn"></div>
+    </div>
+    <div>
+      <div class="panel">
+        <h2>실시간 입력</h2>
+        <div id="live">
+          <div id="wheelBox">
+            <svg id="wheel" viewBox="-100 -100 200 200">
+              <g id="wheelRot">
+                <circle r="84" fill="none" stroke="#e8eaf0" stroke-width="14"/>
+                <circle r="16" fill="#e8eaf0"/>
+                <rect x="-84" y="-6" width="168" height="12" rx="6" fill="#e8eaf0"/>
+                <rect x="-6" y="0" width="12" height="84" rx="6" fill="#e8eaf0"/>
+                <rect x="-5" y="-98" width="10" height="20" rx="3" fill="#4cc9f0"/>
+              </g>
+            </svg>
+            <div id="steerTxt">핸들 0%</div>
+          </div>
+          <div class="bar"><div class="track"><div class="fill" id="bFill"></div></div><div class="name">브레이크</div><div class="num" id="bNum">0%</div></div>
+          <div class="bar"><div class="track"><div class="fill" id="tFill"></div></div><div class="name">악셀</div><div class="num" id="tNum">0%</div></div>
+        </div>
+      </div>
+      <div id="stats">
+        <div class="stat"><div class="k">왕복 지연</div><div class="v" id="rtt">–</div><div class="sub">폰→노트북→폰</div></div>
+        <div class="stat"><div class="k">초당 수신</div><div class="v" id="rate">–</div><div class="sub">60 근처면 정상</div></div>
+        <div class="stat"><div class="k">사이드브레이크</div><div class="v" id="hb">-</div><div class="sub">폰의 사이드 버튼</div></div>
+        <div class="stat"><div class="k">폰 기울기</div><div class="v" id="deg">0°</div><div class="sub">±45°에서 핸들 끝</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel" id="graphPanel">
+    <h2>최근 5초 입력 그래프: 선이 계단 없이 매끈하면 성공</h2>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>핸들</span>
+      <span><i style="background:var(--gas)"></i>악셀</span>
+      <span><i style="background:var(--brake)"></i>브레이크</span>
+    </div>
+    <canvas id="graph"></canvas>
+  </div>
+</div>
+<script>
+const PREFIX = 'phoneracer-v1-';
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const MAX_DEG = 45;
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const num = (v, d = 0) => (typeof v === 'number' && isFinite(v)) ? v : d;
+const state = { s: 0, t: 0, b: 0, h: 0, deg: 0 };
+let peer = null, conn = null, msgCount = 0, rate = 0, rtt = null;
+const history = [];
+const HISTORY_LEN = 300;
+function setStatus(text, cls) { const el = $('status'); el.textContent = text; el.className = cls || ''; }
+if (location.protocol === 'file:') {
+  $('warn').innerHTML = '지금은 파일을 그냥 연 상태라 폰이 접속할 수 없어요. <b>GitHub Pages</b>에 올린 https 주소로 열어주세요.';
+  $('warn').style.display = 'block';
+}
+function makeCode() { let c = ''; for (let i = 0; i < 4; i++) c += ALPHABET[Math.floor(Math.random() * ALPHABET.length)]; return c; }
+function showJoin(code) {
+  const url = new URL('../controller.html', location.href);
+  url.search = '?room=' + code;
+  $('code').textContent = code;
+  $('url').textContent = url.href;
+  if (typeof qrcode !== 'undefined') { const qr = qrcode(0, 'M'); qr.addData(url.href); qr.make(); $('qr').innerHTML = qr.createImgTag(6, 2); }
+  setStatus('폰 접속 대기 중', '');
+}
+function startPeer() {
+  if (typeof Peer === 'undefined') { setStatus('연결 라이브러리를 못 불러왔어요 · 인터넷 확인', 'bad'); return; }
+  const code = makeCode();
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => showJoin(code));
+  peer.on('connection', c => {
+    if (conn && conn.open) { c.on('open', () => { c.send({ type: 'busy' }); setTimeout(() => c.close(), 300); }); return; }
+    setupConn(c);
+  });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id') { peer.destroy(); startPeer(); return; }
+    setStatus('연결 서버 오류: ' + err.type, 'bad');
+  });
+  peer.on('disconnected', () => {
+    if (peer.destroyed) return;
+    setStatus('연결 서버와 끊김 · 다시 접속 중…', 'bad');
+    setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 1000);
+  });
+}
+function setupConn(c) {
+  conn = c;
+  c.on('open', () => { setStatus('폰 연결됨', 'ok'); document.body.classList.add('connected'); rtt = null; });
+  c.on('data', d => {
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'in') {
+      state.s = clamp(num(d.s), -1, 1); state.t = clamp(num(d.t), 0, 1);
+      state.b = clamp(num(d.b), 0, 1); state.h = clamp(num(d.h), 0, 1);
+      state.deg = num(d.d); msgCount++;
+    } else if (d.type === 'pong') {
+      const r = performance.now() - num(d.t, performance.now());
+      rtt = rtt === null ? r : rtt * 0.8 + r * 0.2;
+    }
+  });
+  c.on('close', () => {
+    if (conn !== c) return;
+    conn = null; document.body.classList.remove('connected');
+    setStatus('폰 연결 끊김 · QR로 다시 접속하세요', 'bad');
+  });
+}
+setInterval(() => { if (conn && conn.open) conn.send({ type: 'ping', t: performance.now() }); }, 500);
+setInterval(() => { rate = msgCount; msgCount = 0; }, 1000);
+const cv = $('graph'), ctx = cv.getContext('2d');
+function sizeCanvas() { const dpr = devicePixelRatio || 1; cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+addEventListener('resize', sizeCanvas); sizeCanvas();
+function drawGraph() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  ctx.clearRect(0, 0, w, h);
+  const topH = h * 0.58, botY = topH + 12, botH = h - botY;
+  ctx.strokeStyle = '#2a2f3a'; ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, w - 1, topH - 1);
+  ctx.beginPath(); ctx.moveTo(0, topH / 2); ctx.lineTo(w, topH / 2); ctx.stroke();
+  ctx.strokeRect(0.5, botY + 0.5, w - 1, botH - 1);
+  ctx.fillStyle = '#8a90a0'; ctx.font = '11px system-ui, sans-serif';
+  ctx.fillText('오른쪽', 6, 14); ctx.fillText('왼쪽', 6, topH - 6); ctx.fillText('페달', 6, botY + 14);
+  const n = history.length; if (n < 2) return;
+  const x = i => (i + HISTORY_LEN - n) / (HISTORY_LEN - 1) * w;
+  const line = (color, yOf) => { ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    for (let i = 0; i < n; i++) { const px = x(i), py = yOf(history[i]); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke(); };
+  line('#4cc9f0', p => topH / 2 - p.s * (topH / 2 - 4));
+  line('#57d97a', p => botY + botH - 3 - p.t * (botH - 6));
+  line('#ff5c6c', p => botY + botH - 3 - p.b * (botH - 6));
+}
+function frame() {
+  requestAnimationFrame(frame);
+  $('wheelRot').setAttribute('transform', 'rotate(' + (state.s * MAX_DEG).toFixed(1) + ')');
+  $('steerTxt').textContent = '핸들 ' + (state.s >= 0 ? '+' : '') + Math.round(state.s * 100) + '%';
+  $('tFill').style.height = (state.t * 100) + '%'; $('bFill').style.height = (state.b * 100) + '%';
+  $('tNum').textContent = Math.round(state.t * 100) + '%'; $('bNum').textContent = Math.round(state.b * 100) + '%';
+  $('hb').textContent = state.h > 0.5 ? '당김' : '-';
+  $('deg').textContent = (state.deg >= 0 ? '+' : '') + state.deg.toFixed(0) + '°';
+  $('rtt').textContent = rtt === null ? '–' : Math.round(rtt) + 'ms';
+  $('rate').textContent = conn && conn.open ? rate : '–';
+  if (conn && conn.open) { history.push({ s: state.s, t: state.t, b: state.b }); if (history.length > HISTORY_LEN) history.shift(); }
+  drawGraph();
+}
+startPeer();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
