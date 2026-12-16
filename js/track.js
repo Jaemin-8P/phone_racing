@@ -4,14 +4,14 @@
 export const CIRCUITS = {
   practice: {
     name: '연습 서킷',
-    version: 3,                // 모양·크기를 바꾸면 올린다(최고 랩 기록이 따로 저장됨)
-    scale: 1,                  // 제어점 전체 크기 배율
+    version: 4,                // 모양·크기를 바꾸면 올린다(최고 랩 기록이 따로 저장됨)
+    scale: 1.6,                // 제어점 전체 크기 배율. 1 = 약 700m, 1.6 = 약 1.1km(가장 급한 코너 반경 약 30m)
     width: 11,                 // m, 도로 폭
     kerb: 1.2,                 // m, 연석 폭
     runoff: { straight: 6, outside: 12, inside: 3 },   // m, 연석 바깥 ~ 방호벽 사이 여유(코너 바깥은 자갈밭)
-    pitWall: [0, 172],         // m(출발선부터 거리): 이 구간 안쪽 벽에도 철망(피트 벽)
-    grandstand: [28, 148],     // m: 메인 직선 바깥 관중석
-    // 시계 반대 방향으로 도는 평지 서킷, 약 700m (단위 m). 0번 근처가 출발선.
+    pitWall: [0, 172],         // 출발선부터 거리(배율 1 기준 m, scale만큼 늘어남): 이 구간 안쪽 벽에도 철망(피트 벽)
+    grandstand: [28, 148],     // 배율 1 기준 m: 메인 직선 바깥 관중석
+    // 시계 반대 방향으로 도는 평지 서킷 (배율 1 기준 단위 m). 0번 근처가 출발선.
     // 175m 메인 직선 → 1번 고속 좌코너 → S자 → 긴 좌코너 → 좌·우 연속 → 마지막 좌코너
     points: [
       [0, 0], [90, 0], [175, 0], [214, 12], [226, 46], [205, 77], [167, 82], [136, 68],
@@ -37,6 +37,10 @@ function catmull(p0, p1, p2, p3, t) {
 
 export function buildTrack(def, spacing = 2) {
   const k = def.scale || 1;
+  // 거리로 적은 구간(피트 벽·관중석)도 배율만큼 늘린다
+  def = { ...def };
+  if (def.pitWall) def.pitWall = def.pitWall.map((d) => d * k);
+  if (def.grandstand) def.grandstand = def.grandstand.map((d) => d * k);
   const P = def.points.map(([x, y]) => [x * k, y * k]), n = P.length;
   // 1) 촘촘하게 뽑기
   const dense = [];

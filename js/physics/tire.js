@@ -15,7 +15,9 @@ export function slipCurve(rho, C) {
 }
 
 // out 객체에 결과를 채워서 돌려준다(매 스텝 새 객체를 만들지 않으려고).
-export function tireForce(kappa, tanAlpha, Fz, mu, tire, out) {
+// slipVel: 접지면이 땅 위에서 실제로 미끄러지는 속도(m/s).
+// (선택) tire.slideDrop: 빠르게 미끄러질수록 마찰이 줄어드는 효과. 시험해 보니 드리프트 중 스핀이 늘어서 지금은 끔.
+export function tireForce(kappa, tanAlpha, Fz, mu, tire, out, slipVel = 0) {
   if (Fz <= 0) {
     out.fx = 0; out.fy = 0; out.rho = 0;
     return out;
@@ -24,7 +26,11 @@ export function tireForce(kappa, tanAlpha, Fz, mu, tire, out) {
   const sy = tanAlpha / Math.tan(tire.peakAngle);
   const rho = Math.hypot(sx, sy);
   // 하중 민감도: 누르는 힘이 커질수록 마찰계수는 조금씩 떨어진다(실제 타이어 특성).
-  const muEff = mu * Math.max(0.5, 1 - tire.loadSens * (Fz / tire.refLoad - 1));
+  let muEff = mu * Math.max(0.5, 1 - tire.loadSens * (Fz / tire.refLoad - 1));
+  if (tire.slideDrop && rho > 1) {
+    const slideVel = slipVel * (1 - 1 / rho);
+    muEff *= 1 - tire.slideDrop * Math.min(1, slideVel / (tire.slideVRef || 15));
+  }
   const F = muEff * Fz * slipCurve(rho, tire.shapeC);
   if (rho < 1e-9) {
     out.fx = 0; out.fy = 0;

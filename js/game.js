@@ -7,6 +7,7 @@ import { buildTrack, CIRCUITS } from './track.js';
 import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
+import { Minimap } from './minimap.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -269,6 +270,8 @@ function tireColor(rho) { return rho < 0.85 ? '#3ecf6e' : rho < 1.05 ? '#f2c94c'
 const STEP = 1 / 1000;
 let acc = 0, last = performance.now(), offroad = 0;
 let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
+const minimap = new Minimap($('minimap'), track);
+const carColor = '#ffd23f';   // 미니맵의 내 차: 잘 보이게 노란색
 resetToTrack(track.N - 5);   // 출발선 10m 앞, 메인 직선 위
 
 function frame(now) {
@@ -320,6 +323,7 @@ function frame(now) {
   audio.update(car.rpm, car.dir > 0 ? inp.throttle : inp.brake, maxRho, car.speed, offroad);
 
   // HUD
+  minimap.draw([{ x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
   hudTimer += dt;
   $('speed').textContent = Math.round(Math.abs(car.forward) * 3.6);
   $('gear').textContent = car.dir < 0 ? 'R' : car.gear;

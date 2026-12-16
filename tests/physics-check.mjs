@@ -151,11 +151,11 @@ function check(key) {
       const beta = Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI;
       if (!phase && Math.abs(beta) > 15) phase = 1;
       if (phase) { sum += Math.abs(beta); n++; if (Math.abs(beta) > 80) { res = `스핀 (${(n / 1000).toFixed(1)}초 만에)`; return null; } }
-      const target = phase ? -0.3 : -1;                        // 미끄러지면 핸들은 살짝 안쪽만, 카운터는 복원력이
+      const target = -1;                                       // 키보드처럼 코너 방향 키를 계속 누름(카운터는 복원력이)
       steer = steer < target ? Math.min(target, steer + 5 * DT) : Math.max(target, steer - 5 * DT);
       return { throttle: 1, brake: 0, steer, handbrake: 0 };
     }, { abs: true, tcs: false, speedSteer: true, autoCounter: true, driftAssist });
-    out[`드리프트(악셀 끝까지) 보조 ${driftAssist ? '켬' : '끔'}`] = res || `${(n / 1000).toFixed(1)}초 유지 · 평균 ${(sum / n).toFixed(0)}° · ${kmh(car.speed).toFixed(0)}km/h`;
+    out[`드리프트(코너 키·악셀 끝까지 유지, 50km/h 진입) 보조 ${driftAssist ? '켬' : '끔'}`] = res || `${(n / 1000).toFixed(1)}초 유지 · 평균 ${(sum / n).toFixed(0)}° · 끝 속도 ${kmh(car.speed).toFixed(0)}km/h`;
   }
 
   // 7-3) 타이어별 제동·코너

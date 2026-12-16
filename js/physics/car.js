@@ -123,7 +123,15 @@ export class Car {
     // 시험해 보니 0(자동분 유지)일 때 키보드·폰 모두 가장 잘 잡혀서 0으로 둔다.
     const share = assists.counterShare ?? 0;
     const same = want !== 0 && Math.sign(want) === Math.sign(this.counter) ? Math.abs(want) : 0;
-    const delta = clamp(want * limit + this.counter * (1 - share * same), -p.maxSteer, p.maxSteer);
+    // 드리프트 보조가 켜져 있고 뒤가 크게 미끄러지는 중이면, 코너 안쪽으로 꺾는 입력은 약하게 반영한다.
+    // (키보드로 코너 방향 키를 계속 누르고 있어도 앞바퀴가 안쪽으로 끌어당겨 스핀하지 않게)
+    let wantEff = want;
+    if (assists.driftAssist && !assists.tcs && assists.autoCounter && want !== 0 && this.counter !== 0 && Math.sign(want) !== Math.sign(this.counter)) {
+      const slide = Math.abs(Math.atan2(v, uu));
+      const k = clamp(1 - (slide - 0.15) / 0.2, assists.driftInward ?? 0.2, 1);
+      wantEff = want * k;
+    }
+    const delta = clamp(wantEff * limit + this.counter * (1 - share * same), -p.maxSteer, p.maxSteer);
     this.delta = delta;
 
     // ── 공력
@@ -233,7 +241,7 @@ export class Car {
       w.kappa = (w.omega * R - vxw) / denom;
       const tanA = vyw / denom;
       w.alpha = Math.atan(tanA);
-      tireForce(w.kappa, tanA, w.fz, p.tire.mu * surf.mu, p.tire, this._tire);
+      tireForce(w.kappa, tanA, w.fz, p.tire.mu * surf.mu, p.tire, this._tire, denom * Math.hypot(w.kappa, tanA));
       w.fx = this._tire.fx; w.fy = this._tire.fy; w.rho = this._tire.rho;
 
       // 제동 토크(+ABS) + 사이드브레이크 + 구름 저항

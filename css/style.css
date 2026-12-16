@@ -75,3 +75,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #phoneStatus { text-align: center; color: var(--dim); font-size: 14px; }
 #phoneStatus.ok { color: var(--good); } #phoneStatus.bad { color: var(--bad); }
 .badge[hidden] { display: none; }
+
+#minimap { position: absolute; top: 76px; right: 16px; background: var(--panel); border-radius: 12px; pointer-events: none; }
