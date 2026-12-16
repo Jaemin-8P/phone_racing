@@ -8,6 +8,7 @@ import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
 import { Minimap } from './minimap.js';
+import { Recorder } from './recorder.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -16,7 +17,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { abs: true, tcs: true, driftAssist: true, tires: 'semi', speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
+const DEFAULTS = { abs: true, tcs: true, driftAssist: true, driftPush: true, tires: 'semi', speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
 })();
@@ -95,7 +96,7 @@ function updateKeyboard(dt, speed) {
 }
 
 // 게임패드(엑스박스·플스 패드): 트리거가 아날로그라 페달 세기를 섬세하게 조절할 수 있다
-const pad = { active: false, last: 0, throttle: 0, brake: 0, steer: 0, handbrake: 0, prevY: false, prevBack: false };
+const pad = { active: false, last: -1e9, throttle: 0, brake: 0, steer: 0, handbrake: 0, prevY: false, prevBack: false };
 function readGamepad(now) {
   const list = navigator.getGamepads ? navigator.getGamepads() : [];
   let gp = null;
@@ -129,6 +130,7 @@ const phone = new PhoneLink({
   },
   onCamera: () => toggleCamera(),
   onReset: () => resetToTrack(track.nearest(car.x, car.y, trackIdx)),
+  onMark: () => saveRecord(),
 });
 
 function toggleCamera() {
@@ -146,6 +148,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyC') toggleCamera();
   if (e.code === 'KeyR') resetToTrack(track.nearest(car.x, car.y, trackIdx));
+  if (e.code === 'KeyF') saveRecord();
   if (e.code === 'KeyP') togglePanel('phonePanel');
   if (e.code === 'Escape') togglePanel('settings');
   startAudio();
@@ -160,7 +163,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 // 설정 창 연결
 function bindSettings() {
-  for (const k of ['abs', 'tcs', 'driftAssist', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
+  for (const k of ['abs', 'tcs', 'driftAssist', 'driftPush', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
     const el = $('set-' + k);
     el.checked = settings[k];
     el.addEventListener('change', () => {
@@ -271,6 +274,13 @@ const STEP = 1 / 1000;
 let acc = 0, last = performance.now(), offroad = 0;
 let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
 const minimap = new Minimap($('minimap'), track);
+const recorder = new Recorder();
+let noteTimer = 0;
+function saveRecord() {
+  const name = recorder.save(`설정 타이어=${settings.tires}`);
+  $('note').textContent = `최근 15초 기록 저장됨 · ${name}`;
+  noteTimer = 3;
+}
 const carColor = '#ffd23f';   // 미니맵의 내 차: 잘 보이게 노란색
 resetToTrack(track.N - 5);   // 출발선 10m 앞, 메인 직선 위
 
@@ -286,7 +296,7 @@ function frame(now) {
   const inp = usePhone
     ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
     : usePad ? pad : kb;
-  const assists = { abs: settings.abs, tcs: settings.tcs, driftAssist: settings.driftAssist, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
+  const assists = { abs: settings.abs, tcs: settings.tcs, driftAssist: settings.driftAssist, driftPush: settings.driftPush ? 2 : 0, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
@@ -324,6 +334,8 @@ function frame(now) {
 
   // HUD
   minimap.draw([{ x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
+  recorder.push(dt, car, inp, usePhone ? 'phone' : usePad ? 'pad' : 'keyboard', assists, trackIdx);
+  if (noteTimer > 0) { noteTimer -= dt; if (noteTimer <= 0) $('note').textContent = ''; }
   hudTimer += dt;
   $('speed').textContent = Math.round(Math.abs(car.forward) * 3.6);
   $('gear').textContent = car.dir < 0 ? 'R' : car.gear;

@@ -116,7 +116,9 @@ export class Car {
     if (assists.autoCounter && this.dir > 0 && u > 3) {
       const thetaR = Math.atan2(v - this.b * r, uu);     // 뒤차축이 실제로 가는 방향(차 머리 기준)
       const dz = p.tire.peakAngle * (assists.counterDz ?? 0.6);   // 평소 코너링의 작은 미끄러짐은 무시
-      counterTarget = Math.sign(thetaR) * Math.max(0, Math.abs(thetaR) - dz);
+      const excess = Math.max(0, Math.abs(thetaR) - dz);
+      const ramp = assists.counterRamp ?? 0.15;           // 막 미끄러지기 시작할 땐 살살(코너에서 핸들을 덜 뺏게)
+      counterTarget = Math.sign(thetaR) * excess * (ramp > 0 ? Math.min(1, excess / ramp) : 1);
     }
     this.counter += (counterTarget - this.counter) * Math.min(1, dt / 0.05);
     // share > 0 이면 플레이어가 직접 카운터를 넣을 때 자동분이 그만큼 물러난다.
@@ -168,9 +170,11 @@ export class Car {
 
     // 트랙션 컨트롤: 구동 바퀴의 헛돎을 '최대 그립 슬립' 근처로 유지한다(실제 TCS처럼 끊지 않고 조절).
     // 미끄러지는 중에도 그립이 남는 만큼은 악셀이 먹는다. 드리프트처럼 일부러 헛돌리려면 끈다.
-    if (assists.tcs && throttle > 0.02) {
+    // 후진 중에는 TCS 설정과 상관없이 늘 켠다(후진은 헛돌면 바로 뒤가 흘러서) + 후진 속도 약 25km/h 제한
+    if (this.dir < 0 && -u > 6) throttle *= clamp(1 - (-u - 6) / 1.2, 0, 1);
+    if ((assists.tcs || this.dir < 0) && throttle > 0.02) {
       let spin = 0;
-      for (const w of drivenWheels) spin = Math.max(spin, w.kappa);
+      for (const w of drivenWheels) spin = Math.max(spin, this.dir * w.kappa);   // 후진 땐 반대 방향 헛돎
       const err = spin / (p.tire.peakSlip * 1.05) - 1;   // + 면 너무 헛돎
       this.tcsCut = clamp(this.tcsCut - dt * (err > 0 ? 14 : 5) * err, 0.05, 1);
       throttle *= this.tcsCut;
@@ -182,7 +186,7 @@ export class Car {
       const betaAbs = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
       const lim = assists.driftAngle ?? 0.5;               // 약 29°
       const over = (betaAbs - lim) / 0.15;
-      const target = over > 0 ? Math.max(0.05, 1 - over) : 1;
+      const target = over > 0 ? Math.max(assists.driftFloor ?? 0.05, 1 - over) : 1;
       this.driftCut += (target - this.driftCut) * Math.min(1, dt / 0.06);
       throttle *= this.driftCut;
     } else this.driftCut = 1;
@@ -202,7 +206,7 @@ export class Car {
     if (hbOn) { this.clutchSlip = true; rpmTarget = Math.max(p.idleRpm, rpmWheel * 0.5, clutchRpm); throttle = 0; }
     this.rpm += (rpmTarget - this.rpm) * Math.min(1, dt * 25);
 
-    let Te = hbOn ? 0 : throttle * torqueAt(p.torqueCurve, this.rpm);
+    let Te = hbOn ? 0 : throttle * torqueAt(p.torqueCurve, this.rpm) * (this.drifting && assists.driftBoost ? assists.driftBoost : 1);
     if (this.rpm >= p.redline) Te = 0;                        // 리미터
     if (!this.clutchSlip) Te -= (1 - throttle) * p.engineBrake * (this.rpm / p.redline);
     const driveTorque = Te * ratio * p.driveEff;
@@ -276,6 +280,15 @@ export class Car {
     const FyW = Fx * sin + Fy * cos;
     this.vx += FxW / m * dt;
     this.vy += FyW / m * dt;
+    // 드리프트 추진 보조(게임용, 실제 물리 아님): 드리프트 보조가 켜져 있고 옆으로 미끄러지는 동안
+    // 악셀을 밟은 만큼 '진행 방향으로' 밀어 준다. 차를 돌리는 힘은 없어서 각도는 그대로, 속도만 덜 빠진다.
+    const push = !assists.tcs && assists.driftAssist && this.dir > 0 ? (assists.driftPush ?? 0) : 0;
+    if (push > 0 && speed > 5) {
+      const slide = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
+      const wgt = clamp((slide - 0.15) / 0.15, 0, 1) * inp.throttle;
+      if (wgt > 0) { const a = push * wgt * dt / speed; this.vx += this.vx * a; this.vy += this.vy * a; }
+      this.pushing = wgt > 0.05;
+    } else this.pushing = false;
     this.r += Mz / this.Iz * dt;
     this.psi += this.r * dt;
     this.x += this.vx * dt;
@@ -306,7 +319,7 @@ export class Car {
           const lower = toRpm(this.gear - 1);
           const kick = inp.throttle > 0.95 && lower < p.redline - 900;
           if ((vehRpm < downRpm || kick) && lower < p.redline - 400) this.shift(-1);
-        } else if (this.rpm < 3000) {
+        } else if (this.rpm < (assists.driftDownRpm ?? 3000)) {
           // 미끄러지는 중엔 기어를 유지하되, 엔진 힘이 빠질 만큼 rpm이 떨어지면 한 단 내린다
           const lowerEngine = this.rpm * p.gears[this.gear - 2] / p.gears[this.gear - 1];
           if (lowerEngine < p.redline - 800) this.shift(-1);

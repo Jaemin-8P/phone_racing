@@ -50,9 +50,10 @@
 
   <div id="drift" hidden>DRIFT</div>
   <div id="msg"></div>
+  <div id="note"></div>
   <div id="fps"></div>
   <canvas id="minimap"></canvas>
-  <div id="help">W/↑ 악셀 · S/↓ 브레이크(오래 누를수록 셈, 멈춘 뒤 계속 누르면 후진) · Shift 같이 누르면 절반 세기 · A/D 핸들 · Space 사이드 · C 시점 · R 복귀 · 게임패드 지원</div>
+  <div id="help">W/↑ 악셀 · S/↓ 브레이크(오래 누를수록 셈, 멈춘 뒤 계속 누르면 후진) · Shift 같이 누르면 절반 세기 · A/D 핸들 · Space 사이드 · C 시점 · R 복귀 · F 이상하면 기록 저장 · 게임패드 지원</div>
 </div>
 
 <div id="start">
@@ -87,6 +88,7 @@
     <label><input type="checkbox" id="set-abs"> ABS (급제동 때 바퀴 잠김 방지)</label>
     <label><input type="checkbox" id="set-tcs"> TCS (출발·코너 탈출 때 헛바퀴 방지 · 드리프트하려면 끄기)</label>
     <label><input type="checkbox" id="set-driftAssist"> 드리프트 보조 (TCS를 껐을 때만 · 차가 약 30°보다 더 돌면 엔진 힘을 줄여 스핀 방지 · 실제 고성능차의 드리프트 모드처럼)</label>
+    <label><input type="checkbox" id="set-driftPush"> 드리프트 추진 (드리프트 보조와 함께 · 미끄러지는 동안 악셀을 밟은 만큼 진행 방향으로 밀어줌 · 게임용, 실제 물리 아님)</label>
     <label class="range">타이어
       <select id="set-tires">
         <option value="semi">세미슬릭 (서킷용 · 제동·코너 최고)</option>

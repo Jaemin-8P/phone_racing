@@ -141,7 +141,7 @@ function check(key) {
   }
 
   // 7-2) 드리프트: TCS 끄고 악셀 끝까지(키보드처럼) 유지 — 드리프트 보조 켜고/끄고
-  for (const driftAssist of [true, false]) {
+  for (const [driftAssist, driftPush] of [[true, 2], [true, 0], [false, 0]]) {
     car = new Car(p);
     car.vx = 50 / 3.6;
     for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
@@ -154,8 +154,8 @@ function check(key) {
       const target = -1;                                       // 키보드처럼 코너 방향 키를 계속 누름(카운터는 복원력이)
       steer = steer < target ? Math.min(target, steer + 5 * DT) : Math.max(target, steer - 5 * DT);
       return { throttle: 1, brake: 0, steer, handbrake: 0 };
-    }, { abs: true, tcs: false, speedSteer: true, autoCounter: true, driftAssist });
-    out[`드리프트(코너 키·악셀 끝까지 유지, 50km/h 진입) 보조 ${driftAssist ? '켬' : '끔'}`] = res || `${(n / 1000).toFixed(1)}초 유지 · 평균 ${(sum / n).toFixed(0)}° · 끝 속도 ${kmh(car.speed).toFixed(0)}km/h`;
+    }, { abs: true, tcs: false, speedSteer: true, autoCounter: true, driftAssist, driftPush });
+    out[`드리프트(코너 키·악셀 끝까지 유지, 50km/h 진입) 보조 ${driftAssist ? '켬' : '끔'}${driftPush ? '+추진' : ''}`] = res || `${(n / 1000).toFixed(1)}초 유지 · 평균 ${(sum / n).toFixed(0)}° · 끝 속도 ${kmh(car.speed).toFixed(0)}km/h`;
   }
 
   // 7-3) 타이어별 제동·코너
@@ -179,6 +179,18 @@ function check(key) {
       return { throttle: Math.max(0, Math.min(1, 0.5 * err + 0.3 * integ)), brake: 0, steer: 1, handbrake: 0 };
     }, { abs: true, tcs: true, speedSteer: true, autoCounter: true });
     out[`타이어 ${tt.name}: 100-0 (m) · 45km/h 핸들 끝까지 (G)`] = `${dist.toFixed(1)} · ${(g / n).toFixed(2)}`;
+  }
+
+  // 7-4) 후진: S를 계속 누르고 핸들 살짝 → 헛돎·미끄러짐 없이 약 25km/h까지
+  for (const tcs of [true, false]) {
+    car = new Car(p);
+    let maxSpin = 0, maxRearSlip = 0, b = 0;
+    run(car, 4, (t, c) => {
+      b = Math.min(1, b + 4 * DT);
+      if (c.dir < 0 && t > 1) { maxSpin = Math.max(maxSpin, -Math.min(c.wheels[2].kappa, c.wheels[3].kappa)); maxRearSlip = Math.max(maxRearSlip, Math.abs(c.wheels[2].alpha) * 180 / Math.PI); }
+      return { throttle: 0, brake: b, steer: t > 1.5 ? 0.5 : 0, handbrake: 0 };
+    }, { abs: true, tcs, speedSteer: true, autoCounter: true, driftAssist: true });
+    out[`후진 (TCS ${tcs ? '켬' : '끔'}) → 속도 · 뒷바퀴 헛돎 · 뒷바퀴 옆 미끄럼각`] = `${kmh(-car.forward).toFixed(0)}km/h · ${maxSpin.toFixed(2)} · ${maxRearSlip.toFixed(1)}°`;
   }
 
   // 8) 방호벽 충돌: 메인 직선에서 바깥 벽으로 비스듬히(각도별) 들이받기
