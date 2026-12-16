@@ -57,9 +57,17 @@ export const CARS = {
     // 조향·제동
     maxSteer: 0.58,                // rad(약 33°), 앞바퀴 최대 조향각 [추정]
     steerSpeedRef: 35,             // m/s, 고속 조향 보정 기준
-    brakeTorque: 4200,             // Nm, 네 바퀴 합계 [추정]
+    brakeTorque: 5600,             // Nm, 네 바퀴 합 최대 제동 토크 [추정 · 세미슬릭에서도 ABS가 걸릴 만큼]
     brakeBias: 0.68,               // 앞 제동 비율 [추정]
     handbrake: true,               // 손으로 당기는 사이드브레이크 [공개]
     handbrakeTorque: 2600,         // Nm, 뒷바퀴 합계(잠글 수 있을 만큼) [추정]
   },
+};
+
+// 타이어 종류: 그립 배율(마른 아스팔트 마찰계수에 곱함). 순정 = 차 데이터 그대로.
+// 그립이 좋을수록 제동·코너가 좋아지지만, 힘이 약한 차는 뒤를 미끄러뜨리기(드리프트) 어려워진다.
+export const TIRES = {
+  street: { name: '순정 (일반 도로용)', grip: 1.0 },
+  sport: { name: '스포츠 (고성능 도로용)', grip: 1.12 },   // [추정]
+  semi: { name: '세미슬릭 (서킷용)', grip: 1.25 },         // [추정]
 };

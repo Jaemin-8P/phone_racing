@@ -24,7 +24,7 @@ const SURF = {
   asphalt: { mu: 1.0, roll: 1, name: 'asphalt' },
   kerb: { mu: 0.9, roll: 1.5, name: 'kerb' },
   grass: { mu: 0.55, roll: 8, name: 'grass' },
-  gravel: { mu: 0.5, roll: 40, name: 'gravel' },   // 자갈밭: 바퀴가 파묻혀 빨리 느려진다
+  gravel: { mu: 0.85, roll: 40, name: 'gravel' },  // 자갈밭: 바퀴가 파묻혀 빨리 느려진다(핸들은 먹게 그립은 거의 유지)
 };
 
 function catmull(p0, p1, p2, p3, t) {

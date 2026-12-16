@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Car } from './physics/car.js';
 import { collideWalls } from './physics/walls.js';
-import { CARS } from './data/cars.js';
+import { CARS, TIRES } from './data/cars.js';
 import { buildTrack, CIRCUITS } from './track.js';
 import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
 import { CarAudio } from './audio.js';
@@ -15,7 +15,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { abs: true, tcs: true, speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
+const DEFAULTS = { abs: true, tcs: true, driftAssist: true, tires: 'semi', speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
 const settings = (() => {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
 })();
@@ -87,7 +87,7 @@ function updateKeyboard(dt, speed) {
   kb.brake = approach(kb.brake, down ? cap : 0, down ? 4 : 8, dt);        // 끝까지 약 0.25초
   const target = (right ? 1 : 0) - (left ? 1 : 0);
   const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
-  const rateIn = 3.2 / (1 + speed / 30);               // 빠를수록 핸들을 천천히 꺾는다(시속 50km에서 끝까지 약 0.45초)
+  const rateIn = 5 / (1 + speed / 35);                 // 빠를수록 핸들을 천천히 꺾는다(시속 60km에서 끝까지 약 0.3초)
   // 반대로 꺾거나(카운터) 놓을 때는 빠르게: 실제로도 손을 놓으면 핸들이 금방 돌아온다
   kb.steer = approach(kb.steer, target, target === 0 ? 6 : reversing ? Math.max(5, rateIn * 2.5) : rateIn, dt);
   kb.handbrake = keys.Space ? 1 : 0;
@@ -127,6 +127,7 @@ const phone = new PhoneLink({
     $('qr').innerHTML = phone.qrImgTag();
   },
   onCamera: () => toggleCamera(),
+  onReset: () => resetToTrack(track.nearest(car.x, car.y, trackIdx)),
 });
 
 function toggleCamera() {
@@ -158,7 +159,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 // 설정 창 연결
 function bindSettings() {
-  for (const k of ['abs', 'tcs', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
+  for (const k of ['abs', 'tcs', 'driftAssist', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
     const el = $('set-' + k);
     el.checked = settings[k];
     el.addEventListener('change', () => {
@@ -172,12 +173,18 @@ function bindSettings() {
     el.value = settings[k];
     el.addEventListener('input', () => { settings[k] = Number(el.value); save(); applyGraphics(); });
   }
-  for (const k of ['quality', 'style']) {
+  for (const k of ['quality', 'style', 'tires']) {
     const el = $('set-' + k);
     el.value = settings[k];
-    el.addEventListener('change', () => { settings[k] = el.value; save(); applyGraphics(); });
+    el.addEventListener('change', () => { settings[k] = el.value; save(); applyGraphics(); applyTires(); });
   }
 }
+// 타이어 종류: 마찰계수에 그립 배율을 곱한다(달리는 중 바꿔도 바로 적용)
+const baseMu = params.tire.mu;
+function applyTires() {
+  params.tire.mu = baseMu * (TIRES[settings.tires] || TIRES.semi).grip;
+}
+applyTires();
 bindSettings();
 applyGraphics();
 
@@ -276,7 +283,7 @@ function frame(now) {
   const inp = usePhone
     ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
     : usePad ? pad : kb;
-  const assists = { abs: settings.abs, tcs: settings.tcs, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
+  const assists = { abs: settings.abs, tcs: settings.tcs, driftAssist: settings.driftAssist, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
@@ -331,6 +338,8 @@ function frame(now) {
     $('assistTcs').classList.toggle('off', !settings.tcs);
     $('assistAbs').classList.toggle('active', car.absActive);   // 지금 개입 중이면 노랗게
     $('assistTcs').classList.toggle('active', car.tcsActive);
+    $('assistDrift').hidden = settings.tcs || !settings.driftAssist;    // TCS를 끄면 드리프트 보조가 대신 표시
+    $('assistDrift').classList.toggle('active', car.driftActive);
     $('drift').hidden = !car.drifting;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
     $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';

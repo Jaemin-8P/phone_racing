@@ -74,3 +74,4 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .code { text-align: center; font-size: 34px; font-weight: 800; letter-spacing: 0.25em; margin: 8px 0; }
 #phoneStatus { text-align: center; color: var(--dim); font-size: 14px; }
 #phoneStatus.ok { color: var(--good); } #phoneStatus.bad { color: var(--bad); }
+.badge[hidden] { display: none; }

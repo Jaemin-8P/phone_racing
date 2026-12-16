@@ -55,7 +55,7 @@ export class Car {
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
-    this.tcsCut = 1; this.tcsActive = false; this.absActive = false;
+    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false;
     this.delta = 0; this.counter = 0;
     this.clutchSlip = true;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
@@ -101,8 +101,9 @@ export class Car {
     const uu = Math.max(Math.abs(u), 1);
     let limit = p.maxSteer;
     if (assists.speedSteer) {
-      // 그 속도에서 최대 횡G로 돌 때 필요한 각도(L/R) + 약간의 여유.
+      // 그 속도에서 최대 횡G로 돌 때 필요한 각도(L/R) + 약간의 여유(타이어 최대 그립 각의 35%).
       // 앞바퀴를 이보다 더 꺾으면 앞타이어가 최대 그립 각을 넘어 밀려서(언더스티어) 오히려 덜 돈다.
+      // (60%로 늘려보니 저속에선 덜 돌고 시속 100에선 스핀해서 35%로 유지)
       const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * (assists.steerMargin ?? 0.35);
       let extra = 0;
       if (!assists.autoCounter) {                        // 복원력이 꺼져 있으면 카운터 방향으로 미끄러진 만큼 더 허용
@@ -167,6 +168,17 @@ export class Car {
       throttle *= this.tcsCut;
     } else this.tcsCut = Math.min(1, this.tcsCut + dt * 5);
     this.tcsActive = !!assists.tcs && this.tcsCut < 0.97 && inp.throttle > 0.05;
+    // 드리프트 보조(TCS를 껐을 때만): 실제 고성능차의 드리프트 모드처럼, 차체가 정해진 각도보다
+    // 더 돌아가면 엔진 힘을 줄여 스핀을 막는다. 그 각도 안에서는 악셀을 끝까지 밟아도 된다.
+    if (!assists.tcs && assists.driftAssist && this.dir > 0 && speed > 5) {
+      const betaAbs = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
+      const lim = assists.driftAngle ?? 0.5;               // 약 29°
+      const over = (betaAbs - lim) / 0.15;
+      const target = over > 0 ? Math.max(0.05, 1 - over) : 1;
+      this.driftCut += (target - this.driftCut) * Math.min(1, dt / 0.06);
+      throttle *= this.driftCut;
+    } else this.driftCut = 1;
+    this.driftActive = this.driftCut < 0.97 && inp.throttle > 0.05;
 
     if (this.shiftTimer > 0) { this.shiftTimer -= dt; throttle = 0; }
     if (this.shiftCooldown > 0) this.shiftCooldown -= dt;
@@ -272,13 +284,15 @@ export class Car {
       this.vx *= 0.9; this.vy *= 0.9; this.r *= 0.9;
     }
 
-    // ── 자동변속: 바퀴가 아니라 '차 속도' 기준. 뒤가 미끄러지는 동안은 기어 고정.
+    // ── 자동변속: 평소엔 '차 속도' 기준. 뒤가 미끄러지는 동안은 기어를 유지하되,
+    //    바퀴가 헛돌아 엔진이 리미터에 걸리면(힘이 끊김) 한 단 올린다.
     if (this.dir > 0 && this.shiftTimer <= 0 && this.shiftCooldown <= 0) {
       const toRpm = (g) => Math.abs(u) / R * p.gears[g - 1] * p.finalDrive * 60 / TAU;
       const vehRpm = toRpm(this.gear);
       const upRpm = lerp(4200, p.redline - 80, inp.throttle);
       const downRpm = lerp(1600, 3600, inp.throttle);
-      if (this.gear < p.gears.length && vehRpm > upRpm) this.shift(1);
+      const onLimiter = this.drifting && !this.clutchSlip && this.rpm > p.redline - 150;
+      if (this.gear < p.gears.length && (vehRpm > upRpm || onLimiter)) this.shift(1);
       else if (this.gear > 1) {
         if (!this.drifting) {
           const lower = toRpm(this.gear - 1);

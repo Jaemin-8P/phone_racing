@@ -1,7 +1,7 @@
 // 물리 수치 검증: node tests/physics-check.mjs
 // 실제 차의 공개 성능과 비교해서 물리 값이 말이 되는지 확인한다.
 import { Car } from '../js/physics/car.js';
-import { CARS } from '../js/data/cars.js';
+import { CARS, TIRES } from '../js/data/cars.js';
 import { buildTrack, CIRCUITS } from '../js/track.js';
 import { collideWalls } from '../js/physics/walls.js';
 
@@ -138,6 +138,47 @@ function check(key) {
     run(car, 0.5, () => ({ throttle: thr, brake: 0, steer: -0.2, handbrake: 0 }), { abs: true, tcs, speedSteer: true, autoCounter: true });
     const dv = (Math.hypot(car.vx, car.vy) - v0) / 0.5;
     out[`미끄러지는 중 악셀 ${thr * 100}%${thr ? (tcs ? ', TCS 켬' : ', TCS 끔') : ''} → 속도 변화 (km/h/초)`] = (dv * 3.6).toFixed(1);
+  }
+
+  // 7-2) 드리프트: TCS 끄고 악셀 끝까지(키보드처럼) 유지 — 드리프트 보조 켜고/끄고
+  for (const driftAssist of [true, false]) {
+    car = new Car(p);
+    car.vx = 50 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = 2;
+    let phase = 0, n = 0, sum = 0, res = null, steer = 0;
+    run(car, 8, (t, c) => {
+      const beta = Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI;
+      if (!phase && Math.abs(beta) > 15) phase = 1;
+      if (phase) { sum += Math.abs(beta); n++; if (Math.abs(beta) > 80) { res = `스핀 (${(n / 1000).toFixed(1)}초 만에)`; return null; } }
+      const target = phase ? -0.3 : -1;                        // 미끄러지면 핸들은 살짝 안쪽만, 카운터는 복원력이
+      steer = steer < target ? Math.min(target, steer + 5 * DT) : Math.max(target, steer - 5 * DT);
+      return { throttle: 1, brake: 0, steer, handbrake: 0 };
+    }, { abs: true, tcs: false, speedSteer: true, autoCounter: true, driftAssist });
+    out[`드리프트(악셀 끝까지) 보조 ${driftAssist ? '켬' : '끔'}`] = res || `${(n / 1000).toFixed(1)}초 유지 · 평균 ${(sum / n).toFixed(0)}° · ${kmh(car.speed).toFixed(0)}km/h`;
+  }
+
+  // 7-3) 타이어별 제동·코너
+  for (const [key, tt] of Object.entries(TIRES)) {
+    const pt = { ...p, tire: { ...p.tire, mu: p.tire.mu * tt.grip } };
+    car = new Car(pt);
+    car.vx = 100 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / pt.wheelRadius;
+    car.gear = 3;
+    const x0 = car.x;
+    run(car, 10, (t, c) => (t > 0.01 && c.forward < 0.3 ? null : { throttle: 0, brake: 1, steer: 0, handbrake: 0 }));
+    const dist = car.x - x0;
+    car = new Car(pt);
+    car.vx = 45 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / pt.wheelRadius;
+    car.gear = 2;
+    let integ = 0, g = 0, n = 0;
+    run(car, 5, (t, c) => {
+      const err = 45 / 3.6 - c.speed; integ += err * DT;
+      if (t > 2) { g += Math.abs(c.accelLat) / 9.81; n++; }
+      return { throttle: Math.max(0, Math.min(1, 0.5 * err + 0.3 * integ)), brake: 0, steer: 1, handbrake: 0 };
+    }, { abs: true, tcs: true, speedSteer: true, autoCounter: true });
+    out[`타이어 ${tt.name}: 100-0 (m) · 45km/h 핸들 끝까지 (G)`] = `${dist.toFixed(1)} · ${(g / n).toFixed(2)}`;
   }
 
   // 8) 방호벽 충돌: 메인 직선에서 바깥 벽으로 비스듬히(각도별) 들이받기

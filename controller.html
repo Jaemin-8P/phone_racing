@@ -40,8 +40,10 @@
 
   /* ---------- 컨트롤러 화면 (가로) ---------- */
   #pad { flex-direction:row; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .side { width:26%; display:flex; flex-direction:column; gap:10px; padding:10px; }
+  .side .top { height:24%; min-height:56px; }      /* 위쪽은 페달 없음: 상단 메뉴·노치 근처를 잘못 누르지 않게 */
   .pedal {
-    position:relative; width:26%; margin:10px; border-radius:18px; background:var(--panel);
+    position:relative; flex:1; border-radius:18px; background:var(--panel);
     border:1px solid var(--line); overflow:hidden;
   }
   .pedal .fill { position:absolute; left:0; right:0; bottom:0; height:0%; opacity:0.85; }
@@ -61,9 +63,16 @@
   #wheel { width:min(34vh, 30vw); height:min(34vh, 30vw); }
   #deg { font-size:15px; color:var(--dim); font-variant-numeric:tabular-nums; }
   #hbBtn {
-    width:min(46vw, 260px); height:64px; border-radius:16px; border:1px solid var(--line); background:var(--panel);
-    color:var(--text); font-size:17px; font-weight:800; letter-spacing:0.04em; touch-action:none;
+    width:100%; height:100%; border-radius:16px; border:1px solid var(--line); background:var(--panel);
+    color:var(--text); font-size:15px; font-weight:800; letter-spacing:0.02em; touch-action:none;
   }
+  #resetBtn {
+    width:min(40vw, 220px); height:54px; border-radius:16px; border:1px solid var(--line); background:var(--panel);
+    color:var(--text); font-size:16px; font-weight:800; touch-action:manipulation;
+  }
+  #resetBtn:active { background:var(--line); }
+  #sens { font-size:12px; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  #sens button { font-size:13px; padding:4px 10px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
   #hbBtn.on { background:#ffb020; color:#2a1a00; border-color:#ffb020; }
   #tools { display:flex; gap:8px; }
   .tbtn {
@@ -96,7 +105,10 @@
 
 <!-- 컨트롤러 화면 -->
 <section id="pad" class="screen">
-  <div class="pedal" id="brake"><div class="guide"></div><div class="fill"></div><div class="label">브레이크</div><div class="val">0%</div></div>
+  <div class="side">
+    <div class="top"><button id="hbBtn">사이드브레이크</button></div>
+    <div class="pedal" id="brake"><div class="guide"></div><div class="fill"></div><div class="label">브레이크</div><div class="val">0%</div></div>
+  </div>
 
   <div id="center">
     <div id="conn">연결 중…</div>
@@ -112,7 +124,8 @@
       </svg>
       <div id="deg">0°</div>
     </div>
-    <button id="hbBtn">사이드브레이크</button>
+    <button id="resetBtn">↺ 트랙 복귀 (R)</button>
+    <div id="sens">감도 <button id="sensDown">−</button><span id="sensVal">35°</span><button id="sensUp">+</button></div>
     <div id="tools">
       <button class="tbtn" id="calBtn">중앙 맞추기</button>
       <button class="tbtn" id="flipBtn">좌우 반전</button>
@@ -120,7 +133,10 @@
     </div>
   </div>
 
-  <div class="pedal" id="gas"><div class="guide"></div><div class="fill"></div><div class="label">악셀</div><div class="val">0%</div></div>
+  <div class="side">
+    <div class="top"></div>
+    <div class="pedal" id="gas"><div class="guide"></div><div class="fill"></div><div class="label">악셀</div><div class="val">0%</div></div>
+  </div>
 </section>
 
 <div id="rotate">
@@ -131,7 +147,7 @@
 <script>
 // ====== 설정값 ======
 const PREFIX = 'phoneracer-v1-';   // 노트북 화면과 같아야 함
-const MAX_DEG = 45;                // 폰을 이만큼 기울이면 핸들 끝까지
+let MAX_DEG = 35;                  // 폰을 이만큼 기울이면 핸들 끝까지(작을수록 예민) · 화면의 감도 −/+ 로 조절
 const DEADZONE_DEG = 1.5;          // 손떨림 무시 구간
 const SMOOTH = 0.5;                // 센서 노이즈 필터 (0~1, 클수록 반응 빠름)
 
@@ -216,6 +232,12 @@ function computeSteer() {
 }
 
 $('calBtn').addEventListener('click', () => { if (gx !== null) center = currentAngle(); });
+// 감도: 기울기 최대각을 5°씩 조절하고 폰에 기억
+try { const m = Number(localStorage.getItem('pr-maxdeg')); if (m >= 15 && m <= 60) MAX_DEG = m; } catch (_) {}
+const showSens = () => { $('sensVal').textContent = MAX_DEG + '°'; try { localStorage.setItem('pr-maxdeg', MAX_DEG); } catch (_) {} };
+$('sensUp').addEventListener('click', () => { MAX_DEG = Math.max(15, MAX_DEG - 5); showSens(); });     // + = 더 예민
+$('sensDown').addEventListener('click', () => { MAX_DEG = Math.min(60, MAX_DEG + 5); showSens(); });  // − = 더 둔하게
+showSens();
 $('flipBtn').addEventListener('click', () => { flip *= -1; });
 
 // ====== 페달 (엄지를 위로 올릴수록 세게) ======
@@ -257,6 +279,7 @@ bindPedal($('brake'), 'b');
   el.addEventListener('lostpointercapture', end);
 })();
 $('camBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'cam' }); });
+$('resetBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'reset' }); });
 
 // 브라우저 기본 동작(스크롤, 확대, 길게 누르기 메뉴) 막기
 document.addEventListener('touchmove', e => { if (started) e.preventDefault(); }, { passive: false });
