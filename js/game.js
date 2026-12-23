@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { Car } from './physics/car.js';
 import { collideWalls } from './physics/walls.js';
-import { CARS, TIRES } from './data/cars.js';
+import { CARS, TIRES, applyTire } from './data/cars.js';
 import { buildTrack, CIRCUITS } from './track.js';
 import { buildWorld, buildCar, loadCarModel, toV3 } from './scene.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
 import { Minimap } from './minimap.js';
 import { Recorder } from './recorder.js';
+import { SkidMarks, Smoke, GMeter } from './effects.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -54,6 +55,9 @@ const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeigh
 const world = buildWorld(scene, track, renderer);
 const view = buildCar(params);
 scene.add(view.group);
+const skids = new SkidMarks(scene);   // 미끄러진 자국
+const smoke = new Smoke(scene);       // 타이어 연기
+const gmeter = new GMeter($('gmeter'));
 
 // 3D 모델 파일이 있으면 자동으로 불러온다: assets/cars/<차 키>.glb (차량 데이터의 model로 바꿀 수 있음)
 const modelUrl = params.model || `assets/cars/${CAR_KEY}.glb`;
@@ -204,9 +208,9 @@ const COUNTER_NAME = ['1단계 · 없음', '2단계 · 약하게', '3단계 · �
 }
 // 고른 타이어·단계 설명
 const TIRE_INFO = {
-  semi: '서킷 주행용 반(半)슬릭. 그립 1.25배(추정). 시속 100→0 약 30m, 시속 45 코너 1.08G로 제동·코너가 가장 좋아요. 드리프트 땐 각도가 작고(약 17°) 속도가 잘 붙어요.',
-  sport: '고성능 도로용(여름용 스포츠 타이어). 그립 1.12배(추정). 시속 100→0 약 34m, 코너 0.98G. 드리프트 각도 약 19°로 중간이에요.',
-  street: '실제 MX-5 순정 타이어 그대로. 시속 100→0 약 37m, 코너 0.89G. 쉽게 미끄러지고 드리프트 각도가 커요(약 28°). 실제 차 감각에 가장 가까워요.',
+  semi: '서킷 주행용 반(半)슬릭. 그립 1.35배(추정). 시속 100→0 약 28m, 시속 45 코너 1.14G로 제동·코너가 가장 좋아요. 미끄러뜨리기가 가장 어려워요.',
+  sport: '고성능 도로용(여름용 스포츠 타이어). 그립 1.15배(추정). 시속 100→0 약 33m, 코너 1.01G. 중간이에요.',
+  street: '실제 MX-5 순정 타이어 그대로. 시속 100→0 약 37m, 코너 0.89G. 옆면이 물러서 한계를 넘어도 완만하게 미끄러지고, 드리프트 각도가 가장 커요. 실제 차 감각에 가장 가까워요.',
 };
 function showInfo() {
   $('tireInfo').textContent = TIRE_INFO[settings.tires] || '';
@@ -218,7 +222,7 @@ function toggleMode() {
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
   $('set-mode').value = settings.mode;
   save(); showInfo();
-  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: TCS 끔 · 스핀 방지 · 추진' : '그립 모드: TCS 켬';
+  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: TCS·ESC 끔 · 뒤가 잘 빠지는 세팅 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 잘 안 미끄러짐';
   noteTimer = 2;
 }
 // 랩 다시 시작: 출발선 10m 뒤로 옮기고 지금 랩은 버린다(최고 기록은 그대로)
@@ -228,10 +232,8 @@ function restartLap() {
 }
 
 // 타이어 종류: 마찰계수에 그립 배율을 곱한다(달리는 중 바꿔도 바로 적용)
-const baseMu = params.tire.mu;
-function applyTires() {
-  params.tire.mu = baseMu * (TIRES[settings.tires] || TIRES.semi).grip;
-}
+const baseCar = { ...params, tire: { ...params.tire } };   // 순정 상태 보관
+function applyTires() { applyTire(baseCar, settings.tires, params); }
 applyTires();
 bindSettings();
 applyGraphics();
@@ -343,8 +345,10 @@ function frame(now) {
   const drift = settings.mode === 'drift';
   const assists = {
     abs: true,                                  // ABS는 항상
-    tcs: !drift,                                // 그립 모드 = TCS
+    tcs: !drift, esc: !drift,                   // 그립 모드 = TCS + ESC(자세 제어)
     driftAssist: drift, driftPush: drift ? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
+    // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 8%↓), LSD 더 잠금, 핸들 최대 45°
+    rearGrip: drift ? 0.92 : 1, lsdLock: drift ? 2 : 1, maxSteer: drift ? 0.79 : undefined,
     speedSteer: settings.speedSteer,
     autoCounter: settings.counterLevel > 1, counterGain: COUNTER_GAIN[settings.counterLevel - 1],
   };
@@ -386,6 +390,21 @@ function frame(now) {
   // HUD
   minimap.draw([{ x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
   recorder.push(dt, car, inp, usePhone ? 'phone' : usePad ? 'pad' : 'keyboard', assists, trackIdx);
+  // 미끄러짐 표시: 그립 한계(rho 1)를 넘은 만큼 자국, 많이 넘으면 연기
+  {
+    const cs = Math.cos(car.psi), sn = Math.sin(car.psi);
+    car.wheels.forEach((w, k) => {
+      const wx = car.x + w.x * cs - w.y * sn, wy = car.y + w.x * sn + w.y * cs;
+      const onRoad = w.surface === 'asphalt' || w.surface === 'kerb';
+      const rub = Math.max(car.speed, Math.abs(w.omega) * params.wheelRadius);     // 접지면이 끌리는 빠르기 대신
+      const over = w.fz > 50 && rub > 2 ? Math.max(0, w.rho - 1.05) : 0;
+      skids.add(k, wx, wy, cs, sn, onRoad ? Math.min(1, over / 0.8) : 0, params.tireWidth || 0.2);
+      smoke.emit(k, wx, wy, onRoad ? Math.min(1, Math.max(0, w.rho - 1.4) / 1.5) * Math.min(1, rub / 8) : 0, dt, car.vx, car.vy);
+    });
+    smoke.update(dt);
+    const peak = gmeter.draw(-car.ayF / 9.81, car.axF / 9.81, params.tire.mu * 0.87, dt);
+    $('gPeak').textContent = `최대 ${peak.toFixed(2)}G`;
+  }
   if (noteTimer > 0) { noteTimer -= dt; if (noteTimer <= 0) $('note').textContent = ''; }
   hudTimer += dt;
   $('speed').textContent = Math.round(Math.abs(car.forward) * 3.6);
@@ -402,6 +421,8 @@ function frame(now) {
     $('lapBest').textContent = fmt(lap.best);
     $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : usePad ? '게임패드 조작' : '키보드 조작';
     $('assistTcs').hidden = drift;
+    $('assistEsc').hidden = drift;
+    $('assistEsc').classList.toggle('active', car.escActive);
     $('assistAbs').classList.toggle('active', car.absActive);   // 지금 개입 중이면 노랗게
     $('assistTcs').classList.toggle('active', car.tcsActive);
     $('assistDrift').hidden = !drift;                                  // 드리프트 모드면 TCS 대신 표시
@@ -430,4 +451,4 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // 개발·테스트용
-window.__game = { car, settings, keys, track };
+window.__game = { car, settings, keys, track, skids };

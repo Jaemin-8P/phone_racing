@@ -82,3 +82,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .hint { margin: -2px 0 10px 26px; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .key { font-size: 11px; color: var(--dim); margin-left: 6px; }
 .badge.mode { background: rgba(255,255,255,0.14); color: var(--text); }
+#gPanel { bottom: 230px; left: 16px; width: 136px; text-align: center; padding: 8px; }
+#gmeter { width: 120px; height: 120px; display: block; margin: 0 auto; }
+#gPeak { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.gLabel { font-size: 10px; color: var(--dim); margin-top: 2px; }

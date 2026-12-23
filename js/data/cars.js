@@ -64,10 +64,23 @@ export const CARS = {
   },
 };
 
-// 타이어 종류: 그립 배율(마른 아스팔트 마찰계수에 곱함). 순정 = 차 데이터 그대로.
+// 타이어 종류
+// grip: 마른 아스팔트 마찰계수 배율. peakAngle·shapeC: 타이어 성격(없으면 차 데이터 그대로)
+//  - 순정: 옆면이 물러서 최대 그립 각이 크고(8°) 한계를 넘어도 완만하게 미끄러짐
+//  - 스포츠·세미슬릭: 그립이 높고, 한계 근처까지 버티다 넘으면 확 놓침
 // 그립이 좋을수록 제동·코너가 좋아지지만, 힘이 약한 차는 뒤를 미끄러뜨리기(드리프트) 어려워진다.
 export const TIRES = {
-  street: { name: '순정 (일반 도로용)', grip: 1.0 },
-  sport: { name: '스포츠 (고성능 도로용)', grip: 1.12 },   // [추정]
-  semi: { name: '세미슬릭 (서킷용)', grip: 1.25 },         // [추정]
+  street: { name: '순정 (일반 도로용)', grip: 1.0, peakAngle: 0.14, shapeC: 1.35 },
+  sport: { name: '스포츠 (고성능 도로용)', grip: 1.15 },   // [추정]
+  semi: { name: '세미슬릭 (서킷용)', grip: 1.35 },         // [추정]
 };
+
+// 차 데이터에 타이어를 끼운 결과(복사본). target을 주면 그 객체의 tire를 바꾼다(게임 중 바로 적용)
+export function applyTire(car, key, target) {
+  const t = TIRES[key] || TIRES.semi;
+  const tire = { ...car.tire, mu: car.tire.mu * t.grip };
+  if (t.peakAngle) tire.peakAngle = t.peakAngle;
+  if (t.shapeC) tire.shapeC = t.shapeC;
+  if (target) { Object.assign(target.tire, tire); return target; }
+  return { ...car, tire };
+}

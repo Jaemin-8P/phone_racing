@@ -33,13 +33,19 @@
     <button id="btnSettings" class="btn">설정 (Esc)</button>
   </div>
 
+  <div id="gPanel" class="panel" title="파란 점 = 지금 받는 힘(위 가속·아래 제동·좌우 코너), 노란 점선 = 지금 타이어 한계(대략)">
+    <canvas id="gmeter"></canvas>
+    <div id="gPeak"></div>
+    <div class="gLabel">G 미터 · 노란 원 = 타이어 한계</div>
+  </div>
+
   <div id="tires" class="panel" aria-label="타이어 그립 상태">
     <div class="carOutline">
       <span id="t0" class="tire fl"></span><span id="t1" class="tire fr"></span>
       <span id="t2" class="tire rl"></span><span id="t3" class="tire rr"></span>
     </div>
     <div class="legend">초록 여유 · 노랑 한계 · 빨강 미끄러짐</div>
-    <div class="assists"><span id="modeName" class="badge mode"></span><span id="assistAbs" class="badge" title="노랗게 깜빡이면 지금 개입 중">ABS</span><span id="assistTcs" class="badge" title="노랗게 깜빡이면 지금 개입 중">TCS</span><span id="assistDrift" class="badge" title="노랗게 깜빡이면 각도 제한 중" hidden>DRIFT</span></div>
+    <div class="assists"><span id="modeName" class="badge mode"></span><span id="assistAbs" class="badge" title="노랗게 깜빡이면 지금 개입 중">ABS</span><span id="assistTcs" class="badge" title="노랗게 깜빡이면 지금 개입 중">TCS</span><span id="assistEsc" class="badge" title="노랗게 깜빡이면 지금 개입 중">ESC</span><span id="assistDrift" class="badge" title="노랗게 깜빡이면 각도 제한 중" hidden>DRIFT</span></div>
   </div>
 
   <div id="speedBox" class="panel">
@@ -88,13 +94,15 @@
     <h3>주행</h3>
     <label class="range">주행 모드 <span class="key">M 키로 바로 바꾸기</span>
       <select id="set-mode">
-        <option value="grip">그립 — TCS가 헛바퀴를 막아 빠르고 안정적으로</option>
-        <option value="drift">드리프트 — TCS 끔 · 스핀 방지 · 드리프트 추진</option>
+        <option value="grip">그립 — TCS·ESC가 미끄러짐을 막아 빠르고 안정적으로</option>
+        <option value="drift">드리프트 — 뒤가 잘 빠지는 세팅 · 스핀 방지 · 드리프트 추진</option>
       </select>
     </label>
     <p class="hint">
       ABS(급제동 때 바퀴 잠김 방지)는 항상 켜져 있어요.<br>
-      드리프트 모드에선 차가 약 30°보다 더 돌면 엔진 힘을 줄여 스핀을 막고(실제 고성능차의 드리프트 모드처럼),
+      그립 모드: TCS(헛바퀴 방지)와 ESC(뒤가 빠지면 바깥 앞바퀴를 살짝 잡아 자세 바로잡기)가 켜져서 거의 안 미끄러져요.<br>
+      드리프트 모드: 드리프트용 세팅으로 바뀌어요(뒤 타이어 공기압을 올려 뒤 그립 8%↓, LSD를 더 잠가 두 뒷바퀴가 같이 헛돌게, 핸들 최대 33°→45°).
+      그래서 악셀을 반만 밟거나 코너에서 악셀을 떼도 뒤가 빠져요. 차가 약 30°보다 더 돌면 엔진 힘을 줄여 스핀을 막고,
       미끄러지는 동안 악셀을 밟은 만큼 차 머리 방향으로 밀어줘요(최대 0.4G · 게임용 추진).
     </p>
 

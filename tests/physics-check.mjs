@@ -1,7 +1,7 @@
 // 물리 수치 검증: node tests/physics-check.mjs
 // 실제 차의 공개 성능과 비교해서 물리 값이 말이 되는지 확인한다.
 import { Car } from '../js/physics/car.js';
-import { CARS, TIRES } from '../js/data/cars.js';
+import { CARS, TIRES, applyTire } from '../js/data/cars.js';
 import { buildTrack, CIRCUITS } from '../js/track.js';
 import { collideWalls } from '../js/physics/walls.js';
 
@@ -178,7 +178,7 @@ function check(key) {
 
   // 7-3) 타이어별 제동·코너
   for (const [key, tt] of Object.entries(TIRES)) {
-    const pt = { ...p, tire: { ...p.tire, mu: p.tire.mu * tt.grip } };
+    const pt = applyTire(p, key);
     car = new Car(pt);
     car.vx = 100 / 3.6;
     for (const w of car.wheels) w.omega = car.vx / pt.wheelRadius;
@@ -197,6 +197,30 @@ function check(key) {
       return { throttle: Math.max(0, Math.min(1, 0.5 * err + 0.3 * integ)), brake: 0, steer: 1, handbrake: 0 };
     }, { abs: true, tcs: true, speedSteer: true, autoCounter: true });
     out[`타이어 ${tt.name}: 100-0 (m) · 45km/h 핸들 끝까지 (G)`] = `${dist.toFixed(1)} · ${(g / n).toFixed(2)}`;
+  }
+
+  // 7-5) 주행 모드 차이(세미슬릭): 코너에서 악셀 떼기 / 반만 밟기 → 차가 옆으로 돌아간 최대 각도
+  {
+    const ps = applyTire(p, 'semi');
+    const GRIP = { abs: true, tcs: true, esc: true, speedSteer: true, autoCounter: true };
+    const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.92, lsdLock: 2, maxSteer: 0.79 };
+    for (const [name, a] of [['그립', GRIP], ['드리프트', DRIFT]]) {
+      const res = [];
+      for (const [kmhIn, gear, thrFn] of [[70, 3, (t) => (t < 1.8 ? 0.6 : 0)], [55, 2, () => 0.5]]) {
+        car = new Car(ps);
+        car.vx = kmhIn / 3.6;
+        for (const w of car.wheels) w.omega = car.vx / ps.wheelRadius;
+        car.gear = gear;
+        let st = 0, mb = 0;
+        run(car, 3.5, (t, c) => {
+          st = Math.min(1, st + 3 * DT);
+          mb = Math.max(mb, Math.abs(Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI));
+          return { throttle: thrFn(t), brake: 0, steer: st, handbrake: 0 };
+        }, a);
+        res.push(mb.toFixed(0) + '°');
+      }
+      out[`${name} 모드: 코너에서 악셀 떼기 · 반만 밟기 → 최대 옆 미끄럼각`] = res.join(' · ');
+    }
   }
 
   // 7-4) 후진: S를 계속 누르고 핸들 살짝 → 헛돎·미끄러짐 없이 약 25km/h까지

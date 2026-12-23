@@ -99,7 +99,8 @@ export class Car {
     //    뒷바퀴가 옆으로 끌리는 각도만큼 앞바퀴를 자동으로 그쪽에 맞춘다. 미끄러짐이 줄면 같이 풀린다.
     const want = -clamp(inp.steer, -1, 1);                // 입력 +(오른쪽) → 바퀴각 −
     const uu = Math.max(Math.abs(u), 1);
-    let limit = p.maxSteer;
+    const maxSteer = assists.maxSteer ?? p.maxSteer;          // 드리프트 세팅은 핸들이 더 꺾인다
+    let limit = maxSteer;
     if (assists.speedSteer) {
       // 그 속도에서 최대 횡G로 돌 때 필요한 각도(L/R) + 약간의 여유(타이어 최대 그립 각의 35%).
       // 앞바퀴를 이보다 더 꺾으면 앞타이어가 최대 그립 각을 넘어 밀려서(언더스티어) 오히려 덜 돈다.
@@ -110,7 +111,7 @@ export class Car {
         const beta = Math.atan2(v, uu);
         if (want !== 0 && Math.sign(want) === Math.sign(beta)) extra = Math.abs(beta);
       }
-      limit = Math.min(p.maxSteer, grip + extra);
+      limit = Math.min(maxSteer, grip + extra);
     }
     let counterTarget = 0;
     if (assists.autoCounter && this.dir > 0 && u > 3) {
@@ -141,7 +142,7 @@ export class Car {
       const k = clamp(1 - (slide - 0.15) / 0.2, assists.driftInward ?? 0.2, 1);
       wantEff = want * k;
     }
-    const delta = clamp(wantEff * limit + this.counter * (1 - share * same), -p.maxSteer, p.maxSteer);
+    const delta = clamp(wantEff * limit + this.counter * (1 - share * same), -maxSteer, maxSteer);
     this.delta = delta;
 
     // ── 공력
@@ -200,6 +201,23 @@ export class Car {
     } else this.driftCut = 1;
     this.driftActive = this.driftCut < 0.97 && inp.throttle > 0.05;
 
+    // ESC(자세 제어, 그립 모드): 뒤가 바깥으로 미끄러지기 시작하면 바깥 앞바퀴만 살짝 잡고 엔진 힘을 줄여
+    // 차가 더 돌지 않게 한다. 실제 차의 ESC/VSC와 같은 방식.
+    const escBrake = [0, 0, 0, 0];
+    this.escActive = false;
+    if (assists.esc && this.dir > 0 && speed > 4) {
+      const uu2 = Math.max(Math.abs(u), 1);
+      const thetaR = Math.atan2(v - this.b * r, uu2);           // 뒤차축이 실제로 가는 방향
+      const outward = Math.sign(thetaR) === -Math.sign(r);      // 돌고 있는 쪽 반대로 뒤가 빠짐 = 오버스티어
+      const e = outward ? Math.abs(thetaR) - p.tire.peakAngle * 0.8 : 0;
+      if (e > 0) {
+        const k = clamp(e / 0.08, 0, 1);
+        escBrake[r > 0 ? 1 : 0] = k * (assists.escTorque ?? 1800);  // 왼쪽으로 돌며 오버스티어면 오른쪽 앞바퀴
+        throttle *= 1 - 0.8 * k;
+        this.escActive = k > 0.05;
+      }
+    }
+
     if (this.shiftTimer > 0) { this.shiftTimer -= dt; throttle = 0; }
     if (this.shiftCooldown > 0) this.shiftCooldown -= dt;
 
@@ -225,8 +243,9 @@ export class Car {
       const pairs = p.driven === 'all' ? [[0, 1, 0.5], [2, 3, 0.5]] : p.driven === 'front' ? [[0, 1, 1]] : [[2, 3, 1]];
       for (const [li, ri, share] of pairs) {
         const T = driveTorque * share;
-        const lockMax = p.lsd ? p.lsd.preload + p.lsd.ramp * Math.abs(T) : 0;
-        const lock = p.lsd ? clamp(p.lsd.viscous * (ws[li].omega - ws[ri].omega), -lockMax, lockMax) : 0;
+        const lk = assists.lsdLock ?? 1;                       // 드리프트 세팅은 LSD를 더 세게 잠근다
+        const lockMax = p.lsd ? (p.lsd.preload + p.lsd.ramp * Math.abs(T)) * lk : 0;
+        const lock = p.lsd ? clamp(p.lsd.viscous * lk * (ws[li].omega - ws[ri].omega), -lockMax, lockMax) : 0;
         torques[li] = T / 2 - lock / 2;
         torques[ri] = T / 2 + lock / 2;
       }
@@ -253,7 +272,8 @@ export class Car {
       w.kappa = (w.omega * R - vxw) / denom;
       const tanA = vyw / denom;
       w.alpha = Math.atan(tanA);
-      tireForce(w.kappa, tanA, w.fz, p.tire.mu * surf.mu, p.tire, this._tire, denom * Math.hypot(w.kappa, tanA));
+      const gripScale = w.front ? 1 : (assists.rearGrip ?? 1);   // 드리프트 세팅: 뒤 타이어 공기압↑ → 뒤 그립↓
+      tireForce(w.kappa, tanA, w.fz, p.tire.mu * surf.mu * gripScale, p.tire, this._tire, denom * Math.hypot(w.kappa, tanA));
       w.fx = this._tire.fx; w.fy = this._tire.fy; w.rho = this._tire.rho;
 
       // 제동 토크(+ABS) + 사이드브레이크 + 구름 저항
@@ -266,6 +286,7 @@ export class Car {
         if (w.absF < 0.97) absNow = true;
       } else w.absF = 1;
       if (!w.front && p.handbrake) Tb += (inp.handbrake || 0) * p.handbrakeTorque / 2;
+      Tb += escBrake[i];
       Tb += p.rollRes * w.fz * R * surf.roll;
 
       const inertia = p.wheelInertia + (w.driven ? reflected : 0);
