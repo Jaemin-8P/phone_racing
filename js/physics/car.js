@@ -55,7 +55,7 @@ export class Car {
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
-    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0;
+    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.vHold = null; this.holdOver = 0;
     this.delta = 0; this.counter = 0; this.escPrev = 0; this.escRate = 0;
     this.clutchSlip = true;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
@@ -215,6 +215,15 @@ export class Car {
       throttle *= this.driftCut;
     } else this.driftCut = 1;
     this.driftActive = this.driftCut < 0.97 && inp.throttle > 0.05;
+    // 드리프트 속도 유지(driftHold, 게임 보조): 드리프트가 걸린 뒤 코너 쪽으로 핸들을 잡고 있는 동안은
+    // 드리프트를 시작한 속도보다 크게 빨라지지 않게 한다. 계속 빨라지면 도는 원이 커져서(반경 ∝ 속도²)
+    // 바깥 벽으로 밀려나기 때문. 악셀(뒷바퀴 헛돎)은 그대로 두고, 드리프트 추진을 줄이고 그래도 빠르면
+    // 살짝 붙잡는다. 핸들을 풀면(1/4 아래) 바로 풀려서 다시 가속.
+    this.holdOver = 0;
+    if (assists.driftHold && !assists.tcs && assists.driftAssist && this.driftLatched && this.dir > 0 && Math.abs(want) > 0.25) {
+      if (this.vHold == null || speed < this.vHold) this.vHold = speed;   // 드리프트 중 가장 느렸던 속도 기준
+      this.holdOver = (speed - this.vHold - assists.driftHold) / (assists.driftHoldBand ?? 1.5);
+    } else this.vHold = null;
 
     // ESC(자세 제어, 그립 모드): 뒤가 바깥으로 미끄러지기 시작하면 바깥 앞바퀴만 살짝 잡고 엔진 힘을 줄여
     // 차가 더 돌지 않게 한다. 실제 차의 ESC/VSC와 같은 방식.
@@ -353,7 +362,7 @@ export class Car {
     const push = !assists.tcs && assists.driftAssist && this.dir > 0 ? (assists.driftPush ?? 0) : 0;
     if (push > 0 && speed > 5) {
       const slide = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
-      const wgt = clamp((slide - 0.15) / 0.15, 0, 1) * inp.throttle;
+      const wgt = clamp((slide - 0.15) / 0.15, 0, 1) * inp.throttle * clamp(1 - this.holdOver, 0, 1);
       if (wgt > 0) {
         const a = push * wgt * dt;
         if (assists.driftPushDir === 'vel') { this.vx += this.vx / speed * a; this.vy += this.vy / speed * a; }
@@ -361,6 +370,10 @@ export class Car {
       }
       this.pushing = wgt > 0.05;
     } else this.pushing = false;
+    if (this.holdOver > 0 && speed > 5) {
+      const a = Math.min(1, this.holdOver) * (assists.driftHoldDecel ?? 2.5) * dt;
+      this.vx -= this.vx / speed * a; this.vy -= this.vy / speed * a;
+    }
     this.r += Mz / this.Iz * dt;
     this.psi += this.r * dt;
     this.x += this.vx * dt;

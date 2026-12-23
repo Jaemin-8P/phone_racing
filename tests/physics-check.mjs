@@ -203,7 +203,7 @@ function check(key) {
   {
     const ps = applyTire(p, 'semi');
     const GRIP = { abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, speedSteer: true, autoCounter: true };
-    const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.96, lsdLock: 1.5, maxSteer: 0.79, inwardGuard: true, driftStart: true, escPreLatch: true, absRear: 0.6, cbc: 0.8 };
+    const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.96, lsdLock: 1.5, maxSteer: 0.79, inwardGuard: true, driftStart: true, escPreLatch: true, absRear: 0.6, cbc: 0.8, driftHold: 1.0 };
     for (const [name, a] of [['그립', GRIP], ['드리프트', DRIFT]]) {
       const res = [];
       for (const [kmhIn, gear, thrFn] of [[70, 3, (t) => (t < 1.8 ? 0.6 : 0)], [55, 2, () => 0.5]]) {
