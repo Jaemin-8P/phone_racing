@@ -3,11 +3,13 @@ const PREFIX = 'phoneracer-v1-';                     // controller.html과 같�
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export class PhoneLink {
-  constructor({ onStatus, onCamera, onReset, onMark }) {
+  constructor({ onStatus, onCamera, onReset, onMark, onLap, onMode }) {
     this.onStatus = onStatus || (() => {});
     this.onCamera = onCamera || (() => {});
     this.onReset = onReset || (() => {});
     this.onMark = onMark || (() => {});
+    this.onLap = onLap || (() => {});
+    this.onMode = onMode || (() => {});
     this.state = { s: 0, t: 0, b: 0, h: 0 };
     this.last = 0;          // 마지막으로 입력을 받은 시각(ms)
     this.rtt = null;
@@ -49,6 +51,8 @@ export class PhoneLink {
         } else if (d.type === 'cam') this.onCamera();
         else if (d.type === 'reset') this.onReset();
         else if (d.type === 'mark') this.onMark();
+        else if (d.type === 'lap') this.onLap();
+        else if (d.type === 'mode') this.onMode();
         else if (d.type === 'pong') {
           const r = performance.now() - (typeof d.t === 'number' ? d.t : performance.now());
           this.rtt = this.rtt === null ? r : this.rtt * 0.8 + r * 0.2;

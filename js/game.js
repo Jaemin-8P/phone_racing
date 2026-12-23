@@ -17,9 +17,14 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { abs: true, tcs: true, driftAssist: true, driftPush: true, tires: 'semi', speedSteer: true, autoCounter: true, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
+const DEFAULTS = { mode: 'grip', tires: 'semi', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true };
 const settings = (() => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('pr-settings') || '{}') }; } catch (e) { return { ...DEFAULTS }; }
+  try {
+    const saved = JSON.parse(localStorage.getItem('pr-settings') || '{}');
+    if (!saved.mode && saved.tcs === false) saved.mode = 'drift';             // 예전 설정(TCS 끔) → 드리프트 모드
+    if (saved.counterLevel == null && saved.autoCounter === false) saved.counterLevel = 1;
+    return { ...DEFAULTS, ...saved };
+  } catch (e) { return { ...DEFAULTS }; }
 })();
 const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(settings)); } catch (e) {} };
 
@@ -65,9 +70,10 @@ addEventListener('resize', () => {
 let autoScale = 1;
 function applyGraphics() {
   const base = Math.min(devicePixelRatio || 1, 2);
-  const q = settings.style === 'retro' ? 0.25 : ({ high: 1, mid: 0.75, low: 0.5 }[settings.quality] ?? autoScale);
+  const retro = { retro: 0.25, retroSoft: 0.45 }[settings.style];
+  const q = retro ?? ({ high: 1, mid: 0.75, low: 0.5 }[settings.quality] ?? autoScale);
   renderer.setPixelRatio(base * q);
-  renderer.domElement.style.imageRendering = settings.style === 'retro' ? 'pixelated' : 'auto';
+  renderer.domElement.style.imageRendering = retro ? 'pixelated' : 'auto';
   camera.fov = settings.fov;
   camera.updateProjectionMatrix();
   if (renderer.shadowMap.enabled !== settings.shadows) {
@@ -131,6 +137,8 @@ const phone = new PhoneLink({
   onCamera: () => toggleCamera(),
   onReset: () => resetToTrack(track.nearest(car.x, car.y, trackIdx)),
   onMark: () => saveRecord(),
+  onLap: () => restartLap(),
+  onMode: () => toggleMode(),
 });
 
 function toggleCamera() {
@@ -149,6 +157,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyC') toggleCamera();
   if (e.code === 'KeyR') resetToTrack(track.nearest(car.x, car.y, trackIdx));
   if (e.code === 'KeyF') saveRecord();
+  if (e.code === 'KeyL') restartLap();
+  if (e.code === 'KeyM') toggleMode();
   if (e.code === 'KeyP') togglePanel('phonePanel');
   if (e.code === 'Escape') togglePanel('settings');
   startAudio();
@@ -159,11 +169,12 @@ $('start').addEventListener('click', startAudio);
 $('btnPhone').addEventListener('click', () => togglePanel('phonePanel'));
 $('btnSettings').addEventListener('click', () => togglePanel('settings'));
 $('btnCam').addEventListener('click', toggleCamera);
+$('btnLap').addEventListener('click', (e) => { restartLap(); e.currentTarget.blur(); });
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => togglePanel(null)));
 
 // 설정 창 연결
 function bindSettings() {
-  for (const k of ['abs', 'tcs', 'driftAssist', 'driftPush', 'speedSteer', 'autoCounter', 'comfort', 'shadows']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows']) {
     const el = $('set-' + k);
     el.checked = settings[k];
     el.addEventListener('change', () => {
@@ -177,12 +188,45 @@ function bindSettings() {
     el.value = settings[k];
     el.addEventListener('input', () => { settings[k] = Number(el.value); save(); applyGraphics(); });
   }
-  for (const k of ['quality', 'style', 'tires']) {
+  for (const k of ['quality', 'style', 'tires', 'mode']) {
     const el = $('set-' + k);
     el.value = settings[k];
-    el.addEventListener('change', () => { settings[k] = el.value; save(); applyGraphics(); applyTires(); });
+    el.addEventListener('change', () => { settings[k] = el.value; save(); applyGraphics(); applyTires(); showInfo(); });
   }
 }
+// 핸들 복원력 5단계
+const COUNTER_GAIN = [0, 0.5, 1, 1.5, 2];
+const COUNTER_NAME = ['1단계 · 없음', '2단계 · 약하게', '3단계 · 기본', '4단계 · 강하게', '5단계 · 가장 강하게'];
+{
+  const el = $('set-counterLevel');
+  el.value = settings.counterLevel;
+  el.addEventListener('input', () => { settings.counterLevel = Number(el.value); save(); showInfo(); });
+}
+// 고른 타이어·단계 설명
+const TIRE_INFO = {
+  semi: '서킷 주행용 반(半)슬릭. 그립 1.25배(추정). 시속 100→0 약 30m, 시속 45 코너 1.08G로 제동·코너가 가장 좋아요. 드리프트 땐 각도가 작고(약 17°) 속도가 잘 붙어요.',
+  sport: '고성능 도로용(여름용 스포츠 타이어). 그립 1.12배(추정). 시속 100→0 약 34m, 코너 0.98G. 드리프트 각도 약 19°로 중간이에요.',
+  street: '실제 MX-5 순정 타이어 그대로. 시속 100→0 약 37m, 코너 0.89G. 쉽게 미끄러지고 드리프트 각도가 커요(약 28°). 실제 차 감각에 가장 가까워요.',
+};
+function showInfo() {
+  $('tireInfo').textContent = TIRE_INFO[settings.tires] || '';
+  $('counterLevelVal').textContent = COUNTER_NAME[settings.counterLevel - 1];
+  $('modeName').textContent = settings.mode === 'drift' ? '드리프트 모드' : '그립 모드';
+}
+showInfo();
+function toggleMode() {
+  settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
+  $('set-mode').value = settings.mode;
+  save(); showInfo();
+  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: TCS 끔 · 스핀 방지 · 추진' : '그립 모드: TCS 켬';
+  noteTimer = 2;
+}
+// 랩 다시 시작: 출발선 10m 뒤로 옮기고 지금 랩은 버린다(최고 기록은 그대로)
+function restartLap() {
+  resetToTrack(track.N - 5);
+  lap.timing = false; lap.halfway = false;
+}
+
 // 타이어 종류: 마찰계수에 그립 배율을 곱한다(달리는 중 바꿔도 바로 적용)
 const baseMu = params.tire.mu;
 function applyTires() {
@@ -296,7 +340,14 @@ function frame(now) {
   const inp = usePhone
     ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
     : usePad ? pad : kb;
-  const assists = { abs: settings.abs, tcs: settings.tcs, driftAssist: settings.driftAssist, driftPush: settings.driftPush ? 2 : 0, speedSteer: settings.speedSteer, autoCounter: settings.autoCounter };
+  const drift = settings.mode === 'drift';
+  const assists = {
+    abs: true,                                  // ABS는 항상
+    tcs: !drift,                                // 그립 모드 = TCS
+    driftAssist: drift, driftPush: drift ? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
+    speedSteer: settings.speedSteer,
+    autoCounter: settings.counterLevel > 1, counterGain: COUNTER_GAIN[settings.counterLevel - 1],
+  };
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
@@ -350,11 +401,10 @@ function frame(now) {
     $('lapLast').textContent = fmt(lap.last);
     $('lapBest').textContent = fmt(lap.best);
     $('inputSrc').textContent = usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : usePad ? '게임패드 조작' : '키보드 조작';
-    $('assistAbs').classList.toggle('off', !settings.abs);
-    $('assistTcs').classList.toggle('off', !settings.tcs);
+    $('assistTcs').hidden = drift;
     $('assistAbs').classList.toggle('active', car.absActive);   // 지금 개입 중이면 노랗게
     $('assistTcs').classList.toggle('active', car.tcsActive);
-    $('assistDrift').hidden = settings.tcs || !settings.driftAssist;    // TCS를 끄면 드리프트 보조가 대신 표시
+    $('assistDrift').hidden = !drift;                                  // 드리프트 모드면 TCS 대신 표시
     $('assistDrift').classList.toggle('active', car.driftActive);
     $('drift').hidden = !car.drifting;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
@@ -365,7 +415,7 @@ function frame(now) {
   fpsTime += dt; fpsFrames++;
   if (fpsTime > 2) {
     const fps = fpsFrames / fpsTime;
-    if (settings.quality === 'auto' && settings.style !== 'retro') {
+    if (settings.quality === 'auto' && settings.style === 'normal') {
       const before = autoScale;
       if (fps < 52) autoScale = Math.max(0.5, autoScale - 0.1);
       else if (fps > 58) autoScale = Math.min(1, autoScale + 0.05);

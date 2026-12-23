@@ -131,6 +131,8 @@
       <button class="tbtn" id="flipBtn">좌우 반전</button>
       <button class="tbtn" id="camBtn">시점</button>
       <button class="tbtn" id="markBtn">기록</button>
+      <button class="tbtn" id="lapBtn">랩</button>
+      <button class="tbtn" id="modeBtn">모드</button>
     </div>
   </div>
 
@@ -283,6 +285,8 @@ $('camBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({
 $('resetBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'reset' }); });
 // 이상한 순간 바로 누르면 노트북에 최근 15초 주행 기록(CSV)이 저장된다
 $('markBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'mark' }); });
+$('lapBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'lap' }); });     // 랩 다시 시작
+$('modeBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'mode' }); });   // 그립 ↔ 드리프트
 
 // 브라우저 기본 동작(스크롤, 확대, 길게 누르기 메뉴) 막기
 document.addEventListener('touchmove', e => { if (started) e.preventDefault(); }, { passive: false });

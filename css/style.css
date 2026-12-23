@@ -79,3 +79,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #minimap { position: absolute; top: 76px; right: 16px; background: var(--panel); border-radius: 12px; pointer-events: none; }
 #note { position: absolute; top: 18%; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
 #note:empty { display: none; }
+.hint { margin: -2px 0 10px 26px; font-size: 12px; line-height: 1.5; color: var(--dim); }
+.key { font-size: 11px; color: var(--dim); margin-left: 6px; }
+.badge.mode { background: rgba(255,255,255,0.14); color: var(--text); }

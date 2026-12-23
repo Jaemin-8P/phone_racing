@@ -118,7 +118,15 @@ export class Car {
       const dz = p.tire.peakAngle * (assists.counterDz ?? 0.6);   // 평소 코너링의 작은 미끄러짐은 무시
       const excess = Math.max(0, Math.abs(thetaR) - dz);
       const ramp = assists.counterRamp ?? 0.15;           // 막 미끄러지기 시작할 땐 살살(코너에서 핸들을 덜 뺏게)
-      counterTarget = Math.sign(thetaR) * excess * (ramp > 0 ? Math.min(1, excess / ramp) : 1);
+      const base = excess * (ramp > 0 ? Math.min(1, excess / ramp) : 1);   // 3단계(기본) 세기
+      const gain = assists.counterGain ?? 1;
+      let mag = base * Math.min(gain, 1);
+      if (gain > 1) {
+        // 4·5단계: 더 세게 꺾되, 앞차축이 실제로 가는 방향보다 더 꺾지는 않게(그 이상은 반대로 휘청임)
+        const thetaF = Math.abs(Math.atan2(v + this.a * r, uu));
+        mag = Math.max(base, Math.min(base * gain, thetaF));
+      }
+      counterTarget = Math.sign(thetaR) * mag;
     }
     this.counter += (counterTarget - this.counter) * Math.min(1, dt / 0.05);
     // share > 0 이면 플레이어가 직접 카운터를 넣을 때 자동분이 그만큼 물러난다.
@@ -286,7 +294,11 @@ export class Car {
     if (push > 0 && speed > 5) {
       const slide = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
       const wgt = clamp((slide - 0.15) / 0.15, 0, 1) * inp.throttle;
-      if (wgt > 0) { const a = push * wgt * dt / speed; this.vx += this.vx * a; this.vy += this.vy * a; }
+      if (wgt > 0) {
+        const a = push * wgt * dt;
+        if (assists.driftPushDir === 'vel') { this.vx += this.vx / speed * a; this.vy += this.vy / speed * a; }
+        else { this.vx += cos * a; this.vy += sin * a; }       // 차 머리 방향(뒷바퀴가 미는 방향)
+      }
       this.pushing = wgt > 0.05;
     } else this.pushing = false;
     this.r += Mz / this.Iz * dt;

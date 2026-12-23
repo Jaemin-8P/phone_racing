@@ -109,6 +109,24 @@ function check(key) {
     out[`보정 켜고 ${k}km/h 핸들 끝까지 → 횡가속 (G) · 회전반경 (m)`] = `${(g / n).toFixed(2)} · ${((k / 3.6) ** 2 / (g / n * 9.81)).toFixed(0)}`;
   }
 
+  // 5-3) 핸들 복원력 단계별: 12° 미끄러진 뒤 핸들 놓기(70km/h, 악셀 30%)
+  for (const [lv, gain] of [[2, 0.5], [3, 1], [4, 1.5], [5, 2]]) {
+    car = new Car(p);
+    car.vx = 70 / 3.6;
+    for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;
+    car.gear = 2;
+    let phase = 0, tc = 0, res = '10초 넘게 못 잡음', steer = 0;
+    run(car, 10, (t, c) => {
+      const beta = Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI;
+      if (!phase && Math.abs(beta) > 12) { phase = 1; tc = t; }
+      if (phase && Math.abs(beta) > 75) { res = '스핀'; return null; }
+      if (phase && t - tc > 0.3 && Math.abs(beta) < 3 && Math.abs(c.r) < 0.15) { res = `${(t - tc).toFixed(1)}초`; return null; }
+      steer = phase ? Math.min(0, steer + 5 * DT) : -1;
+      return { throttle: phase ? 0.3 : 1, brake: 0, steer, handbrake: 0 };
+    }, { abs: true, tcs: false, speedSteer: true, autoCounter: true, counterGain: gain });
+    out[`핸들 복원력 ${lv}단계: 12° 미끄러짐 후 핸들 놓기`] = res;
+  }
+
   // 6) 뒤가 12° 미끄러진 뒤 핸들을 놓고 악셀 30%: 복원력 켜고/끄고 다시 잡히는 시간
   for (const autoCounter of [true, false]) {
     car = new Car(p);
@@ -141,7 +159,7 @@ function check(key) {
   }
 
   // 7-2) 드리프트: TCS 끄고 악셀 끝까지(키보드처럼) 유지 — 드리프트 보조 켜고/끄고
-  for (const [driftAssist, driftPush] of [[true, 2], [true, 0], [false, 0]]) {
+  for (const [driftAssist, driftPush] of [[true, 4], [true, 0], [false, 0]]) {
     car = new Car(p);
     car.vx = 50 / 3.6;
     for (const w of car.wheels) w.omega = car.vx / p.wheelRadius;

@@ -489,7 +489,12 @@ export function buildCar(p) {
   }
 
   // 그림자 대신 바닥의 어두운 판
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.05, W * 1.1), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }));
+  // 그림자를 끈 때만 보이는 가짜 그림자: 가장자리가 흐린 원형으로, 진짜 그림자 정도로 연하게
+  const sc = document.createElement('canvas'); sc.width = sc.height = 64;
+  const sg = sc.getContext('2d'), grad = sg.createRadialGradient(32, 32, 4, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+  sg.fillStyle = grad; sg.fillRect(0, 0, 64, 64);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.25, W * 1.4), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, opacity: 0.45, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.05;
   car.add(shadow);
