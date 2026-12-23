@@ -55,7 +55,7 @@ export class Car {
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
-    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false;
+    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0;
     this.delta = 0; this.counter = 0; this.escPrev = 0; this.escRate = 0;
     this.clutchSlip = true;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
@@ -182,14 +182,28 @@ export class Car {
     // 미끄러지는 중에도 그립이 남는 만큼은 악셀이 먹는다. 드리프트처럼 일부러 헛돌리려면 끈다.
     // 후진 중에는 TCS 설정과 상관없이 늘 켠다(후진은 헛돌면 바로 뒤가 흘러서) + 후진 속도 약 25km/h 제한
     if (this.dir < 0 && -u > 6) throttle *= clamp(1 - (-u - 6) / 1.2, 0, 1);
-    if ((assists.tcs || this.dir < 0) && throttle > 0.02) {
+    // 드리프트 모드 '시작 잠금': 드리프트를 일부러 걸기 전에는 TCS처럼 헛돎을 잡아서 풀악셀만으로는 안 돈다.
+    // 사이드를 당기거나 차가 일정 각도 넘게 돌면(흔들기·악셀 떼기 등으로) 풀려서 악셀로 드리프트를 이어 간다.
+    // 차가 다시 곧게 펴지고 잠깐 지나면 다시 잠긴다.
+    let tcsNow = !!assists.tcs;
+    if (!assists.tcs && assists.driftAssist && assists.driftStart) {
+      // 뒤차축이 미끄러지는 각도로 판단(저속에서 크게 꺾을 때 생기는 차체 각도는 미끄러짐이 아니라서 제외)
+      const thR = Math.abs(Math.atan2(v - this.b * r, Math.max(Math.abs(u), 1)));
+      const kick = speed > 4 && thR > p.tire.peakAngle * (assists.driftLatch ?? 1.4);
+      if ((inp.handbrake || 0) > 0.3 || kick) { this.driftLatched = true; this.latchTimer = 0; }
+      else if (this.driftLatched && thR < p.tire.peakAngle * 0.5) { this.latchTimer += dt; if (this.latchTimer > 0.5) this.driftLatched = false; }
+      else this.latchTimer = 0;
+      if (!this.driftLatched) tcsNow = true;
+    } else this.driftLatched = !assists.tcs;
+    const tcsSlip = assists.tcs ? 1.05 : (assists.driftStartSlip ?? 1.0);
+    if ((tcsNow || this.dir < 0) && throttle > 0.02) {
       let spin = 0;
       for (const w of drivenWheels) spin = Math.max(spin, this.dir * w.kappa);   // 후진 땐 반대 방향 헛돎
-      const err = spin / (p.tire.peakSlip * 1.05) - 1;   // + 면 너무 헛돎
+      const err = spin / (p.tire.peakSlip * tcsSlip) - 1;   // + 면 너무 헛돎
       this.tcsCut = clamp(this.tcsCut - dt * (err > 0 ? 14 : 5) * err, 0.05, 1);
       throttle *= this.tcsCut;
     } else this.tcsCut = Math.min(1, this.tcsCut + dt * 5);
-    this.tcsActive = !!assists.tcs && this.tcsCut < 0.97 && inp.throttle > 0.05;
+    this.tcsActive = tcsNow && this.tcsCut < 0.97 && inp.throttle > 0.05;
     // 드리프트 보조(TCS를 껐을 때만): 실제 고성능차의 드리프트 모드처럼, 차체가 정해진 각도보다
     // 더 돌아가면 엔진 힘을 줄여 스핀을 막는다. 그 각도 안에서는 악셀을 끝까지 밟아도 된다.
     if (!assists.tcs && assists.driftAssist && this.dir > 0 && speed > 5) {

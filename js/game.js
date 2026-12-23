@@ -222,7 +222,7 @@ function toggleMode() {
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
   $('set-mode').value = settings.mode;
   save(); showInfo();
-  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: TCS·ESC 끔 · 뒤가 잘 빠지는 세팅 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌';
+  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치거나 흔들어서 걸면 풀려요 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌';
   noteTimer = 2;
 }
 // 랩 다시 시작: 출발선 10m 뒤로 옮기고 지금 랩은 버린다(최고 기록은 그대로)
@@ -347,7 +347,8 @@ function frame(now) {
     abs: true,                                  // ABS는 항상
     tcs: !drift, esc: !drift,                   // 그립 모드 = TCS + ESC(자세 제어)
     inwardGuard: true,                          // 크게 미끄러질 때 코너 안쪽 입력 완화(두 모드 공통, 키보드 스핀 방지)
-    driftAssist: drift, driftPush: drift ? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
+    driftAssist: drift, driftPush: drift ? 4 : 0,
+    driftStart: drift,                          // 시작 잠금: 사이드·흔들기·악셀 뗐다 밟기로 걸기 전엔 풀악셀에도 안 돎 // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
     // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 4%↓), LSD 조금 더 잠금, 핸들 최대 45°
     // (14차: 0.92·2 → 0.96·1.5. 핸들을 끝까지 안 꺾으면 풀악셀에도 바로 안 돌게, 길게 타려면 사이드·흔들기로 시작)
     rearGrip: drift ? 0.96 : 1, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? 0.79 : undefined,
@@ -429,6 +430,7 @@ function frame(now) {
     $('assistTcs').classList.toggle('active', car.tcsActive);
     $('assistDrift').hidden = !drift;                                  // 드리프트 모드면 TCS 대신 표시
     $('assistDrift').classList.toggle('active', car.driftActive);
+    $('assistDrift').textContent = car.driftLatched ? 'DRIFT' : 'DRIFT 잠금';
     $('drift').hidden = !car.drifting;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
     $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';
