@@ -202,7 +202,7 @@ function check(key) {
   // 7-5) 주행 모드 차이(세미슬릭): 코너에서 악셀 떼기 / 반만 밟기 → 차가 옆으로 돌아간 최대 각도
   {
     const ps = applyTire(p, 'semi');
-    const GRIP = { abs: true, tcs: true, esc: true, speedSteer: true, autoCounter: true };
+    const GRIP = { abs: true, tcs: true, esc: true, inwardGuard: true, speedSteer: true, autoCounter: true };
     const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.92, lsdLock: 2, maxSteer: 0.79 };
     for (const [name, a] of [['그립', GRIP], ['드리프트', DRIFT]]) {
       const res = [];
@@ -220,6 +220,21 @@ function check(key) {
         res.push(mb.toFixed(0) + '°');
       }
       out[`${name} 모드: 코너에서 악셀 떼기 · 반만 밟기 → 최대 옆 미끄럼각`] = res.join(' · ');
+      // 60km/h 코너에서 사이드 0.4초 → 악셀 0.8: 최대각 · 미끄러지기 시작한 뒤 1.2초간 줄어든 속도
+      car = new Car(ps);
+      car.vx = 60 / 3.6;
+      for (const w of car.wheels) w.omega = car.vx / ps.wheelRadius;
+      car.gear = 2;
+      let mb = 0, t0 = null, v0 = 0, vMin = 1e9, spun = false;
+      run(car, 4, (t, c) => {
+        const b = Math.abs(Math.atan2(c.lateral, Math.max(Math.abs(c.forward), 1)) * 180 / Math.PI);
+        mb = Math.max(mb, b); if (b > 80) spun = true;
+        const sp = Math.hypot(c.forward, c.lateral) * 3.6;
+        if (t0 === null && b > 4) { t0 = t; v0 = sp; }
+        if (t0 !== null && t < t0 + 1.2) vMin = Math.min(vMin, sp);
+        return { throttle: t > 0.9 ? 0.8 : 0, brake: 0, steer: Math.min(1, t * 3), handbrake: t > 0.5 && t < 0.9 ? 1 : 0 };
+      }, a);
+      out[`${name} 모드: 사이드 0.4초 후 악셀 → 최대 옆 미끄럼각 · 1.2초간 줄어든 속도`] = spun ? '스핀' : `${mb.toFixed(0)}° · -${(v0 - vMin).toFixed(0)}km/h`;
     }
   }
 

@@ -56,7 +56,7 @@ export class Car {
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
     this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false;
-    this.delta = 0; this.counter = 0;
+    this.delta = 0; this.counter = 0; this.escPrev = 0; this.escRate = 0;
     this.clutchSlip = true;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
     this.forward = 0; this.lateral = 0; this.speed = 0;
@@ -137,7 +137,8 @@ export class Car {
     // 드리프트 보조가 켜져 있고 뒤가 크게 미끄러지는 중이면, 코너 안쪽으로 꺾는 입력은 약하게 반영한다.
     // (키보드로 코너 방향 키를 계속 누르고 있어도 앞바퀴가 안쪽으로 끌어당겨 스핀하지 않게)
     let wantEff = want;
-    if (assists.driftAssist && !assists.tcs && assists.autoCounter && want !== 0 && this.counter !== 0 && Math.sign(want) !== Math.sign(this.counter)) {
+    const inwardGuard = assists.inwardGuard ?? (assists.driftAssist && !assists.tcs);
+    if (inwardGuard && assists.autoCounter && want !== 0 && this.counter !== 0 && Math.sign(want) !== Math.sign(this.counter)) {
       const slide = Math.abs(Math.atan2(v, uu));
       const k = clamp(1 - (slide - 0.15) / 0.2, assists.driftInward ?? 0.2, 1);
       wantEff = want * k;
@@ -205,15 +206,24 @@ export class Car {
     // 차가 더 돌지 않게 한다. 실제 차의 ESC/VSC와 같은 방식.
     const escBrake = [0, 0, 0, 0];
     this.escActive = false;
+    if (!assists.esc) { this.escPrev = 0; this.escRate = 0; }
     if (assists.esc && this.dir > 0 && speed > 4) {
       const uu2 = Math.max(Math.abs(u), 1);
       const thetaR = Math.atan2(v - this.b * r, uu2);           // 뒤차축이 실제로 가는 방향
       const outward = Math.sign(thetaR) === -Math.sign(r);      // 돌고 있는 쪽 반대로 뒤가 빠짐 = 오버스티어
-      const e = outward ? Math.abs(thetaR) - p.tire.peakAngle * 0.8 : 0;
+      const e = outward ? Math.abs(thetaR) - p.tire.peakAngle * (assists.escStart ?? 0.8) : 0;
+      // 미끄럼이 커지는 중인지(각도 증가 속도, 살짝 거른 값)
+      const aR = outward ? Math.abs(thetaR) : 0;
+      this.escRate += ((aR - this.escPrev) / dt - this.escRate) * Math.min(1, dt / 0.03);
+      this.escPrev = aR;
       if (e > 0) {
-        const k = clamp(e / 0.08, 0, 1);
+        let k = clamp(e / (assists.escRamp ?? 0.08), 0, 1);
+        // 미끄럼이 커지는 동안만 세게 잡고, 각도가 멈추거나 줄면 놓는다(브레이크를 오래 안 잡아서 속도를 덜 깎음).
+        // 단 뒤가 약 26° 넘게 돌면 무조건 잡는다.
+        const rateRef = assists.escRateRef ?? 1.0;          // 0 이면 끔(항상 잡음)
+        if (rateRef > 0 && e < (assists.escHard ?? 0.35)) k *= clamp(this.escRate / rateRef, 0, 1);
         escBrake[r > 0 ? 1 : 0] = k * (assists.escTorque ?? 1800);  // 왼쪽으로 돌며 오버스티어면 오른쪽 앞바퀴
-        throttle *= 1 - 0.8 * k;
+        throttle *= 1 - (assists.escCut ?? 0.8) * k;
         this.escActive = k > 0.05;
       }
     }
