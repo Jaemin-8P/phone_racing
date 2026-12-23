@@ -222,7 +222,7 @@ function toggleMode() {
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
   $('set-mode').value = settings.mode;
   save(); showInfo();
-  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치거나 흔들어서 걸면 풀려요 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌';
+  $('note').textContent = settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌';
   noteTimer = 2;
 }
 // 랩 다시 시작: 출발선 10m 뒤로 옮기고 지금 랩은 버린다(최고 기록은 그대로)
@@ -345,12 +345,12 @@ function frame(now) {
   const drift = settings.mode === 'drift';
   const assists = {
     abs: true,                                  // ABS는 항상
+    absRear: 0.6, cbc: 0.8,                     // 16차: 코너에서 브레이크 밟을 때 뒤가 빠지지 않게(뒤 ABS 덜 잡기 + 코너 제동 제어)
     tcs: !drift, esc: !drift,                   // 그립 모드 = TCS + ESC(자세 제어)
     inwardGuard: true,                          // 크게 미끄러질 때 코너 안쪽 입력 완화(두 모드 공통, 키보드 스핀 방지)
-    driftAssist: drift, driftPush: drift ? 4 : 0,
-    driftStart: drift,                          // 시작 잠금: 사이드·흔들기·악셀 뗐다 밟기로 걸기 전엔 풀악셀에도 안 돎 // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
+    driftAssist: drift, driftPush: drift ? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
+    driftStart: drift, escPreLatch: true,       // 시작 잠금: 사이드(또는 악셀 뗐다 밟기)로 걸기 전엔 TCS·ESC가 켜진 것처럼 안 돎
     // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 4%↓), LSD 조금 더 잠금, 핸들 최대 45°
-    // (14차: 0.92·2 → 0.96·1.5. 핸들을 끝까지 안 꺾으면 풀악셀에도 바로 안 돌게, 길게 타려면 사이드·흔들기로 시작)
     rearGrip: drift ? 0.96 : 1, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? 0.79 : undefined,
     speedSteer: settings.speedSteer,
     autoCounter: settings.counterLevel > 1, counterGain: COUNTER_GAIN[settings.counterLevel - 1],

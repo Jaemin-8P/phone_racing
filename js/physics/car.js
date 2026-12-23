@@ -189,7 +189,7 @@ export class Car {
     if (!assists.tcs && assists.driftAssist && assists.driftStart) {
       // 뒤차축이 미끄러지는 각도로 판단(저속에서 크게 꺾을 때 생기는 차체 각도는 미끄러짐이 아니라서 제외)
       const thR = Math.abs(Math.atan2(v - this.b * r, Math.max(Math.abs(u), 1)));
-      const kick = speed > 4 && thR > p.tire.peakAngle * (assists.driftLatch ?? 1.4);
+      const kick = speed > 4 && (inp.brake || 0) < 0.1 && thR > p.tire.peakAngle * (assists.driftLatch ?? 1.4);   // 브레이크 밟다 생긴 미끄러짐은 제외
       if ((inp.handbrake || 0) > 0.3 || kick) { this.driftLatched = true; this.latchTimer = 0; }
       else if (this.driftLatched && thR < p.tire.peakAngle * 0.5) { this.latchTimer += dt; if (this.latchTimer > 0.5) this.driftLatched = false; }
       else this.latchTimer = 0;
@@ -220,8 +220,10 @@ export class Car {
     // 차가 더 돌지 않게 한다. 실제 차의 ESC/VSC와 같은 방식.
     const escBrake = [0, 0, 0, 0];
     this.escActive = false;
-    if (!assists.esc) { this.escPrev = 0; this.escRate = 0; }
-    if (assists.esc && this.dir > 0 && speed > 4) {
+    // 드리프트 모드의 시작 잠금 중에는 ESC도 켜 둔다(escPreLatch): 잠금이 풀리기 전엔 그립 모드처럼 안정적으로
+    const escOn = assists.esc || (assists.escPreLatch && assists.driftStart && !this.driftLatched);
+    if (!escOn) { this.escPrev = 0; this.escRate = 0; }
+    if (escOn && this.dir > 0 && speed > 4) {
       const uu2 = Math.max(Math.abs(u), 1);
       const thetaR = Math.atan2(v - this.b * r, uu2);           // 뒤차축이 실제로 가는 방향
       const outward = Math.sign(thetaR) === -Math.sign(r);      // 돌고 있는 쪽 반대로 뒤가 빠짐 = 오버스티어
@@ -303,8 +305,21 @@ export class Car {
       // 제동 토크(+ABS) + 사이드브레이크 + 구름 저항
       // ABS: 바퀴마다 '최대 그립 슬립' 근처를 유지하도록 제동력을 계속 조절(잠기면 미끄러져 그립 약 75%)
       let Tb = brake * p.brakeTorque * (w.front ? p.brakeBias : 1 - p.brakeBias) / 2;
+      // 코너 제동 제어(CBC): 코너를 돌면서 밟으면 뒷바퀴 제동을 옆 미끄럼각만큼 줄여 뒤가 빠지지 않게(실제 BMW 등의 CBC·EBD)
+      if (!w.front && assists.cbc) {
+        const ra = Math.min(1, Math.abs(tanA) / Math.tan(p.tire.peakAngle));
+        Tb *= Math.max(0.3, 1 - assists.cbc * ra);
+      }
       if (assists.abs && speed > 2 && brake > 0.02) {
-        const err = -w.kappa / (p.tire.peakSlip * 1.05) - 1;   // + 면 잠기는 중
+        // 목표 슬립: 직진이면 최대 그립 슬립. 코너링 중(옆 미끄럼각이 클수록)에는 옆으로 버틸 그립을 남기려고 덜 잡는다.
+        // 뒷바퀴는 더 덜 잡는다(실제 차의 EBD·뒤 ABS처럼 뒤가 먼저 빠지지 않게).
+        let tgt = p.tire.peakSlip * 1.05;
+        if (!w.front) tgt *= assists.absRear ?? 1;
+        if (assists.absCombined) {
+          const ra = Math.min(1, Math.abs(tanA) / Math.tan(p.tire.peakAngle));
+          tgt *= Math.max(assists.absMinShare ?? 0.25, Math.sqrt(1 - ra * ra));
+        }
+        const err = -w.kappa / tgt - 1;   // + 면 잠기는 중
         w.absF = clamp(w.absF - dt * (err > 0 ? 30 : 8) * err, 0.1, 1);
         Tb *= w.absF;
         if (w.absF < 0.97) absNow = true;

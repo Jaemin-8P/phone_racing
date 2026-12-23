@@ -202,8 +202,8 @@ function check(key) {
   // 7-5) 주행 모드 차이(세미슬릭): 코너에서 악셀 떼기 / 반만 밟기 → 차가 옆으로 돌아간 최대 각도
   {
     const ps = applyTire(p, 'semi');
-    const GRIP = { abs: true, tcs: true, esc: true, inwardGuard: true, speedSteer: true, autoCounter: true };
-    const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.96, lsdLock: 1.5, maxSteer: 0.79, inwardGuard: true, driftStart: true };
+    const GRIP = { abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, speedSteer: true, autoCounter: true };
+    const DRIFT = { abs: true, tcs: false, driftAssist: true, driftPush: 4, speedSteer: true, autoCounter: true, rearGrip: 0.96, lsdLock: 1.5, maxSteer: 0.79, inwardGuard: true, driftStart: true, escPreLatch: true, absRear: 0.6, cbc: 0.8 };
     for (const [name, a] of [['그립', GRIP], ['드리프트', DRIFT]]) {
       const res = [];
       for (const [kmhIn, gear, thrFn] of [[70, 3, (t) => (t < 1.8 ? 0.6 : 0)], [55, 2, () => 0.5]]) {
@@ -236,6 +236,25 @@ function check(key) {
       }, a);
       out[`${name} 모드: 사이드 0.4초 후 악셀 → 최대 옆 미끄럼각 · 1.2초간 줄어든 속도`] = spun ? '스핀' : `${mb.toFixed(0)}° · -${(v0 - vMin).toFixed(0)}km/h`;
     }
+  }
+
+  // 7-6) 그립 모드, 90km/h에서 브레이크 끝까지 밟으며 핸들 끝까지 → 뒤차축 최대 미끄럼각(타이어별)
+  {
+    const GRIP = { abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, speedSteer: true, autoCounter: true };
+    const res = [];
+    for (const tk of ['street', 'sport', 'semi']) {
+      const pt = applyTire(p, tk);
+      car = new Car(pt); car.vx = 90 / 3.6;
+      for (const w of car.wheels) w.omega = car.vx / pt.wheelRadius;
+      car.gear = 3;
+      let mr = 0;
+      run(car, 3, (t, c) => {
+        if (c.forward > 3) mr = Math.max(mr, Math.abs(Math.atan2(c.lateral - c.b * c.r, c.forward)) * 180 / Math.PI);
+        return { throttle: t > 1.5 ? 0.5 : 0, brake: t < 1.5 ? 1 : 0, steer: Math.min(1, t * 4), handbrake: 0 };
+      }, GRIP);
+      res.push(mr.toFixed(0) + '°');
+    }
+    out['그립 모드 90km/h 브레이크+핸들 끝까지 → 뒤 미끄럼각 (순정 · 스포츠 · 세미슬릭)'] = res.join(' · ');
   }
 
   // 7-4) 후진: S를 계속 누르고 핸들 살짝 → 헛돎·미끄러짐 없이 약 25km/h까지
