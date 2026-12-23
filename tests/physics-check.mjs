@@ -257,6 +257,22 @@ function check(key) {
     out['그립 모드 90km/h 브레이크+핸들 끝까지 → 뒤 미끄럼각 (순정 · 스포츠 · 세미슬릭)'] = res.join(' · ');
   }
 
+  // 7-7) 고속 안정: 120km/h 풀악셀에서 핸들 톡(0.3초) 치고 놓기 / 반만 계속 꺾기 → 최대 옆 미끄럼각 → 4.5초 뒤 각도(순정)
+  {
+    const pt = applyTire(p, 'street');
+    const DRIFT = { abs: true, absRear: 0.6, cbc: 0.8, tcs: false, driftAssist: true, driftPush: 4, driftStart: true, escPreLatch: true, driftHold: 1.0, rearGrip: 0.96, lsdLock: 1.5, maxSteer: 0.79, inwardGuard: true, speedSteer: true, autoCounter: true, counterGain: 1 };
+    const res = [];
+    for (const f of [(t) => (t > 0.5 && t < 0.8 ? 1 : 0), (t) => (t > 0.5 ? 0.5 : 0)]) {
+      car = new Car(pt); car.vx = 120 / 3.6;
+      for (const w of car.wheels) w.omega = car.vx / pt.wheelRadius;
+      car.gear = 4;
+      let mb = 0;
+      run(car, 5, (t, c) => { mb = Math.max(mb, Math.abs(Math.atan2(c.lateral, c.forward)) * 180 / Math.PI); return { throttle: 1, brake: 0, steer: f(t), handbrake: 0 }; }, DRIFT);
+      res.push(`${mb.toFixed(0)}°→${(Math.abs(Math.atan2(car.lateral, car.forward)) * 180 / Math.PI).toFixed(0)}°`);
+    }
+    out['드리프트 모드 120km/h 풀악셀: 핸들 톡 치고 놓기 · 반만 계속 → 최대각→4.5초 뒤 (순정)'] = res.join(' · ');
+  }
+
   // 7-4) 후진: S를 계속 누르고 핸들 살짝 → 헛돎·미끄러짐 없이 약 25km/h까지
   for (const tcs of [true, false]) {
     car = new Car(p);
