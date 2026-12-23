@@ -348,8 +348,9 @@ function frame(now) {
     tcs: !drift, esc: !drift,                   // 그립 모드 = TCS + ESC(자세 제어)
     inwardGuard: true,                          // 크게 미끄러질 때 코너 안쪽 입력 완화(두 모드 공통, 키보드 스핀 방지)
     driftAssist: drift, driftPush: drift ? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(최대 0.4G)
-    // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 8%↓), LSD 더 잠금, 핸들 최대 45°
-    rearGrip: drift ? 0.92 : 1, lsdLock: drift ? 2 : 1, maxSteer: drift ? 0.79 : undefined,
+    // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 4%↓), LSD 조금 더 잠금, 핸들 최대 45°
+    // (14차: 0.92·2 → 0.96·1.5. 핸들을 끝까지 안 꺾으면 풀악셀에도 바로 안 돌게, 길게 타려면 사이드·흔들기로 시작)
+    rearGrip: drift ? 0.96 : 1, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? 0.79 : undefined,
     speedSteer: settings.speedSteer,
     autoCounter: settings.counterLevel > 1, counterGain: COUNTER_GAIN[settings.counterLevel - 1],
   };
