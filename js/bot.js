@@ -58,7 +58,7 @@ export function speedPlan(track, line, env, p, use = 0.95) {
   const v = new Float64Array(N), mu = new Float64Array(N), nf = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const sf = track.surfaceAt(i, line.x[i], line.y[i]);
-    mu[i] = sf.mu * (sf.rough ? 1 - sf.rough * clamp((0.13 - (p.clearance ?? 0.13)) / 0.06, 0, 1) * 0.35 : 1);
+    mu[i] = sf.mu * (sf.mu < 0.85 ? p.slick ?? 1 : 1) * (sf.rough ? 1 - sf.rough * clamp((0.13 - (p.clearance ?? 0.13)) / 0.06, 0, 1) * 0.35 : 1);
   }
   const latAt = (i, vv) => env.lat(vv) * mu[i] * use * Math.max(0.35, 1 + S[i].kv * vv * vv / G);
   for (let i = 0; i < N; i++) {

@@ -5,6 +5,7 @@
 // 2) 지금 차·타이어로 드리프트 원을 몇 번 돌려 봐서 "속도 → 원 반경" 표를 만든 다음
 // 3) 코너 반경에 맞는 속도를 그 표에서 거꾸로 찾는다. 차나 타이어가 바뀌면 표를 다시 만든다.
 import { Car } from './physics/car.js';
+import { KEY_STEER } from './keyboard.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -72,7 +73,7 @@ export class DriftTable {
     let ph = null, sumA = 0, sumS = 0, spin = false, slip = 0, cnt = 0;
     for (let i = 0; i < 4500; i++) {
       const t = i * DT;
-      car.step(DT, { throttle: t > 0.8 ? 1 : 0.3, brake: 0, handbrake: t > 0.5 && t < 0.8 ? 1 : 0, steer: Math.min(1, t * 3) }, this.a, () => FLAT);
+      car.step(DT, { throttle: t > 0.8 ? 1 : 0.3, brake: 0, handbrake: t > 0.5 && t < 0.8 ? 1 : 0, steer: Math.min(KEY_STEER, t * 1.5) }, this.a, () => FLAT);      // 기본 핸들(절반) 기준. Shift를 누르면 이보다 더 안쪽으로 돈다
       if (Math.abs(car.lateral) > Math.abs(car.forward) * 3 && car.speed > 3) { spin = true; break; }
       if (t > 1.8) {
         slip += Math.abs(Math.atan2(car.lateral, Math.max(1, car.forward))); cnt++;
@@ -97,10 +98,11 @@ export class DriftTable {
     return l.v * Math.sqrt(Math.min(1.3, R / l.R));
   }
   // 코너에 추천하는 진입 속도(m/s). 짧게 꺾이는 코너는 드리프트가 자리 잡기 전에 끝나서 조금 느리게 들어가야 맞는다.
+  // 원을 딱 맞게 도는 속도보다 7% 느리게 추천한다(조금 빨라도 바깥 벽까지 여유가 남게).
   // mu: 그 코너 노면(마른 아스팔트 1). 미끄러운 길은 같은 원을 돌려면 더 느려야 한다(속도² ∝ 그립)
   forCorner(c, mu = 1) {
     const v = this.speedFor(c.R);
-    return v == null ? null : v * Math.sqrt(mu) * 0.98 * clamp(0.82 + 0.18 * (c.angle * 180 / Math.PI - 45) / 75, 0.82, 1);
+    return v == null ? null : v * Math.sqrt(mu) * 0.93 * clamp(0.82 + 0.18 * (c.angle * 180 / Math.PI - 45) / 75, 0.82, 1);
   }
 }
 

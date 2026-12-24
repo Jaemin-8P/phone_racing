@@ -206,6 +206,13 @@ export function buildTrack(def, spacing = 2) {
       if (hint < 0 || bestD > 60 * 60) for (let i = 0; i < N; i++) scan(i);
       return best;
     },
+    // 앞길 dist(m)가 평균적으로 얼마나 굽는지(1/m, + 는 왼쪽). 드리프트를 이어 갈 코너인지 직선인지 구분하는 데 쓴다
+    bend(i, dist) {
+      const n = Math.max(1, Math.round(dist / spacing));
+      let a = 0;
+      for (let k = 0; k < n; k++) a += samples[(i + k) % N].curv;
+      return a / n;
+    },
     lateral(i, x, y) {
       const s = samples[i];
       return (x - s.x) * s.nx + (y - s.y) * s.ny;

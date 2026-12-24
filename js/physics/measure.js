@@ -1,11 +1,12 @@
 // 차 성능 재기: 시험장에서 재듯이 물리 엔진으로 직접 달려 본 결과(차고 화면의 능력치와 tests/cars-check.mjs가 같이 쓴다)
 import { Car } from './car.js';
+import { KEY_STEER } from '../keyboard.js';
 
 const DT = 1 / 1000;
 const FLAT = { mu: 1, roll: 1, name: 'asphalt' };
 export const GRIP_ASSIST = {
   abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, driftAssist: false, driftPush: 0, driftHold: 0,
-  driftStart: false, escPreLatch: true, rearGrip: 1, lsdLock: 1, speedSteer: true, autoCounter: true, counterGain: 1,
+  driftStart: false, escPreLatch: true, rearGrip: 1, frontGrip: 1, driftTurn: 0, spinAngle: 0.4, hbAngle: 0.35, lsdLock: 1, speedSteer: true, autoCounter: true, counterGain: 1,
 };
 
 export function launch(p, v0 = 0) {
@@ -40,14 +41,14 @@ export function brakeTest(p, kmh = 100, surf = FLAT) {
   return car.x;
 }
 
-// 그 속도에서 핸들 끝까지 꺾고 버틸 때의 평균 횡G(속도는 악셀로 유지)
+// 그 속도에서 핸들을 기본 세기(최대의 절반 = 타이어가 가장 잘 버티는 각도)로 꺾고 버틸 때의 평균 횡G(속도는 악셀로 유지)
 export function cornerTest(p, kmh, surf = FLAT) {
   const v0 = kmh / 3.6, car = launch(p, v0);
   let sum = 0, n = 0, slip = 0;
   for (let i = 0; i < 4500; i++) {
     const t = i * DT;
     const thr = Math.min(1, Math.max(0, 0.25 + (v0 - car.speed) * 0.5));
-    car.step(DT, { throttle: thr, brake: 0, steer: Math.min(1, t * 3), handbrake: 0 }, GRIP_ASSIST, () => surf);
+    car.step(DT, { throttle: thr, brake: 0, steer: Math.min(KEY_STEER, t * 1.5), handbrake: 0 }, GRIP_ASSIST, () => surf);
     if (t > 2) { sum += Math.abs(car.accelLat); n++; slip = Math.max(slip, Math.abs(Math.atan2(car.lateral, Math.max(car.forward, 1)))); }
   }
   return { g: sum / n / 9.81, v: car.speed * 3.6, slip: slip * 57.3 };
@@ -59,7 +60,7 @@ export function agilityTest(p, kmh = 70, surf = FLAT) {
   let t63 = null, steady = 0;
   const yaw = [];
   for (let i = 0; i < 1500; i++) {
-    car.step(DT, { throttle: Math.min(1, Math.max(0, 0.2 + (v0 - car.speed) * 0.5)), brake: 0, steer: 1, handbrake: 0 }, GRIP_ASSIST, () => surf);
+    car.step(DT, { throttle: Math.min(1, Math.max(0, 0.2 + (v0 - car.speed) * 0.5)), brake: 0, steer: KEY_STEER, handbrake: 0 }, GRIP_ASSIST, () => surf);
     yaw.push(Math.abs(car.r));
   }
   steady = yaw.slice(-300).reduce((a, b) => a + b, 0) / 300;

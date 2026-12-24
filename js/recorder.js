@@ -26,7 +26,7 @@ export class Recorder {
       (car.delta * R2D).toFixed(2), ((car.counter || 0) * R2D).toFixed(2),
       (Math.atan2(car.lateral, uu) * R2D).toFixed(1), car.r.toFixed(3),
       (car.accelLat / 9.81).toFixed(2), (car.accelLong / 9.81).toFixed(2),
-      car.tcsCut.toFixed(2), (car.driftCut ?? 1).toFixed(2), car.absActive ? 1 : 0, car.drifting ? 1 : 0,
+      car.tcsCut.toFixed(2), (car.driftCut ?? 1).toFixed(2), car.absActive ? 1 : 0, car.drifting ? 1 : 0, car.driftLatched ? 1 : 0, ((car.turnA || 0) / 9.81).toFixed(2),
       ...w.map((x) => x.surface || ''),
       ...w.map((x) => x.rho.toFixed(2)),
       ...w.map((x) => x.kappa.toFixed(3)),
@@ -44,7 +44,7 @@ export class Recorder {
     const head = ['time_s', 'input_src', 'speed_kmh', 'gear', 'rpm',
       'steer_in', 'throttle_in', 'brake_in', 'handbrake',
       'front_wheel_deg', 'auto_counter_deg', 'body_slip_deg', 'yaw_rate',
-      'lat_g', 'long_g', 'tcs_cut', 'drift_cut', 'abs_on', 'drifting',
+      'lat_g', 'long_g', 'tcs_cut', 'drift_cut', 'abs_on', 'drifting', 'drift_latched', 'turn_assist_g',
       ...W.map((k) => 'surface_' + k), ...W.map((k) => 'grip_use_' + k), ...W.map((k) => 'kappa_' + k),
       ...W.map((k) => 'slip_angle_deg_' + k), ...W.map((k) => 'load_N_' + k),
       'set_tcs', 'set_drift_assist', 'set_steer_assist', 'set_auto_counter', 'x', 'y', 'track_idx'];

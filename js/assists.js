@@ -13,8 +13,11 @@ export function makeAssists(drift, p, o = {}) {
     driftAssist: drift, driftPush: drift ? p.driftPush ?? 4 : 0, // 드리프트 모드 = 스핀 방지 + 추진(힘이 약한 차일수록 더 밀어 줌, 최대 0.4G)
     driftHold: drift ? 1.0 : 0,                 // 17차: 드리프트 중 코너 쪽 핸들을 잡고 있으면 시작 속도+약 4km/h 이상 안 빨라짐(원이 안 커짐)
     driftStart: drift, escPreLatch: true,       // 시작 잠금: 사이드(또는 악셀 뗐다 밟기)로 걸기 전엔 TCS·ESC가 켜진 것처럼 안 돎
-    // 드리프트 모드 = 드리프트 세팅도 같이: 뒤 타이어 공기압↑(뒤 그립 4%↓), LSD 조금 더 잠금, 핸들 최대 45°, 4륜차는 힘을 뒤로 더 보냄
-    rearGrip: drift ? p.driftRear?.[o.tires] ?? 0.96 : 1, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? (race ? 0.6 : 0.79) : undefined,
+    // 드리프트가 걸린 동안의 세팅(21차): 접지력을 올린 만큼 드리프트 때는 다시 낮춰서 18차의 미끄러지는 느낌을 지키고(앞 > 뒤),
+    // 대신 회전 보조로 코너 안쪽으로 더 휘게 한다. LSD 조금 더 잠금, 4륜차는 힘을 뒤로 더 보냄
+    frontGrip: drift ? 1.0 / (p.gripUp ?? 1) : 1, rearGrip: drift ? (p.driftRear?.[o.tires] ?? 0.96) / (p.gripUp ?? 1) : 1,
+    driftTurn: drift ? p.driftTurn ?? 8 : 0, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? (race ? 0.75 : 1.0) : undefined,
+    spinAngle: drift ? 0.66 : 0.4, hbAngle: drift ? 0.5 : 0.35,      // 스핀 방지가 시작되는 차체 각도, 사이드가 저절로 풀리기 시작하는 각도
     rearSplit: drift ? p.driftSplit : undefined,
     driftAngle: p.driftAngle,
     speedSteer: o.speedSteer ?? true,

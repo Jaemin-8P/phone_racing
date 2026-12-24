@@ -8,6 +8,7 @@
 //   넓은 바퀴 간격 → trackF·R ↑ : 좌우 쏠림이 줄어 코너 그립 ↑ / width ↑ : 좁은 골목에서 여유 ↓
 //   가벼움     → mass ↓     : 가속·제동·방향 전환 ↑
 //   긴 휠베이스 → wheelbase ↑ : 고속 안정 ↑ / 좁은 코너에서 둔함
+// 아래 숫자는 실제 차 값이고, 게임에서는 FEEL 표의 배율을 곱해서 쓴다(접지력·다운포스·출발 힘을 실제보다 올림, 21차).
 
 const G = 9.81;
 
@@ -50,6 +51,22 @@ function formula(o) {
     tire: { mu: 1.72 * (o.gripK ?? 1), peakAngle: 0.105, peakSlip: 0.09, shapeC: 1.5, loadSens: 0.07 },
   });
 }
+
+// 게임용 배율(21차). 위 제원은 실제 차 값이고, 실제 그대로면 키보드·폰으로 몰기에 미끄럽고 출발이 무거워서 여기서 올린다.
+// 더 쫀쫀하게(또는 미끄럽게) 바꾸고 싶으면 이 표의 숫자만 고치면 된다. 고친 뒤에는 node tools/make-stats.mjs 로 랩타임 표를 다시 만든다.
+//   grip  타이어 접지력 배율      aero·aeroAdd  다운포스 = 실제 × aero + aeroAdd
+//   boost 출발 부스트(0.5 = 저속에서 엔진 힘 1.5배, 시속 65km까지 서서히 사라짐)
+//   turn  핸들을 절반 넘게 꺾을 때(Shift) 차를 안쪽으로 더 돌려 주는 힘(m/s²)
+export const FEEL = {
+  mountain: { grip: 1.40, aero: 1, aeroAdd: 0, boost: 0.9, turn: 6 },
+  city: { grip: 1.40, aero: 1, aeroAdd: 0, boost: 0.7, turn: 6 },
+  circuit: { grip: 1.65, aero: 1.9, aeroAdd: 0.7, boost: 0.5, turn: 8 },
+  formula: { grip: 1.35, aero: 1.35, aeroAdd: 0, boost: 0.4, turn: 10 },
+};
+const REAR_HOLD = 1.07;       // 뒤 타이어를 앞보다 7% 더 버티게 → 한계를 넘으면 뒤가 도는 대신 앞이 살짝 밀린다(스핀 방지)
+const AWD_SLICK = 1.05;       // 4륜은 젖은 길·흙길·낙엽에서 5% 더 버틴다(접지력을 올리면서 줄어든 4륜의 장점을 되살림)
+const SCRUB = 0.6;            // 핸들을 꺾을 때 느려지는 정도(1 = 실제). 접지력을 올리면서 커진 만큼 줄여 둔다
+const MAX_STEER = { mountain: 0.95, city: 0.95, circuit: 0.95, formula: 0.75 };      // rad. 앞바퀴 최대 각도(20차 0.58, 포뮬러 0.42)
 
 // 차종(카테고리) 이름과 설명
 export const CLASSES = {
@@ -213,7 +230,7 @@ export const CARS = {
     tag: '밟는 순간 튀어 나가는 2.2톤 전기차',
     traits: [
       ['전기모터 609마력 · 변속 없음', '밟는 순간 튀어 나가서 느린 코너 탈출이 최고예요', ''],
-      ['2,200kg, 가장 무거움', '', '쉬지 않고 이어지는 코너에서 버거워요'],
+      ['2,200kg, 가장 무거움', '', '빠르게 이어지는 코너에서 버거워요'],
       ['배터리가 바닥에 깔림', '키가 커도 무게중심이 낮아 안 휘청거려요', ''],
     ],
     mass: 2200, frontWeight: 0.49, wheelbase: 3.00, trackF: 1.64, trackR: 1.64, length: 4.715, width: 1.94, height: 1.585, // [공개]
@@ -226,6 +243,7 @@ export const CARS = {
     gears: [1], finalDrive: 10.65, reverseGear: 0.6, shiftTime: 0,
     driven: 'all', split: 0.62, driftSplit: 0.95, center: { preload: 200, ramp: 0.55, viscous: 900 },
     lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 }, driftPush: 0.5, holdDecel: 8,
+    boost: 0.3,                                                     // 전기모터는 원래 저속 힘이 커서 출발 부스트를 덜 받는다
   }),
 
   // ───────── 서킷형: 각자 다른 방식으로 빠른 차 ─────────
@@ -234,7 +252,7 @@ export const CARS = {
     color: 0xe9ebee, color2: 0xc4161c,
     tag: '거대한 날개로 땅에 붙어 도는 코너 괴물',
     traits: [
-      ['거대한 뒷날개(200km/h에서 409kg 누름)', '빠른 코너에서 압도적이에요', '공기저항 때문에 최고속이 296km/h에 그쳐요'],
+      ['거대한 뒷날개(실차는 200km/h에서 409kg 누름)', '빠를수록 땅에 붙어서 빠른 코너에서 압도적이에요', '공기저항 때문에 최고속이 290km/h쯤에 그쳐요'],
       ['엔진이 뒤에 · 뒤 무게 61%', '출발과 코너 탈출에서 잘 안 헛돌아요', '한계를 넘으면 뒤가 추처럼 돌아요'],
       ['지상고 10cm', '무게 쏠림이 적어요', '흙길·연석에서 바닥이 닿아 손해예요'],
     ],
@@ -325,6 +343,19 @@ export const CARS = {
     CdA: 1.20, ClA: 3.9, gripK: 1.045,
   }),
 };
+
+for (const c of Object.values(CARS)) {
+  const f = FEEL[c.cls];
+  c.real = { mu: c.tire.mu, ClA: c.ClA, maxSteer: c.maxSteer };     // 실제 값(비교용, realCar가 쓴다)
+  c.tire.mu *= f.grip; c.ClA = c.ClA * f.aero + f.aeroAdd;
+  c.cgEff = c.cgHeight / f.grip;                                     // 접지력이 커진 만큼 쏠림도 커져서 안쪽 바퀴가 뜬다 → 쏠리는 정도는 실제 차 수준으로 유지
+  c.gripUp = f.grip; c.boost = c.boost ?? f.boost; c.turn = f.turn; c.rearHold = REAR_HOLD; c.scrub = SCRUB; c.slick = c.driven === 'all' ? AWD_SLICK : 1;
+  c.maxSteer = MAX_STEER[c.cls];
+}
+// 게임용 배율을 뺀 '실제 제원 그대로'의 차. 공개 성능과 맞는지 확인할 때만 쓴다(tests/cars-check.mjs)
+export function realCar(c) {
+  return { ...c, tire: { ...c.tire, mu: c.real.mu }, ClA: c.real.ClA, maxSteer: c.real.maxSteer, cgEff: undefined, boost: 0, turn: 0, rearHold: 1, scrub: 1, slick: 1 };
+}
 
 // 타이어 종류
 // grip: 마른 아스팔트 마찰계수 배율. peakAngle·shapeC: 타이어 성격(없으면 차 데이터 그대로)

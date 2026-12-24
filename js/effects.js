@@ -155,13 +155,14 @@ export class GMeter {
     this.peak = 0; this.peakTimer = 0;
   }
 
-  draw(latG, longG, limitG, dt) {
-    const c = this.ctx, d = this.dpr, W = this.c.width, cx = W / 2, cy = W / 2, R = 48 * d, full = limitG > 1.6 ? 3.5 : 1.5;   // 바깥 원 = 1.5G(포뮬러는 3.5G)
+  // full: 바깥 원의 G. 차마다 한계가 달라서 게임이 정해 준다(일반차 3 · 서킷형 4~6 · 포뮬러 8)
+  draw(latG, longG, limitG, dt, full = 2) {
+    const c = this.ctx, d = this.dpr, W = this.c.width, cx = W / 2, cy = W / 2, R = 48 * d;
     const s = R / full;
     c.clearRect(0, 0, W, W);
     c.lineWidth = 1 * d;
     c.strokeStyle = 'rgba(255,255,255,0.18)';
-    for (const g of full > 2 ? [1, 2, 3.5] : [0.5, 1.0, 1.5]) { c.beginPath(); c.arc(cx, cy, g * s, 0, Math.PI * 2); c.stroke(); }
+    for (let g = full > 4 ? 2 : full > 2 ? 1 : 0.5; g <= full; g += full > 4 ? 2 : full > 2 ? 1 : 0.5) { c.beginPath(); c.arc(cx, cy, g * s, 0, Math.PI * 2); c.stroke(); }
     c.beginPath(); c.moveTo(cx - R, cy); c.lineTo(cx + R, cy); c.moveTo(cx, cy - R); c.lineTo(cx, cy + R); c.stroke();
     // 타이어 한계 원
     c.setLineDash([4 * d, 3 * d]);

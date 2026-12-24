@@ -10,6 +10,7 @@ import { buildTrack } from './track.js';
 import { buildWorld, toV3 } from './scene.js';
 import { buildCar, loadCarModel } from './carmodel.js';
 import { makeAssists } from './assists.js';
+import { keyboardStep } from './keyboard.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
 import { Minimap } from './minimap.js';
@@ -26,7 +27,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { mode: 'grip', tires: 'semi', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, cornerHint: true, line: 'corner', map: 'practice', car: 'mx5', even: false };
+const DEFAULTS = { mode: 'grip', tires: 'semi', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, cornerHint: true, line: 'corner', map: 'practice', car: 'mx5', even: false, modeBy: null };
 const settings = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem('pr-settings') || '{}');
@@ -35,8 +36,11 @@ const settings = (() => {
     const s = { ...DEFAULTS, ...saved };
     if (!MAPS[s.map]) s.map = DEFAULTS.map;
     if (!CARS[s.car]) s.car = DEFAULTS.car;
+    // 주행 모드는 차종마다 따로 기억한다(21차). 서킷형은 날개와 타이어로 붙어 달리는 차라서 처음엔 그립 모드
+    if (!s.modeBy) s.modeBy = { mountain: s.mode, city: s.mode, circuit: 'grip' };
+    s.mode = s.modeBy[CARS[s.car].cls] ?? s.mode;
     return s;
-  } catch (e) { return { ...DEFAULTS }; }
+  } catch (e) { return { ...DEFAULTS, modeBy: { mountain: 'grip', city: 'grip', circuit: 'grip' } }; }
 })();
 const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(settings)); } catch (e) {} };
 
@@ -61,7 +65,7 @@ addEventListener('resize', () => {
 let track = null, world = null, minimap = null, cornerHint = null, loadedMap = null;
 let baseCar = null, params = null, car = null, view = null, loadedCar = null;
 let bot = null, botKey = '', raceLine = null, autopilot = false, headlight = null;
-let trackIdx = 0, playing = false, paused = false;
+let trackIdx = 0, playing = false, paused = false, gScale = 2;
 
 const isFormula = () => CARS[settings.car].cls === 'formula';
 const driftMode = () => settings.mode === 'drift' && !isFormula();       // 포뮬러는 그립 모드만
@@ -106,6 +110,8 @@ function applySetup() {
   params = applyTire(baseCar, settings.tires);
   if (params === baseCar) params = { ...baseCar, tire: { ...baseCar.tire } };
   if (car) { const o = car; car = new Car(params); Object.assign(car, { x: o.x, y: o.y, psi: o.psi, vx: o.vx, vy: o.vy, r: o.r, z: o.z, gear: Math.min(o.gear, params.gears.length) }); car.wheels.forEach((w) => { w.omega = o.forward / params.wheelRadius; }); } else car = new Car(params);
+  const top = params.tire.mu * 0.87 * (1 + 0.6 * (params.ClA || 0) * 3600 / (car.mass * 9.81)) + (params.turn || 0) / 9.81;       // 시속 216km에서의 한계 + 회전 보조 → G 미터 눈금
+  gScale = [2, 3, 4, 6, 8].find((g) => g >= top) || 8;
   driftTable.reset(params, assistsNow(true));
   botKey = '';
   audio.setCar(params.sound);
@@ -130,20 +136,15 @@ function applyGraphics() {
 // ── 입력: 키보드(부드럽게 변하는 아날로그 값) + 폰
 const keys = {};
 const kb = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
-// 키보드 페달: 오래 누를수록 세진다(살짝 톡 = 약하게). Shift를 같이 누르면 최대 45%.
+// 키보드: 핸들은 평소 최대치의 절반, Shift를 같이 누르면 최대치(자세한 값은 keyboard.js)
 function updateKeyboard(dt, speed) {
-  const upK = keys.ArrowUp || keys.KeyW, down = keys.ArrowDown || keys.KeyS;
-  const left = keys.ArrowLeft || keys.KeyA, right = keys.ArrowRight || keys.KeyD;
-  const cap = keys.ShiftLeft || keys.ShiftRight ? 0.45 : 1;
-  kb.throttle = approach(kb.throttle, upK ? cap : 0, upK ? 3 : 6, dt);    // 끝까지 약 0.33초
-  kb.brake = approach(kb.brake, down ? cap : 0, down ? 4 : 8, dt);        // 끝까지 약 0.25초
-  const target = (right ? 1 : 0) - (left ? 1 : 0);
-  const reversing = target !== 0 && kb.steer !== 0 && Math.sign(target) !== Math.sign(kb.steer);
-  const rateIn = 5 / (1 + speed / 35);                 // 빠를수록 핸들을 천천히 꺾는다(시속 60km에서 끝까지 약 0.3초)
-  // 반대로 꺾거나(카운터) 놓을 때는 빠르게: 실제로도 손을 놓으면 핸들이 금방 돌아온다
-  kb.steer = approach(kb.steer, target, target === 0 ? 6 : reversing ? Math.max(5, rateIn * 2.5) : rateIn, dt);
-  kb.handbrake = keys.Space ? 1 : 0;
+  keyboardStep(kb, {
+    up: keys.ArrowUp || keys.KeyW, down: keys.ArrowDown || keys.KeyS, left: keys.ArrowLeft || keys.KeyA, right: keys.ArrowRight || keys.KeyD,
+    space: keys.Space, shift: keys.ShiftLeft || keys.ShiftRight,
+  }, dt, speed);
 }
+// 폰·패드 핸들: 최대 각도가 커진 만큼(21차) 가운데 근처는 예전처럼 섬세하게, 많이 기울일수록 크게 꺾이도록 휜 곡선
+const curve = (x, k) => Math.sign(x) * Math.pow(Math.abs(x), k);
 
 // 게임패드(엑스박스·플스 패드): 트리거가 아날로그라 페달 세기를 섬세하게 조절할 수 있다
 const pad = { active: false, last: -1e9, throttle: 0, brake: 0, steer: 0, handbrake: 0, prevY: false, prevBack: false };
@@ -156,7 +157,7 @@ function readGamepad(now) {
   const sx = dz(gp.axes[0] || 0);
   const val = (i) => (gp.buttons[i] ? gp.buttons[i].value : 0);
   const pressed = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
-  pad.steer = Math.sign(sx) * Math.pow(Math.abs(sx), 1.4);   // 가운데는 섬세하게
+  pad.steer = curve(sx, 1.8);
   pad.throttle = val(7);                                     // RT / R2
   pad.brake = val(6);                                        // LT / L2
   pad.handbrake = pressed(0) ? 1 : 0;                        // A / X
@@ -227,6 +228,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 const syncers = [];
 const sync = () => syncers.forEach((f) => f());
 function onSetting(k) {
+  if (k === 'mode') settings.modeBy[CARS[settings.car].cls] = settings.mode;
   save(); applyGraphics();
   if (k === 'tires' || k === 'even') { applySetup(); loadBest(); }
   if (k === 'speedSteer' || k === 'counterLevel') driftTable.reset(params, assistsNow(true));
@@ -269,8 +271,9 @@ function showInfo() {
 function toggleMode() {
   if (isFormula()) { note('포뮬러는 그립 모드로만 달려요'); return; }
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
+  settings.modeBy[CARS[settings.car].cls] = settings.mode;
   save(); sync(); showInfo();
-  note(settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요 · 스핀 방지 · 추진' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
+  note(settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요 · 코너 쪽으로 핸들을 잡고 있으면 계속 안쪽으로 돌아요' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
 }
 let noteTimer = 0, helpTime = 0;
 function note(text, sec = 2.2) { $('note').textContent = text; noteTimer = sec; }
@@ -331,7 +334,7 @@ function updateCamera(dt) {
   if (cockpit) {
     const eye = view.eye.clone();
     if (!settings.comfort) {                  // G포스로 머리가 쏠리는 느낌
-      const k = isFormula() ? 0.4 : 1;
+      const k = (isFormula() ? 0.4 : 1) / (params.gripUp || 1);
       eye.z += clamp(car.ayF * 0.011, -0.13, 0.13) * k;
       eye.x += clamp(-car.axF * 0.006, -0.08, 0.08) * k;
     }
@@ -388,7 +391,7 @@ function placeCar(dt) {
   const load = clamp(((car.nf ?? 1) - 1) * -0.05, -0.07, 0.06), acc = (load - bounce.y) * 260 - bounce.v * 22;
   bounce.v += acc * dt; bounce.y = clamp(bounce.y + bounce.v * dt, -0.08, 0.07);
   view.body.position.y = bounce.y;
-  const stiff = isFormula() ? 0.3 : 1;
+  const stiff = (isFormula() ? 0.3 : 1) / (params.gripUp || 1) ** 0.5;
   view.body.rotation.x = clamp(car.ayF * 0.0055, -0.07, 0.07) * stiff;   // 코너에서 바깥으로 기우는 롤
   view.body.rotation.z = clamp(car.axF * 0.004, -0.05, 0.05) * stiff;    // 제동하면 앞이 숙여지는 피치
   car.wheels.forEach((w, i) => {
@@ -399,7 +402,7 @@ function placeCar(dt) {
 
 // ── 차고 ↔ 주행 전환
 const garage = new Garage(renderer, settings, settings, {
-  car(k) { if (k === settings.car) return; settings.car = k; save(); loadCar(k); garage.setCarView(view); applySetup(); applyGraphics(); showInfo(); garage.refresh(); },
+  car(k) { if (k === settings.car) return; settings.car = k; settings.mode = settings.modeBy[CARS[k].cls] ?? settings.mode; save(); sync(); loadCar(k); garage.setCarView(view); applySetup(); applyGraphics(); showInfo(); garage.refresh(); },
   map(k) { settings.map = k; save(); garage.refresh(); },
   start,
 });
@@ -459,7 +462,7 @@ function frame(now) {
 
   const usePhone = phone.active, usePad = !usePhone && pad.active;
   let inp = usePhone
-    ? { throttle: phone.state.t, brake: phone.state.b, steer: phone.state.s, handbrake: phone.state.h }
+    ? { throttle: phone.state.t, brake: phone.state.b, steer: curve(phone.state.s, 1.5), handbrake: phone.state.h }
     : usePad ? pad : kb;
   if (autopilot) {
     if (inp.throttle > 0.15 || inp.brake > 0.15 || (!usePhone && Math.abs(inp.steer) > 0.15)) toggleBot();
@@ -467,6 +470,7 @@ function frame(now) {
   }
   const drift = driftMode() && !autopilot;
   const assists = assistsNow(drift);
+  if (drift) assists.bend = track.bend(trackIdx, Math.max(15, car.speed * 0.7));      // 앞길이 굽는 방향(드리프트를 이어 갈지 풀지)
   if (drift && !driftTable.ready && now - tableTick > 60) { tableTick = now; driftTable.tick(); }
 
   trackIdx = track.nearest(car.x, car.y, trackIdx);
@@ -521,7 +525,7 @@ function frame(now) {
     });
     smoke.update(dt);
     const load = params.ClA ? 1 + 0.6 * params.ClA * car.speed * car.speed / (car.mass * 9.81) : 1;     // 다운포스만큼 한계 원이 커진다
-    const peak = gmeter.draw(-car.ayF / 9.81, car.axF / 9.81, params.tire.mu * 0.87 * load * track.surfaceAt(trackIdx, car.x, car.y).mu, dt);
+    const peak = gmeter.draw(-(car.ayF + car.turnA) / 9.81, car.axF / 9.81, params.tire.mu * 0.87 * load * track.surfaceAt(trackIdx, car.x, car.y).mu, dt, gScale);
     $('gPeak').textContent = `최대 ${peak.toFixed(2)}G`;
   }
   // 주행 라인(그립 모드): 봇이 찾은 가장 빠른 길
@@ -537,6 +541,7 @@ function frame(now) {
   car.wheels.forEach((w, i) => { tireEls[i].style.background = w.fz > 50 ? tireColor(w.rho) : '#555'; });
   $('thrFill').style.width = `${inp.throttle * 100}%`;
   $('brkFill').style.width = `${inp.brake * 100}%`;
+  { const st = $('strFill').style, v = clamp(inp.steer, -1, 1); st.left = `${50 + Math.min(0, v) * 50}%`; st.width = `${Math.abs(v) * 50}%`; st.background = Math.abs(v) > 0.65 ? '#ff9f43' : '#4cc9f0'; }     // 절반까지 파랑, 그 이상(Shift)은 주황
   if (hudTimer > 0.05) {
     hudTimer = 0;
     $('lapNow').textContent = lap.timing ? fmt(now / 1000 - lap.start) : '출발선을 지나면 시작';
