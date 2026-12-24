@@ -13,7 +13,7 @@ export function loadTextures() {
     const S = 512, n = 12, c = document.createElement('canvas'); c.width = 2048; c.height = 1536; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(g, 0, 0);
     const data = new Uint8Array(S * S * 4 * n), mean = [], lin = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     for (let k = 0; k < n; k++) { const d = x.getImageData((k % 4) * S, (k >> 2) * S, S, S).data; data.set(d, k * S * S * 4); let r = 0, q = 0, b = 0; for (let i = 0; i < d.length; i += 28) { r += lin[d[i]]; q += lin[d[i + 1]]; b += lin[d[i + 2]]; } const m = d.length / 28; mean.push(new THREE.Vector3(r / m, q / m, b / m)); }
-    const ground = new THREE.DataArrayTexture(data, S, S, n); ground.format = THREE.RGBAFormat; ground.colorSpace = THREE.SRGBColorSpace; ground.wrapS = ground.wrapT = THREE.RepeatWrapping; ground.minFilter = THREE.LinearMipmapLinearFilter; ground.magFilter = THREE.LinearFilter; ground.generateMipmaps = true; ground.anisotropy = 8; ground.needsUpdate = true;
+    const ground = new THREE.DataArrayTexture(data, S, S, n); ground.format = THREE.RGBAFormat; ground.colorSpace = THREE.SRGBColorSpace; ground.wrapS = ground.wrapT = THREE.RepeatWrapping; ground.minFilter = THREE.LinearMipmapLinearFilter; ground.magFilter = THREE.LinearFilter; ground.generateMipmaps = true; ground.anisotropy = 4; ground.needsUpdate = true;
     const trees = new THREE.Texture(t); trees.colorSpace = THREE.SRGBColorSpace; trees.anisotropy = 4; trees.needsUpdate = true;
     return { ground, mean, trees };
   })().catch((e) => { cache = null; throw e; });
@@ -22,6 +22,7 @@ export function loadTextures() {
 export const GLSL = /* glsl */`
 uniform sampler2DArray tG; uniform vec3 uM[ 12 ];
 vec3 tl( float l, vec2 p ) { return texture( tG, vec3( p, l ) ).rgb / uM[ int( l + 0.5 ) ]; }
+vec3 tg( float l, vec2 p, vec2 dx, vec2 dy ) { return textureGrad( tG, vec3( p, l ), dx, dy ).rgb / uM[ int( l + 0.5 ) ]; }      // 조건문 안에서도 쓸 수 있는 무늬 읽기
 float h21( vec2 p ) { p = fract( p * vec2( 0.1031, 0.11369 ) + 0.137 ); p += dot( p, p.yx + 19.19 ); return fract( ( p.x + p.y ) * p.x * 7.31 ); }
 float vn( vec2 x ) { vec2 p = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( p ), h21( p + vec2( 1.0, 0.0 ) ), f.x ), mix( h21( p + vec2( 0.0, 1.0 ) ), h21( p + 1.0 ), f.x ), f.y ); }
 uniform vec4 uLamp; uniform vec3 uLampC;
@@ -58,18 +59,19 @@ export function makeMats(ctx) {
 	vec3 a1 = tl( uLa, p * uSc ), a2 = tl( uLa, vec2( p.y, - p.x ) * uSc * 0.257 );
 	float big = vn( p * 0.045 ), mid = vn( p * 0.31 + 3.7 );
 	vec3 c = uAs * mix( vec3( 1.0 ), a1, uGr ) * mix( vec3( 1.0 ), a2, 0.22 ) * ( 0.88 + 0.24 * big );
-	if ( uOld > 0.0 ) {                                                      // 덧댄 자국과 갈라진 금
+	float nearK = 1.0 - smoothstep( 55.0, 90.0, vFogDepth );
+	if ( uOld * nearK > 0.0 ) {                                              // 덧댄 자국과 갈라진 금(먼 곳은 어차피 뭉개져 안 보여서 건너뛴다)
 		vec2 g = vec2( s / 7.0, lat / 2.3 + 40.0 ), id = floor( g ), f = fract( g ); float h = h21( id ); vec2 q = vec2( 0.06 + 0.3 * h21( id + 5.0 ), 0.04 );
 		vec2 e = smoothstep( q, q + vec2( 0.004 + fs / 7.0, 0.012 + fw / 2.3 ), f ) * smoothstep( q, q + vec2( 0.004 + fs / 7.0, 0.012 + fw / 2.3 ), 1.0 - f ); c *= 1.0 - uOld * step( 0.80, h ) * e.x * e.y * ( h > 0.9 ? 0.26 : -0.16 );
-		float cr = abs( vn( p * 0.55 + vn( p * 2.1 ) * 0.9 ) - 0.5 ); c *= 1.0 - uOld * 0.42 * ( 1.0 - smoothstep( 0.0, 0.010 + fw * 0.05, cr ) ) * smoothstep( 0.35, 0.65, big );
+		float cr = abs( vn( p * 0.55 + vn( p * 2.1 ) * 0.9 ) - 0.5 ); c *= 1.0 - uOld * nearK * 0.42 * ( 1.0 - smoothstep( 0.0, 0.010 + fw * 0.05, cr ) ) * smoothstep( 0.35, 0.65, big );
 	}
 	float r = abs( lat - vR.w ), rb = uRub * ( 0.62 * exp( - r * r / 1.5 ) + 0.26 * exp( - r * r / 9.0 ) ) * ( 0.72 + 0.4 * mid ); c *= 1.0 - rb;
 	if ( uTr > 0.0 ) { float w = abs( abs( abs( lat ) - hw * 0.5 ) - 0.78 ); c *= 1.0 - uTr * 0.20 * exp( - w * w * 9.0 ) * ( 0.6 + 0.8 * mid ); }
 	c *= 1.0 - 0.18 * smoothstep( hw - 0.9, hw, abs( lat ) ) * ( 0.4 + mid );                 // 가장자리 먼지·그늘
 	gRo = 0.92 - rb * 0.22 - ( a1.r - 1.0 ) * 0.10;
-	${L.length ? `for ( int i = 0; i < ${n}; i ++ ) { vec4 l = uL[ i ]; float x = abs( lat - ( l.x * hw + l.y ) ), m = smoothstep( l.z * 0.5 + fw * 0.8, max( 0.0, l.z * 0.5 - fw * 0.8 ), x ) * min( 1.0, l.z / max( fw, 1e-4 ) );
+	${L.length ? `float wearL = nearK > 0.0 ? mix( 0.5, vn( p * 3.1 ), nearK ) : 0.5; for ( int i = 0; i < ${n}; i ++ ) { vec4 l = uL[ i ]; float x = abs( lat - ( l.x * hw + l.y ) ), m = smoothstep( l.z * 0.5 + fw * 0.8, max( 0.0, l.z * 0.5 - fw * 0.8 ), x ) * min( 1.0, l.z / max( fw, 1e-4 ) );
 		if ( l.w > 0.0 ) { float d = mod( s, uLp[ i ] ); m *= smoothstep( 0.0, fs + 0.02, d ) * smoothstep( l.w + fs + 0.02, l.w, d ); }
-		m *= 1.0 - uOld * 0.55 * smoothstep( 0.35, 0.8, vn( p * 3.1 ) ) - 0.12 * ( 1.0 - a1.r ); c = mix( c, uLc[ i ] * ( 0.86 + 0.14 * a1 ), clamp( m, 0.0, 1.0 ) ); gRo = mix( gRo, 0.62, m ); }` : ''}
+		m *= 1.0 - uOld * 0.55 * smoothstep( 0.35, 0.8, wearL ) - 0.12 * ( 1.0 - a1.r ); c = mix( c, uLc[ i ] * ( 0.86 + 0.14 * a1 ), clamp( m, 0.0, 1.0 ) ); gRo = mix( gRo, 0.62, m ); }` : ''}
 	if ( uWet > 0.0 ) { gPud = smoothstep( 0.50, 0.64, vn( p * 0.13 ) * 0.55 + vn( p * 0.47 + 9.0 ) * 0.32 + ( abs( lat ) / hw ) * 0.16 ) * uWet; c *= mix( 1.0, 0.50, uWet ) * ( 1.0 - 0.32 * gPud ); gRo = mix( mix( gRo, 0.33, uWet ), 0.045, gPud ); }
 	diffuseColor.rgb = c; }`,
       rough: 'roughnessFactor = gRo;',

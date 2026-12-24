@@ -62,11 +62,11 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
   sx.crossVectors(new THREE.Vector3(0, 1, 0), sdir).normalize(); sy.crossVectors(sdir, sx);
   return {
     root, sun, night: sky.night || sky.lamp > 0.6, exposure: sky.exp, fog: scene.fog, sky, ctx, times: marks, wet: sky.wet, rainAmt: sky.rain,
-    animate(t, dt, cam, v) { uTime.value = t % 3600; for (const f of ctx.anim || []) f(t, dt, cam); if (rain && cam) rain.update(dt, cam.position, v || vel); if (cam && Math.hypot(cam.position.x - lx, cam.position.z - lz) > 6) { lx = cam.position.x; lz = cam.position.z; for (const l of lods) { const d = Math.hypot(l.x - lx, l.z - lz); l.m.visible = d >= l.near && d < (l.far || 1e9) * lk; } } if (ctx.waterMesh && cam) ctx.waterMesh.position.y = ctx.land.sea; },
+    animate(t, dt, cam, v) { uTime.value = t % 3600; for (const f of ctx.anim || []) f(t, dt, cam); if (rain && cam) rain.update(dt, cam.position, v || vel); if (cam && Math.hypot(cam.position.x - lx, cam.position.z - lz) > 6) { lx = cam.position.x; lz = cam.position.z; for (const l of lods) { const d = Math.hypot(l.x - lx, l.z - lz); l.m.visible = d >= l.near && d < (l.far || 1e9) * (l.fix ? 1 : lk); } } if (ctx.waterMesh && cam) ctx.waterMesh.position.y = ctx.land.sea; },
     // 그림자는 차 앞쪽 160m만 선명하게. 그림자 점 간격에 맞춰 옮겨서 가장자리가 떨리지 않게 한다
     follow(pos, fx = 0, fz = 0) { const q = 160 / sun.shadow.mapSize.x; c.set(pos.x + fx * 48, pos.y, pos.z + fz * 48); const a = Math.round(c.dot(sx) / q) * q - c.dot(sx), b = Math.round(c.dot(sy) / q) * q - c.dot(sy); c.addScaledVector(sx, a).addScaledVector(sy, b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sdir, 420); },
     // 자세함 1(기본) ~ 0.4: 느린 그래픽에서 나무·소품이 보이는 거리를 줄인다
-    detail(k) { lk = 0.35 + 0.65 * k; if (ctx.uD1) ctx.uD1.value = 60 + 105 * k; lx = 1e9; },
+    detail(k) { lk = 0.35 + 0.65 * k; if (ctx.uD1) ctx.uD1.value = 45 + 60 * k; lx = 1e9; },
     prerender(r, sc, cam) { if (ctx.mirror) ctx.mirror.render(r, sc, cam); },
     mirrorPass(on) { if (ctx.mirror) ctx.mirror.uniforms.uMirK.value = on ? 0 : 0.9; },      // 백미러를 그리는 동안은 바닥 반사를 끈다(반사 그림이 앞쪽 카메라 기준이라)
     // 맵을 바꿀 때 메모리 비우기

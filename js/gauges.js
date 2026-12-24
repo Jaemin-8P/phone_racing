@@ -21,7 +21,7 @@ export class Gauges {
   update(dt, car, inp) {
     this.rpm += (car.rpm - this.rpm) * (1 - Math.exp(-dt * 18)); this.t += dt; if (!this.on || this.t < 0.032) return; this.t = 0;
     const kmh = Math.abs(car.speed * 3.6), gear = car.dir < 0 ? 'R' : car.speed < 0.6 && !(inp && inp.throttle > 0.02) ? 'N' : car.gear; this.draw(this.rpm, kmh, gear, inp ? inp.throttle : 0); this.tex.needsUpdate = true;
-    if (this.g2) { const g = this.g2; g.fillStyle = '#0c1116'; g.fillRect(0, 0, 320, 160); if (this.nav && this.nav.width) g.drawImage(this.nav, 0, this.nav.height * 0.10, this.nav.width, this.nav.height * 0.90, 22, 0, 276, 160); g.fillStyle = 'rgba(200,215,230,0.75)'; g.font = '600 15px Pretendard, sans-serif'; g.textAlign = 'left'; g.fillText('내비', 10, 20); this.tex2.needsUpdate = true; }
+    if (this.g2) { const g = this.g2; g.fillStyle = '#0c1116'; g.fillRect(0, 0, 320, 160); if (this.nav && this.nav.width) g.drawImage(this.nav, 0, this.nav.height * 0.10, this.nav.width, this.nav.height * 0.90, 30, 0, 260, 150); g.fillStyle = 'rgba(200,215,230,0.75)'; g.font = '600 15px Pretendard, sans-serif'; g.textAlign = 'left'; g.fillText('내비', 10, 20); this.tex2.needsUpdate = true; }
   }
   // 바늘 계기의 눈금판은 한 번만 그려 둔다
   drawStatic() {

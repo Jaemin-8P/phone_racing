@@ -144,12 +144,16 @@ export function buildLand(ctx) {
   const mat = patch(new THREE.MeshLambertMaterial(), {
     key: 'land' + (ter ? 's' : ''), uniforms, vs: 'attribute vec4 aW; varying vec4 vA; varying vec3 vN2;', vsMain: 'vA = aW; vN2 = normal;',
     fs: `${GLSL} varying vec4 vA; varying vec3 vN2; uniform vec3 uA, uB, uRk, uFo, uFi[ 5 ]; uniform float uLA, uLB, uSnow, uSea, uWk, uCityF, uRt; uniform sampler2D uSat; uniform vec4 uSr; uniform vec3 uSt; uniform float uSk;`,
-    color: `{ vec2 p = vW.xz; float dist = max( vFogDepth, 0.0 ); vec3 n = normalize( vN2 );
-	float m1 = vn( p * 0.011 ), m2 = vn( p * 0.052 + 4.0 ), m3 = vn( p * 0.37 );
-	vec3 A = uA * mix( vec3( 1.0 ), tl( uLA, p * 0.42 ), 0.9 ) * mix( vec3( 1.0 ), tl( uLA, vec2( p.y, - p.x ) * 0.061 ), 0.55 ) * mix( vec3( 0.84, 0.88, 0.80 ), vec3( 1.14, 1.10, 1.06 ), m1 * 0.65 + m2 * 0.35 );
-	vec3 B = uB * mix( vec3( 1.0 ), tl( uLB, p * 0.37 ), 0.9 ) * mix( vec3( 1.0 ), tl( uLB, p.yx * 0.055 ), 0.5 );
-	vec3 c = mix( A, B, smoothstep( 0.46, 0.78, vA.x * 0.85 + m2 * 0.30 + m3 * 0.16 - 0.10 ) );
-	vec3 fo = uFo * ( 0.62 + 0.76 * vn( p * 0.19 ) ) * mix( vec3( 1.0 ), tl( 11.0, p * 0.33 ), exp( - dist * 0.012 ) );
+    // 자잘한 무늬는 170m 안에서만 읽는다(더 멀면 뭉개져서 평균색과 같다). 화면의 절반이 땅이라 여기를 아끼는 게 가장 크다
+    color: `{ vec2 p = vW.xz, gx = dFdx( p ), gy = dFdy( p ); float dist = max( vFogDepth, 0.0 ), nr = 1.0 - smoothstep( 110.0, 170.0, dist ); vec3 n = normalize( vN2 );
+	float m1 = vn( p * 0.011 ), m2 = vn( p * 0.052 + 4.0 ), m3 = nr > 0.0 ? mix( 0.5, vn( p * 0.37 ), nr ) : 0.5, ab = smoothstep( 0.46, 0.78, vA.x * 0.85 + m2 * 0.30 + m3 * 0.16 - 0.10 );
+	vec3 A = uA * mix( vec3( 0.84, 0.88, 0.80 ), vec3( 1.14, 1.10, 1.06 ), m1 * 0.65 + m2 * 0.35 ), B = uB, fo = uFo * ( 0.62 + 0.76 * vn( p * 0.19 ) );
+	if ( nr > 0.0 ) {
+		if ( ab < 1.0 && vA.y < 0.98 ) A *= mix( vec3( 1.0 ), mix( vec3( 1.0 ), tg( uLA, p * 0.42, gx * 0.42, gy * 0.42 ), 0.9 ) * mix( vec3( 1.0 ), tg( uLA, vec2( p.y, - p.x ) * 0.061, vec2( gx.y, - gx.x ) * 0.061, vec2( gy.y, - gy.x ) * 0.061 ), 0.55 ), nr );
+		if ( ab > 0.0 && vA.y < 0.98 ) B *= mix( vec3( 1.0 ), mix( vec3( 1.0 ), tg( uLB, p * 0.37, gx * 0.37, gy * 0.37 ), 0.9 ) * mix( vec3( 1.0 ), tg( uLB, p.yx * 0.055, gx.yx * 0.055, gy.yx * 0.055 ), 0.5 ), nr );
+		if ( vA.y > 0.0 ) fo *= mix( vec3( 1.0 ), tg( 11.0, p * 0.33, gx * 0.33, gy * 0.33 ), exp( - dist * 0.012 ) * nr );
+	}
+	vec3 c = mix( A, B, ab );
 	${ter ? `vec2 su = ( p - uSr.xy ) / uSr.zw; vec3 sat = texture2D( uSat, vec2( su.x, 1.0 - su.y ) ).rgb; float sf = smoothstep( 90.0, 420.0, dist ); vec3 sc = mix( sat * uSt, uFo * dot( sat, vec3( 1.0 ) ) * 4.2, uSk ) * ( 0.78 + 0.44 * vn( p * 0.085 ) ) * mix( 1.0, 0.72 + 0.56 * vn( p * 0.30 ), exp( - dist * 0.0012 ) ); c = mix( c, fo, vA.y ); c = mix( c * mix( vec3( 1.0 ), sat / max( dot( sat, vec3( 0.333 ) ), 0.02 ), 0.4 ), sc, sf );` : `
 	if ( vA.w > 0.001 ) {                                                       // 먼 들판: 조각조각 다른 밭과 생울타리
 		vec2 q = mat2( 0.88, 0.47, - 0.47, 0.88 ) * p / 175.0 + ( vec2( m1, vn( p * 0.009 + 8.0 ) ) - 0.5 ) * 0.7; q.x += floor( q.y ) * 0.37; vec2 id = floor( q ), f = fract( q ); float h = h21( id );
@@ -158,18 +162,37 @@ export function buildLand(ctx) {
 		if ( uCityF > 0.5 ) { vec2 b = floor( f * 6.0 ); fc = mix( fc, vec3( 0.16, 0.155, 0.145 ) + 0.26 * h21( id * 7.0 + b ), 0.75 * step( 0.25, h21( id * 3.0 + b ) ) ); }
 		c = mix( c, fc, vA.w * ( 1.0 - smoothstep( 0.5, 0.9, vA.y ) ) ); }
 	c = mix( c, fo, vA.y );`}
-	float st = 1.0 - n.y, rk = smoothstep( uRt, uRt + 0.16, st + ( m2 - 0.5 ) * 0.10 + ( m3 - 0.5 ) * 0.06 ) * ${ter ? '( 1.0 - 0.72 * sf )' : '1.0'};
-	if ( rk > 0.0 ) { vec2 q = abs( n.x ) > abs( n.z ) ? vW.zy : vW.xy; vec3 r = uRk * tl( 8.0, q * 0.13 ) * mix( vec3( 1.0 ), tl( 8.0, q.yx * 0.031 ), 0.6 ); c = mix( c, r, rk * ( 1.0 - 0.55 * vA.y ) ); }
+	vec3 dX = dFdx( vW ), dY = dFdy( vW ); float st = 1.0 - n.y, rk = smoothstep( uRt, uRt + 0.16, st + ( m2 - 0.5 ) * 0.10 + ( m3 - 0.5 ) * 0.06 ) * ${ter ? '( 1.0 - 0.72 * sf )' : '1.0'};
+	if ( rk > 0.0 ) { bool zx = abs( n.x ) > abs( n.z ); vec2 q = zx ? vW.zy : vW.xy, qx = zx ? dX.zy : dX.xy, qy = zx ? dY.zy : dY.xy; vec3 r = uRk * tg( 8.0, q * 0.13, qx * 0.13, qy * 0.13 ); if ( dist < 420.0 ) r *= mix( vec3( 1.0 ), tg( 8.0, q.yx * 0.031, qx.yx * 0.031, qy.yx * 0.031 ), 0.6 ); c = mix( c, r, rk * ( 1.0 - 0.55 * vA.y ) ); }
 	c = mix( c, vec3( 0.80, 0.84, 0.90 ), smoothstep( uSnow - 90.0, uSnow + 160.0, vW.y + ( m1 - 0.5 ) * 260.0 ) * smoothstep( 0.62, 0.22, st ) );
 	float sh = smoothstep( uSea + 2.6, uSea + 0.9, vW.y + m3 * 0.5 ); c = mix( c, vec3( 0.42, 0.34, 0.22 ) * tl( 6.0, p * 0.4 ), sh * 0.85 ); c *= 1.0 - 0.45 * smoothstep( uSea + 0.55, uSea + 0.15, vW.y );
 	diffuseColor.rgb = c * uWk * vA.z; }`,
   });
   if (!ter && !ctx.sat) { uniforms.uSat.value = null; }
   const TILE = 96, groups = new Map(), dirt = noise2(seed % 4001 + 3);
+  // ── 길을 뚫고 올라오는 땅 없애기(25차). 6m 격자라서, 헤어핀처럼 위아래 길이 바짝 붙은 곳은 위쪽 길 옆의 땅과 아래쪽 길 바닥을 잇는 삼각형이
+  // 아래쪽 길의 벽과 노면을 뚫고 솟는다. 길 위의 점마다 격자 높이를 재서, 노면보다 높으면 그 삼각형의 세 점을 필요한 만큼만 눌러 내린다
+  const CE = TILE / 16, grid6 = new Map(), k6 = (i, j) => (i + 524288) * 1048576 + j + 524288, h6 = (i, j) => { const k = k6(i, j); let v = grid6.get(k); if (v === undefined) grid6.set(k, v = meshH(i * CE, j * CE)); return v; };
+  {
+    const st = Math.max(1, Math.round(2 / spacing)), T3 = new Float64Array(6); let over = 1;
+    for (let pass = 0; pass < 14 && over > 0.03; pass++) {
+      over = 0;
+      for (let i = 0; i < N; i += st) {
+        const q = S[i], a = outL[i] + 0.5, b = outR[i] + 0.5, n = Math.ceil((a + b) / 1.4), dk = deck[i] ? (touge ? 1.4 : 2.5) : 0.14;
+        for (let m = 0; m <= n; m++) {
+          const o = -b + (a + b) * m / n, x = (q.x + q.nx * o) / CE, y = (q.y + q.ny * o) / CE, i0 = Math.floor(x), j0 = Math.floor(y), u = x - i0, v = y - j0; let w0, w1, w2;
+          T3[0] = i0; T3[1] = j0; if ((i0 + j0) & 1) { if (u + v < 1) { w0 = 1 - u - v; w1 = u; w2 = v; T3[2] = i0 + 1; T3[3] = j0; T3[4] = i0; T3[5] = j0 + 1; } else { T3[0] = i0 + 1; w0 = 1 - v; w1 = u + v - 1; w2 = 1 - u; T3[2] = i0 + 1; T3[3] = j0 + 1; T3[4] = i0; T3[5] = j0 + 1; } }
+          else { T3[2] = i0 + 1; T3[3] = j0 + 1; w1 = Math.min(u, v); if (u > v) { w0 = 1 - u; w2 = u - v; T3[4] = i0 + 1; T3[5] = j0; } else { w0 = 1 - v; w2 = v - u; T3[4] = i0; T3[5] = j0 + 1; } }
+          const h = h6(T3[0], T3[1]) * w0 + h6(T3[2], T3[3]) * w1 + h6(T3[4], T3[5]) * w2, d = h - (roadZ(q, o) - dk); if (d <= 0) continue;
+          if (d > over) over = d; const f = d / (w0 * w0 + w1 * w1 + w2 * w2); for (const [t, w] of [[0, w0], [2, w1], [4, w2]]) { const k = k6(T3[t], T3[t + 1]); grid6.set(k, grid6.get(k) - f * w); }
+        }
+      }
+    }
+  }
   // 한 칸(타일)의 점들을 계산. n칸, 칸 크기 c. 가장자리는 치마처럼 아래로 내려 틈을 막는다
   const addTile = (tx, ty, size, n, skirt, far, lower = 0) => {
     const c = size / n, m = n + 3, H = new Float32Array(m * m), E = new Float32Array(m * m), WD = new Float32Array(m * m);
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const x = tx + (i - 1) * c, y = ty + (j - 1) * c; H[j * m + i] = far ? height(x, y) : meshH(x, y); E[j * m + i] = info.e; WD[j * m + i] = info.w; }
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const x = tx + (i - 1) * c, y = ty + (j - 1) * c; if (n === 16 && !far) { height(x, y); H[j * m + i] = h6(Math.round(x / CE), Math.round(y / CE)); } else H[j * m + i] = far ? height(x, y) : meshH(x, y); E[j * m + i] = info.e; WD[j * m + i] = info.w; }
     const key = `${far}|${Math.floor(tx / (size * 4))}|${Math.floor(ty / (size * 4))}`; let g = groups.get(key); if (!g) groups.set(key, g = { x: (Math.floor(tx / (size * 4)) + 0.5) * size * 4, y: (Math.floor(ty / (size * 4)) + 0.5) * size * 4, pos: [], nor: [], w: [], idx: [], far });
     const b0 = g.pos.length / 3, vert = (i, j, dz) => {
       const k = (j + 1) * m + i + 1, x = tx + i * c, y = ty + j * c, dx = (H[k + 1] - H[k - 1]) / (2 * c), dy = (H[k + m] - H[k - m]) / (2 * c), l = Math.hypot(dx, dy, 1), e = E[k];
@@ -197,12 +220,12 @@ export function buildLand(ctx) {
   const meshes = [];
   for (const g of groups.values()) {
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3)); geo.setAttribute('aW', new THREE.Float32BufferAttribute(g.w, 4)); geo.setIndex(g.idx); geo.computeBoundingSphere();
-    const me = new THREE.Mesh(geo, mat); me.position.set(g.x, 0, -g.y); me.updateMatrix(); me.matrixAutoUpdate = false; me.receiveShadow = g.far < 2; me.castShadow = false; root.add(me); meshes.push(me);
+    const me = new THREE.Mesh(geo, mat); me.position.set(g.x, 0, -g.y); me.updateMatrix(); me.matrixAutoUpdate = false; me.receiveShadow = g.far < 2; me.castShadow = false; root.add(me); meshes.push(me); if (g.far < 2 && N * spacing > 12000) ctx.lods.push({ m: me, x: g.x, z: -g.y, near: 0, far: 3600, fix: 1 });      // 아주 긴 맵: 먼 구간의 촘촘한 땅은 그리지 않는다
   }
   if (hasWater) {
     const wm = ctx.mats.water(def.waterCol ?? ({ tropic: 0x0e4a52, sand: 0x0d5560, karst: 0x0a3a4c }[def.land] || (osm && city.river ? 0x2c3a28 : 0x0d3442)), 0.09, def.water && def.water.every((w) => w[0] !== 'sea' && w[0] !== 'bay') ? 0.45 : 1);
     const sz = Math.max(bx1 - bx0, by1 - by0) + 2 * FAR + 6000, w = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz, 24, 24).rotateX(-Math.PI / 2), wm); w.position.set(cx, sea, -cy); w.receiveShadow = false; root.add(w); ctx.waterMesh = w;
   }
   ctx.mats.keepExtra(mat);
-  return { height, near, info, deck, sea, hasWater, forest, wood, waterD, L, A, bounds: [bx0, bx1, by0, by1], center: [cx, cy, R0], uniforms };
+  return { mat, height, near, info, deck, sea, hasWater, forest, wood, waterD, L, A, bounds: [bx0, bx1, by0, by1], center: [cx, cy, R0], uniforms };
 }

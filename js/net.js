@@ -53,13 +53,13 @@ export class PhoneLink {
         } else if (d.type === 'reset') this.onReset();
         else if (d.type === 'lap') this.onLap();
         else if (d.type === 'mode') this.onMode();
-        else if (d.type === 'wink') this.onWink();
+        else if (d.type === 'wink') this.onWink(!!d.on);
         else if (d.type === 'pong') {
           const r = performance.now() - (typeof d.t === 'number' ? d.t : performance.now());
           this.rtt = this.rtt === null ? r : this.rtt * 0.8 + r * 0.2;
         }
       });
-      c.on('close', () => { if (this.conn === c) { this.conn = null; this.onStatus('폰 연결 끊김 · 방 ' + this.code, 'bad'); } });
+      c.on('close', () => { if (this.conn === c) { this.onWink(false); this.conn = null; this.onStatus('폰 연결 끊김 · 방 ' + this.code, 'bad'); } });
     });
     peer.on('error', (err) => {
       if (err.type === 'unavailable-id') { peer.destroy(); this.start(); return; }

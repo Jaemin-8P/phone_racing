@@ -71,7 +71,7 @@ class Arms {
     for (const m of [1, -1]) {                                                                        // 오른쪽 +, 왼쪽 −
       const h = new THREE.Group(), k = new THREE.Group(), g = new THREE.Group(); h.scale.x = m; h.position.x = off * m; h.rotation.z = (B.gripA || 0) * m; k.position.x = RIM; g.position.x = -RIM; h.add(k); k.add(g); put(g, d.groups.hand, M); c.hands.add(h); h.updateMatrix();
       const f = new THREE.Group(), u = new THREE.Group(); f.scale.z = u.scale.z = m; put(f, d.groups.fore, M); put(u, d.groups.upper, M); c.shell.add(f, u);
-      this.side.push({ m, h, k, f, u, wrist: V(hand.w[0] - RIM, hand.w[1], hand.w[2]), dir: V(...hand.d), sh: V(-0.105, -0.275, 0.178 * m * (c.F ? 0.86 : 1)) });
+      this.side.push({ m, h, k, f, u, wrist: V(hand.w[0] - RIM, hand.w[1], hand.w[2]), dir: V(...hand.d), sh: c.F ? V(-0.105, -0.275, 0.153 * m) : V(-0.055, -0.272, 0.178 * m) });
     }
     c.tilt.updateMatrix(); c.tilt.parent.updateMatrix(); const keep = c.hands.rotation.z; for (const s of this.side) s.tab = this.fit(s); c.hands.rotation.z = keep; this.solve();
   }
@@ -113,11 +113,11 @@ function plates(B, shell) {
 }
 
 // ── 팝업 헤드라이트: 보닛에서 떼어 낸 뚜껑이 뒤쪽 경첩을 축으로 올라온다
-// wink('l' | 'r' | 'both'): 그쪽만 한 번 접었다 펴기(내려가 있으면 올렸다 접기) = 윙크
+// hold('l' | 'r', true): 누르고 있는 동안 그쪽만 반대로(올라가 있으면 내리고, 내려가 있으면 올린다). 떼면 돌아온다 = 윙크(25차)
 class Popups {
   constructor(B, M, shell) {
     const q = B.popup; this.q = q; this.up = false; this.night = false; this.pods = {}; const hx = -(q.x[1] - B.xF), L = q.x[1] - q.x[0]; this.open = Math.asin(q.h / L); this.hx = hx;
-    for (const [side, s] of [['l', -1], ['r', 1]]) { const pod = new THREE.Group(); pod.position.set(hx, q.y[1], 0); pod.scale.z = s; shell.add(pod); this.pods[side] = { pod, k: 0, wink: 0 }; }
+    for (const [side, s] of [['l', -1], ['r', 1]]) { const pod = new THREE.Group(); pod.position.set(hx, q.y[1], 0); pod.scale.z = s; shell.add(pod); this.pods[side] = { pod, k: 0, held: false }; }
   }
   fill(lid, M) {
     const q = this.q, w0 = q.z[0] + 0.012, w1 = q.z[1] - 0.012, L = q.x[1] - q.x[0] - 0.012, dy = q.y[0] - q.y[1], H = q.h * 0.94, std = (g, m) => { g.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); const o = new THREE.Mesh(g, m); o.castShadow = true; return o; };
@@ -127,9 +127,9 @@ class Popups {
       const face = std(new THREE.BoxGeometry(0.014, H - 0.004, w1 - w0), M.trim); face.position.set(L - 0.008, dy - H / 2, (w0 + w1) / 2); const lamp = std(new THREE.BoxGeometry(0.012, H - 0.040, w1 - w0 - 0.050), M.head); lamp.position.set(L - 0.001, dy - H / 2 - 0.002, (w0 + w1) / 2); const rim = std(new THREE.BoxGeometry(0.010, H - 0.024, w1 - w0 - 0.034), M.chrome); rim.position.set(L - 0.003, dy - H / 2 - 0.002, (w0 + w1) / 2); pod.add(face, rim, lamp);
     }
   }
-  wink(side) { for (const k of side === 'both' ? ['l', 'r'] : [side]) if (this.pods[k].wink <= 0) this.pods[k].wink = 0.42; }
+  hold(side, on) { for (const k of side === 'both' ? ['l', 'r'] : [side]) this.pods[k].held = on; }
   toggle() { this.up = !this.up; }
-  update(dt) { for (const k in this.pods) { const o = this.pods[k]; o.wink = Math.max(0, o.wink - dt); const goal = (this.up ? 1 : 0) ^ (o.wink > 0.17 ? 1 : 0); o.k += clamp(goal - o.k, -dt / 0.13, dt / 0.13); o.pod.rotation.z = this.open * o.k; } }      // 윙크 중 앞쪽 0.25초는 반대 상태
+  update(dt) { for (const k in this.pods) { const o = this.pods[k], goal = (this.up ? 1 : 0) ^ (o.held ? 1 : 0); o.k += clamp(goal - o.k, -dt / 0.13, dt / 0.13); o.pod.rotation.z = this.open * o.k; } }
 }
 
 // 3D 모델 파일(GLB/glTF) 불러와서 차 크기에 자동으로 맞추기

@@ -12,7 +12,7 @@ const ROAD = Object.keys(CARS).filter((k) => CARS[k].cls !== 'formula'), FORMULA
 const groupOf = (k) => (CARS[k].cls === 'formula' ? FORMULA : ROAD);
 const lapsOf = (k) => (CARS[k].cls === 'formula' ? LAPS : LAPS_EVEN);
 
-// 맵마다 '평균보다 몇 % 빠른가'(성능을 맞췄을 때). + 면 그 맵에 강한 차
+// 맵마다 '평균보다 몇 % 빠른가'(차들의 힘을 비슷하게 맞춰 놓고 봤을 때). + 면 그 맵과 잘 맞는 차
 export function edge(car, map) {
   const G = groupOf(car), L = lapsOf(car), t = L[car] && L[car][map];
   if (!t) return null;
@@ -133,9 +133,9 @@ export class Garage {
     document.querySelectorAll('.carCard').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
     // 고른 조합 한 줄
     const e = edge(k, m), rank = bestCars(m, 99, G).indexOf(k) + 1, far = !['f1', 'free'].includes(MAPS[m].cls) && c.cls === 'formula';
-    $('match').textContent = far ? '포뮬러는 서킷용이에요. 바닥이 낮아 이 맵에서는 제 실력이 안 나와요' : e == null ? '' : `${MAPS[m].name}에서 이 차: ${c.cls === 'formula' ? '포뮬러 ' : ''}${G.length}대 중 ${rank}위 (${c.cls === 'formula' ? '' : '성능을 맞췄을 때 '}평균보다 ${Math.abs(e).toFixed(1)}% ${e >= 0 ? '빠름' : '느림'})`;
+    $('match').textContent = far ? '포뮬러는 서킷용이에요. 바닥이 낮아 이 맵에서는 제 실력이 안 나와요' : e == null ? '' : rank <= 3 ? '이 맵과 잘 맞는 차예요' : rank > G.length - 2 ? '이 맵에서는 조금 불리한 차예요' : '이 맵에서는 보통이에요';
     $('match').dataset.s = far ? 'bad' : rank <= 3 ? 'good' : rank > G.length - 2 ? 'bad' : '';
-    $('modeRow').classList.toggle('off', c.cls === 'formula'); $('tireRow').classList.toggle('off', !!c.tireFixed); $('evenRow').classList.toggle('off', c.cls === 'formula');
+    $('modeRow').classList.toggle('off', c.cls === 'formula');
   }
 
   render(dt) {

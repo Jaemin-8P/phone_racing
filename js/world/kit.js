@@ -151,6 +151,9 @@ export function patch(mat, o) {
     v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vsBegin || ''}`);
     v = v.replace('#include <fog_vertex>', `#include <fog_vertex>\n{ vec4 wq = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvW = ( modelMatrix * wq ).xyz; }\n${o.vsMain || ''}`);
     f = f.replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${o.fs || ''}`);
+    if (o.vsNormal) v = v.replace('#include <defaultnormal_vertex>', `#include <defaultnormal_vertex>\n${o.vsNormal}`);
+    if (o.vsPost) v = v.replace('#include <project_vertex>', `#include <project_vertex>\n${o.vsPost}`);
+    if (o.vsWorld) v = v.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${o.vsWorld}`);
     if (o.color) f = f.replace('#include <map_fragment>', `#include <map_fragment>\n${o.color}`);
     if (o.noVc) f = f.replace('#include <color_fragment>', '');
     if (o.alpha) f = f.replace('#include <alphatest_fragment>', `${o.alpha}\n#include <alphatest_fragment>`);
@@ -188,4 +191,6 @@ if (!C.prFog) {
 #endif
 gl_FragColor.rgb = clamp( gl_FragColor.rgb, vec3( 0.0 ), vec3( 60.0 ) );`;
   C.fog_fragment = '';
+  // 네 점 표본(안티에일리어싱)에서 1픽셀도 안 되는 가느다란 삼각형은 값이 삼각형 밖에서 계산돼 튄다. centroid를 붙이면 덮인 곳 안에서 계산한다(먼 숲의 까만 점이 없어짐, 25차)
+  for (const k of ['fog_pars_vertex', 'fog_pars_fragment', 'color_pars_vertex', 'color_pars_fragment']) C[k] = C[k].replace(/\bvarying /g, 'centroid varying ');
 }

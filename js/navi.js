@@ -6,10 +6,7 @@ const TILT = 0.72, STEP = 6;                          // 기울기, 길을 몇 m
 export class Navi {
   constructor(canvas, track, w = 320, h = 176) {
     this.c = canvas; this.t = track;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = w * dpr; canvas.height = h * dpr;
-    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
-    this.g = canvas.getContext('2d'); this.dpr = dpr; this.w = w; this.h = h; this.yaw = null; this.S = 1;
+    this.g = canvas.getContext('2d'); this.w = w; this.h = h; this.yaw = null; this.S = 1; this.resize(1);
     // 길을 6m 간격으로 줄이고 폭은 조금 넓게(작은 지도에서도 잘 보이게)
     const n = this.n = Math.max(8, Math.round(track.length / STEP)), W = Math.max(track.half * 1.35, 6.5);
     this.p = new Float32Array(n * 4);
@@ -17,6 +14,11 @@ export class Navi {
     this.sx = new Float32Array(n * 2); this.sy = new Float32Array(n * 2); this.ok = new Uint8Array(n);
   }
 
+  // 크기 배율(설정). 그림은 320×176 기준으로 그리고 통째로 늘리거나 줄인다
+  resize(k) { const d = Math.min(2, window.devicePixelRatio || 1) * k, c = this.c; this.dpr = d; c.width = Math.round(this.w * d); c.height = Math.round(this.h * d); c.style.width = `${Math.round(this.w * k)}px`; c.style.height = `${Math.round(this.h * k)}px`; }
+
+  // 1초에 30번만 다시 그린다(눈에는 똑같고, 그래픽이 일을 반만 한다)
+  tick(car, idx, dt, turns) { this.lag = (this.lag || 0) + dt; if (this.lag < 1 / 32) return; const d = this.lag; this.lag = 0; this.draw(car, idx, d, turns); }
   // car: { x, y, psi, speed }, idx: 지금 트랙 위치, turns: 다음 코너 화살표(왼쪽 아래에 작게)
   draw(car, idx, dt, turns = null) {
     const { g, t, w, h, n, p } = this, N = t.N, open = !!t.open;
@@ -30,15 +32,10 @@ export class Navi {
     this.S += (want - this.S) * (1 - Math.exp(-dt * 1.5));
     const S = this.S, base = h - 30, D = (base - 14) / (S * TILT), cs = Math.cos(this.yaw), sn = Math.sin(this.yaw), cx = w / 2;
     // 바닥 좌표 → 화면(원근)
+    const { sx, sy, ok } = this, far = D * 9;
     for (let i = 0; i < n; i++) {
-      let good = 1;
-      for (let e = 0; e < 2; e++) {
-        const dx = p[i * 4 + e * 2] - car.x, dy = p[i * 4 + e * 2 + 1] - car.y, f = dx * cs + dy * sn, r = dx * sn - dy * cs;
-        if (f < -60 || f > D * 14 || Math.abs(r) > 900) { good = 0; break; }
-        const z = 1 + f / D;
-        this.sx[i * 2 + e] = cx + r * S / z; this.sy[i * 2 + e] = base - f * S * TILT / z;
-      }
-      this.ok[i] = good;
+      const o = i * 4, mx = (p[o] + p[o + 2]) / 2 - car.x, my = (p[o + 1] + p[o + 3]) / 2 - car.y, f0 = mx * cs + my * sn; ok[i] = 0; if (f0 < -55 || f0 > far || Math.abs(mx * sn - my * cs) > 900) continue;
+      ok[i] = 1; for (let e = 0; e < 2; e++) { const dx = p[o + e * 2] - car.x, dy = p[o + e * 2 + 1] - car.y, f = Math.max(-62, dx * cs + dy * sn), r = dx * sn - dy * cs, z = 1 + f / D; sx[i * 2 + e] = cx + r * S / z; sy[i * 2 + e] = base - f * S * TILT / z; }
     }
     const at = Math.floor(idx * n / N), ahead = Math.min(n - 1, Math.round(700 / STEP));
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -47,21 +44,15 @@ export class Navi {
     g.beginPath(); g.roundRect(0, 0, w, h, 16); g.clip();
     const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, 'rgba(10,16,26,0.15)'); bg.addColorStop(0.35, 'rgba(10,16,26,0.62)'); bg.addColorStop(1, 'rgba(10,16,26,0.72)');
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    const strip = (from, count, fill, line, lw) => {                           // 길 띠: 네모 조각을 이어 그린다
-      g.beginPath();
-      for (let q = 0; q < count; q++) {
-        let i = from + q, j = i + 1;
-        if (open) { if (i < 0 || j >= n) continue; } else { i = ((i % n) + n) % n; j = (i + 1) % n; }
-        if (!this.ok[i] || !this.ok[j]) continue;
-        const { sx, sy } = this;
-        g.moveTo(sx[i * 2], sy[i * 2]); g.lineTo(sx[j * 2], sy[j * 2]); g.lineTo(sx[j * 2 + 1], sy[j * 2 + 1]); g.lineTo(sx[i * 2 + 1], sy[i * 2 + 1]); g.closePath();
-      }
-      if (line) { g.strokeStyle = line; g.lineWidth = lw; g.lineJoin = 'round'; g.stroke(); }
-      g.fillStyle = fill; g.fill();
+    // 길 띠: 이어진 구간마다 왼쪽 가장자리로 갔다가 오른쪽 가장자리로 돌아오는 다각형 하나. line이면 두 가장자리에 선을 긋는다
+    const strip = (from, count, fill, line, lw) => {
+      const runs = []; let run = null;
+      for (let q = 0; q <= count; q++) { let i = from + q; if (open) { if (i < 0 || i >= n) { run = null; continue; } } else i = ((i % n) + n) % n; if (!ok[i]) { run = null; continue; } if (!run) runs.push(run = []); run.push(i); }
+      if (line) { g.beginPath(); for (const r of runs) for (const e of [0, 1]) r.forEach((i, k) => (k ? g.lineTo(sx[i * 2 + e], sy[i * 2 + e]) : g.moveTo(sx[i * 2 + e], sy[i * 2 + e]))); g.strokeStyle = line; g.lineWidth = lw; g.lineJoin = 'round'; g.stroke(); }
+      g.beginPath(); for (const r of runs) { if (r.length < 2) continue; r.forEach((i, k) => (k ? g.lineTo(sx[i * 2], sy[i * 2]) : g.moveTo(sx[i * 2], sy[i * 2]))); for (let k = r.length - 1; k >= 0; k--) g.lineTo(sx[r[k] * 2 + 1], sy[r[k] * 2 + 1]); g.closePath(); } g.fillStyle = fill; g.fill();
     };
-    strip(at - n, n * 2 > 3000 ? 3000 : open ? n * 2 : n, 'rgba(190,202,220,0.34)', null, 0);        // 나머지 길은 흐리게
-    strip(at - 2, ahead + 2, '#2f9bff', 'rgba(255,255,255,0.92)', 3);                    // 앞으로 갈 길(약 700m)
-    strip(at - 2, ahead + 2, '#2f9bff', '#2f9bff', 0.8);
+    if (open) strip(0, n - 1, 'rgba(190,202,220,0.34)', null, 0); else strip(at, n, 'rgba(190,202,220,0.34)', null, 0);        // 나머지 길은 흐리게
+    strip(at - 2, ahead + 2, '#2f9bff', 'rgba(255,255,255,0.92)', 3.4);                    // 앞으로 갈 길(약 700m)
     // 출발선·도착선
     for (const i of open ? [0, n - 1] : [0]) if (this.ok[i]) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(this.sx[i * 2], this.sy[i * 2]); g.lineTo(this.sx[i * 2 + 1], this.sy[i * 2 + 1]); g.stroke(); g.setLineDash([]); }
     // 내 차

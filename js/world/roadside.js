@@ -1,6 +1,6 @@
 // 길과 길가: 노면·선·연석·런오프·자갈밭·벽·울타리·옹벽·다리·고속도로 반대편·조명
 import * as THREE from 'three';
-import { addRibbon, at, atE, scatter, clamp, smooth, noise2, hash, rng, roadZ, canvasTex, textTex, fuse, toV3 } from './kit.js';
+import { addRibbon, at, atE, scatter, clamp, smooth, mix, noise2, hash, rng, roadZ, canvasTex, textTex, fuse, toV3 } from './kit.js';
 import { T } from './mats.js';
 import { WALL } from '../track.js';
 
@@ -25,7 +25,8 @@ const PAINT = { aqua: 0x1f8ba0, orange: 0xd06a1c, usa: 0x27457e, blue: 0x1f58a8,
 export function buildRoadside(ctx) {
   const { root, track, def, mats, land, lods, sky } = ctx, { samples: S, N, ix, open, spacing } = track, e = def.edge, seed = hash(def.key) % 9973, nz = noise2(seed), night = sky.lamp > 0.7;
   const rl = ctx.line ? ctx.line.off : null, W = { 1: track.wallL, [-1]: track.wallR }, KB = { 1: track.kerbL, [-1]: track.kerbR }, PV = { 1: track.paveL, [-1]: track.paveR }, GR = { 1: track.gravL, [-1]: track.gravR }, TY = { 1: track.typeL, [-1]: track.typeR };
-  const R = (cols, mat, opt = {}) => addRibbon(root, track, cols, mat, opt), hwAt = (i) => S[i].hw;
+  // 길을 따라 까는 띠는 480m씩 나뉘어 있다. 멀어서 점처럼 보이는 구간은 그리지 않는다(26km 고속도로에서 그리는 양이 5분의 1로 줄어든다, 25차)
+  const R = (cols, mat, opt = {}) => { const l = addRibbon(root, track, cols, mat, opt); for (const m of l) lods.push({ m, x: m.position.x, z: m.position.z, near: 0, far: (opt.far ?? 2800) + 260, fix: 1 }); return l; }, hwAt = (i) => S[i].hw;
   const aRk = (lat) => ({ aR: [4, (i, c, o, s) => { o[0] = lat(i, c); o[1] = S[i].hw; o[2] = s; o[3] = rl ? rl[i] : 0; }] });
   const rock = def.surface === 'cobble' || def.theme === 'old';
   // ── 노면
@@ -66,17 +67,38 @@ export function buildRoadside(ctx) {
     if (def.tunnel && def.tunnel.some(([a, b]) => i / N >= a && i / N <= b)) k = WALL.concrete;
     kind[s][i] = k;
   }
+  // ── 산길(25차): 벽이 조각조각 끊기지 않게 잇고, 끝은 땅에서 서서히 올라오게. 길 옆 비탈은 길을 따라 촘촘하게 따로 깐다(6m 격자 땅으로는 헤어핀 사이를 못 메운다)
+  const ramp = { 1: new Float32Array(N), [-1]: new Float32Array(N) }, seg = { 1: new Uint8Array(N), [-1]: new Uint8Array(N) }, ext = { 1: new Float32Array(N), [-1]: new Float32Array(N) };
+  if (e === 'touge') for (const s of [1, -1]) {
+    const K = kind[s], runs = (v) => { const L = []; for (let i = 0; i < N; i++) if (K[i] === v) { let j = i; while (j + 1 < N && K[j + 1] === v) j++; L.push([i, j]); i = j; } return L; }, len = ([a, b]) => (b - a + 1) * spacing;
+    for (const r of runs(WALL.rail)) if (len(r) < 26 && r[0] > 0 && r[1] < N - 1 && K[r[0] - 1] === WALL.rock && K[r[1] + 1] === WALL.rock) K.fill(WALL.rock, r[0], r[1] + 1);
+    for (const r of runs(WALL.rock)) if (len(r) < 24) K.fill(WALL.rail, r[0], r[1] + 1);
+    for (const r of runs(WALL.rock)) {
+      const parts = Math.max(1, Math.round(len(r) / 230)); for (let p = 0; p < parts; p++) { const a = r[0] + Math.round((r[1] + 1 - r[0]) * p / parts), b = r[0] + Math.round((r[1] + 1 - r[0]) * (p + 1) / parts), h = hash(`${def.key}|${s}|${a}`) % 100, t = h < 46 ? 0 : h < 66 ? 1 : 2; for (let i = a; i < b; i++) { seg[s][i] = t; const q = Math.min(p ? 1e9 : (i - a) * spacing, p < parts - 1 ? 1e9 : (b - 1 - i) * spacing), q2 = Math.min(p ? (i - a) * spacing : 1e9, p < parts - 1 ? (b - 1 - i) * spacing : 1e9); ramp[s][i] = smooth(-2, 18, q) * (0.55 + 0.45 * smooth(0, 10, q2)); } }
+    }
+    // 벽에서 바깥으로 몇 m까지가 이 길 차지인지: 다른 길(헤어핀의 위아래 단)과 가운데서 만난다
+    const near = land.near, out = (i) => (s > 0 ? ctx.outL[i] : ctx.outR[i]), st = Math.max(1, Math.round(4 / spacing)), raw = new Float32Array(N).fill(10.5);
+    for (let i = 0; i < N; i += st) { let o = 1; for (; o < 10.5; o += 1) { near.at(...PT(i, s * (W[s][i] + o))); if (near.d - (near.lat > 0 ? ctx.outL[near.i] : ctx.outR[near.i]) < o - 0.3 - 0.45) break; } if (o < 10.5) { o -= 0.5; near.at(...PT(i, s * (W[s][i] + o))); if (near.d - (near.lat > 0 ? ctx.outL[near.i] : ctx.outR[near.i]) < o - 0.3 - 0.45) o -= 0.5; o += 0.4; } for (let k = 0; k < st && i + k < N; k++) raw[i + k] = Math.min(10.5, o); }
+    const w = Math.max(1, Math.round(5 / spacing)), lo = new Float32Array(N); for (let i = 0; i < N; i++) { let m = 99; for (let k = -w; k <= w; k++) m = Math.min(m, raw[ix(i + k)]); lo[i] = m; } for (let i = 0; i < N; i++) { let a = 0; for (let k = -w; k <= w; k++) a += lo[ix(i + k)]; ext[s][i] = a / (2 * w + 1); }
+  }
   ctx.kind = kind; ctx.dh = dh;
   const vergeM = cityish ? walkM : grassM;
+  const slopeA = (off) => ({ aW: [4, (i, c, o) => { const q = off(i, c), f = clamp((q - 4) / 8, 0, 1) * land.wood; o[0] = 1 - smooth(0.5, 5, q); o[1] = f; o[2] = 1 - 0.3 * f; o[3] = 0; }] });
   if (e !== 'highway') for (const s of [1, -1]) {
     const far = cityish ? 7 : e === 'touge' ? 2.6 : 6, H = new Map(), hz = (i, d) => { const k = i * 8 + d; let v = H.get(k); if (v == null) { v = land.height(...PT(i, s * (W[s][i] + (d === 1 ? far * 0.45 : far)))); H.set(k, v); } return v; };
+    if (e === 'touge') {      // 산길: 벽 끝에서 비탈까지 다섯 줄로 촘촘하게. 바깥쪽 줄은 땅과 같은 재질이라 이음매가 안 보인다
+      const H2 = new Map(), off = (i, t) => Math.min(ext[s][i], [0, 1.1, 2.6, 5.0, 7.6, 10.5][t]) * (t && ext[s][i] < 2.6 ? t / 5 : 1), o5 = (i, t) => (ext[s][i] < 10.4 ? ext[s][i] * [0, 0.12, 0.27, 0.5, 0.74, 1][t] : off(i, t)), h5 = (i, t) => { const k = i * 8 + t; let v = H2.get(k); if (v == null) H2.set(k, v = land.height(...PT(i, s * (W[s][i] + o5(i, t))))); return v; };
+      const col = (t, d) => ({ o: (i) => s * (W[s][i] + o5(i, t)), h: (i) => (t ? h5(i, t) + d : roadZ(S[i], s * W[s][i]) - 0.03), abs: 1 }), inc = (i) => !land.deck[i] && kind[s][i] !== WALL.rock, flip = (l) => (s > 0 ? l.reverse() : l);
+      const c1 = flip([col(0, 0), col(1, 0.03), col(2, 0.03)]); R(c1, vergeM, { include: inc, attrs: aRk((i, k) => c1[k].o(i)) });
+      const c2 = flip([col(2, 0.03), col(3, 0.02), col(4, 0), col(5, -0.35)]); R(c2, land.mat, { include: inc, attrs: slopeA((i, k) => Math.abs(c2[k].o(i)) - W[s][i]) }); continue;
+    }
     const c = [{ o: (i) => s * W[s][i], h: (i) => roadZ(S[i], s * W[s][i]) - 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + far * 0.45), h: (i) => hz(i, 1) + 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + far), h: (i) => hz(i, 2) - 0.25, abs: 1 }]; if (s > 0) c.reverse();
     if (e !== 'city') R(c, vergeM, { include: (i) => !land.deck[i] && kind[s][i] !== WALL.rock, attrs: aRk((i, k) => c[k].o(i)) });
   }
 
   // ── 벽 모양
   const vert = (s, prof, dx = 0) => prof.map(([o, h, cut]) => ({ o: (i) => s * (W[s][i] + dx + o), h: typeof h === 'function' ? h : () => h, cut })), uvS = (prof) => { const a = [0]; for (let k = 1; k < prof.length; k++) a.push(a[k - 1] + Math.hypot(prof[k][0] - prof[k - 1][0], (typeof prof[k][1] === 'number' ? prof[k][1] : 1) - (typeof prof[k - 1][1] === 'number' ? prof[k - 1][1] : 0))); return (i, c, q) => [q, a[c]]; };
-  const wallR = (s, k, prof, mat, o = {}) => { const inc = (i) => (o.test ? o.test(i) : kind[s][i] === k); let any = false; for (let i = 0; i < N && !any; i++) any = inc(i); if (!any) return; const cs = vert(s, prof, o.dx || 0); return R(cs, mat, { include: inc, cast: o.cast ?? true, uv: o.uv || uvS(prof), attrs: aRk((i, c) => cs[c].o(i)), order: o.order }); };
+  const wallR = (s, k, prof, mat, o = {}) => { const inc = (i) => (o.test ? o.test(i) : kind[s][i] === k); let any = false; for (let i = 0; i < N && !any; i++) any = inc(i); if (!any) return; const cs = vert(s, prof, o.dx || 0); return R(cs, mat, { include: inc, cast: o.cast ?? true, uv: o.uv || uvS(prof), attrs: aRk((i, c) => cs[c].o(i)), order: o.order, far: mat === rails ? 1100 : mat === mats.fence ? 900 : 1800 }); };
   const rails = mats.metal(e === 'touge' ? 0xc9cdd0 : 0xa9aeb2, 0.45), conc = mats.wall('concrete', e === 'street' ? 0xc2c0ba : 0xb4b1a8), beam = (h) => [[0.02, h, true], [-0.05, h + 0.06], [0.0, h + 0.13], [0.0, h + 0.17], [-0.05, h + 0.24], [0.02, h + 0.31]];
   const boards = e === 'gp' || e === 'street' ? mats.wall('boards') : null, posts = [], postAt = (s, i, o, h, w = 0.09) => { const [x, y] = PT(i, s * (W[s][i] + o)); posts.push({ m: atE(x, roadZ(S[i], s * W[s][i]) + h / 2, -y, 0, Math.atan2(S[i].ty, S[i].tx), 0, w, h, w * 1.3) }); };
   for (const s of [1, -1]) {
@@ -101,14 +123,15 @@ export function buildRoadside(ctx) {
   if (e === 'touge') {
     const stoneM = mats.wall('stonewall', def.land === 'karst' ? 0xa7a194 : 0x8b867a), cragM = mats.wall('crag', L.rock), concM = mats.wall('concrete', 0x9c988c);
     for (const s of [1, -1]) {
-      const topH = (i) => clamp(dh[s][i] * 0.85, 1.2, def.land === 'karst' ? 7 : 5.2) * (0.86 + 0.28 * nz(i * spacing / 11 + 5, s * 3 + 9)), v = (i) => nz(i * spacing / 130 + 60, s * 9 + 60), typ = (i) => (v(i) < 0.40 ? 0 : v(i) < 0.56 ? 1 : 2);
-      const back = new Map(), hb = (i, d) => { const k = i * 4 + d; let h = back.get(k); if (h == null) back.set(k, h = land.height(...PT(i, s * (W[s][i] + (d ? 10.2 : 4.6))))); return h; };
+      const E = ext[s], topH = (i) => clamp(dh[s][i] * 0.85, 1.2, def.land === 'karst' ? 7 : 5.2) * (0.86 + 0.28 * nz(i * spacing / 11 + 5, s * 3 + 9)) * (0.10 + 0.90 * ramp[s][i]);
       [stoneM, concM, cragM].forEach((m, t) => {
-        const inc = (i) => kind[s][i] === WALL.rock && typ(i) === t; let any = false; for (let i = 0; i < N && !any; i++) any = inc(i); if (!any) return;
-        const lean = t === 2 ? 1.5 : 0.7, jag = (i, k) => (t === 2 ? (nz(i * spacing / 5 + k * 9, k * 5 + 7) - 0.5) * 1.0 : 0);
-        const cs = [[0.10, () => -0.15, 0], [0.12 + lean * 0.33, (i) => topH(i) * 0.36, 1], [0.12 + lean * 0.70, (i) => topH(i) * 0.70, 2], [0.12 + lean, (i) => topH(i), 3]].map(([o, h, k]) => ({ o: (i) => s * (W[s][i] + o + Math.max(0, jag(i, k) * (k ? 1 : 0))), h }));
+        const inc = (i) => kind[s][i] === WALL.rock && seg[s][i] === t; let any = false; for (let i = 0; i < N && !any; i++) any = inc(i); if (!any) return;
+        const lean = (i) => (t === 2 ? 1.5 : 0.7) * (0.25 + 0.75 * ramp[s][i]) * Math.min(1, E[i] / 4), jag = (i, k) => (t === 2 ? (nz(i * spacing / 5 + k * 9, k * 5 + 7) - 0.5) * 1.0 * ramp[s][i] * Math.min(1, E[i] / 6) : 0);
+        const cs = [[0, 0.10, -0.15], [0.33, 0.12, 0.36], [0.70, 0.12, 0.70], [1, 0.12, 1]].map(([l, a, h], k) => ({ o: (i) => s * (W[s][i] + a + l * lean(i) + (k && k < 3 ? Math.max(0, jag(i, k)) : 0)), h: k ? (i) => topH(i) * h : () => h }));
         R(cs, m, { include: inc, cast: true, uv: (i, c, q) => [q, cs[c].h(i)], attrs: aRk((i, c) => cs[c].o(i)) });
-        const c2 = [{ o: (i) => s * (W[s][i] + 0.12 + lean), h: (i) => S[i].z + topH(i), abs: 1 }, { o: (i) => s * (W[s][i] + 4.6), h: (i) => Math.max(hb(i, 0), S[i].z + topH(i) * 0.95), abs: 1 }, { o: (i) => s * (W[s][i] + 10.2), h: (i) => hb(i, 1) - 0.25, abs: 1 }]; if (s > 0) c2.reverse(); R(c2, grassM, { include: inc, attrs: aRk((i, c) => c2[c].o(i)) });
+        // 벽 위 비탈: 벽 꼭대기에서 원래 땅까지. 땅과 같은 재질이라 가파른 곳은 바위 무늬가 된다
+        const HB = new Map(), of = (i, k) => { const a = 0.12 + lean(i), b = Math.max(a + 0.5, E[i]); return a + (b - a) * [0, 0.28, 0.60, 1][k]; }, hb = (i, k) => { const q = i * 4 + k; let v = HB.get(q); if (v == null) { const g = land.height(...PT(i, s * (W[s][i] + of(i, k)))), u = [0, 0.28, 0.60, 1][k]; HB.set(q, v = k === 3 ? g - 0.35 : Math.max(g, mix(S[i].z + topH(i) * 0.98, g, u * u))); } return v; };
+        const c2 = [0, 1, 2, 3].map((k) => ({ o: (i) => s * (W[s][i] + of(i, k)), h: k ? (i) => hb(i, k) : (i) => S[i].z + topH(i), abs: 1 })); if (s > 0) c2.reverse(); R(c2, land.mat, { include: inc, attrs: slopeA((i, c) => Math.abs(c2[c].o(i)) - W[s][i] + 1.5) });
       });
       const gut = [{ o: (i) => s * (W[s][i] - 0.42), h: () => 0.004 }, { o: (i) => s * (W[s][i] - 0.30), h: () => -0.05 }, { o: (i) => s * (W[s][i] + 0.12), h: () => 0.02 }]; if (s > 0) gut.reverse(); R(gut, paveGutter(mats), { include: (i) => kind[s][i] === WALL.rock, attrs: aRk((i, c) => gut[c].o(i)) });
     }
@@ -131,7 +154,7 @@ export function buildRoadside(ctx) {
     // 중앙분리대(콘크리트 + 눈부심 방지판), 바깥 가드레일, 방음벽
     const med = [[0, -0.05], [0.10, 0.32], [0.20, 1.12], [0.20, 1.12, true], [0.50, 1.12], [0.50, 1.12, true], [0.62, 0.32], [0.72, -0.05]], cm = vert(1, med); R(cm, conc, { cast: true, uv: uvS(med), attrs: aRk((i, c) => cm[c].o(i)) });
     const gl = []; for (let i = 0; i < N; i += Math.max(1, Math.round(6 / spacing))) if (!land.deck[i]) { const [x, y] = PT(i, track.wallL[i] + 0.35); gl.push({ m: atE(x, S[i].z + 1.45, -y, 0, Math.atan2(S[i].ty, S[i].tx) + 0.7, 0, 0.5, 0.62, 0.05) }); } scatter(root, new THREE.BoxGeometry(1, 1, 1), mats.plain(0x3f6f55), gl, { cell: 200, cast: false, far: 330, lods });
-    const pr = beam(0.34).concat(beam(0.70)); { const co = pr.map(([o, h, cut]) => ({ o: (i) => b(i) + 0.2 + o, h: () => h, cut })); R(co, rails, { cast: true }); } wallR(-1, WALL.rail, pr, rails);
+    const pr = beam(0.34).concat(beam(0.70)); { const co = pr.map(([o, h, cut]) => ({ o: (i) => b(i) + 0.2 + o, h: () => h, cut })); R(co, rails, { cast: true, far: 1100 }); } wallR(-1, WALL.rail, pr, rails);
     const nb = (i, s) => !land.deck[i] && i * spacing > 280 && i < track.finishI - 340 / spacing && nz(i * spacing / 420 + 5, s * 11 + 30) > 0.62, tr = mats.tile({ layer: T.concrete, tint: 0x9aa79e, scale: 0.5, k: 0.4, uv: true, side: THREE.DoubleSide, ao: 0.4 });
     for (const s of [1, -1]) { const o = (i) => (s > 0 ? b(i) + 1.0 : -track.wallR[i] - 0.8), c = [0, 2.2, 4.6].map((h, k) => ({ o: (i) => o(i) - s * (k === 2 ? 0.5 : 0), h: () => h })); R(c, tr, { include: (i) => nb(i, s), cast: true, uv: (i, k, q) => [q, [0, 2.2, 4.6][k]] }); }
   }

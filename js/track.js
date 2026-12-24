@@ -271,6 +271,12 @@ export function buildTrack(def, geo, spacing) {
       for (let k = 0; k < n; k++) a += samples[ix(i + k)].curv;
       return a / n;
     },
+    // 지금 가는 방향에서 앞길을 따라가려면 얼마나 휘어야 하는지(k, 1/m, + 는 왼쪽), 길 방향보다 얼마나 왼쪽으로 가고 있는지(e, rad), 양쪽 벽까지 거리. 드리프트 회전 보조가 쓴다
+    follow(i, car, out) {
+      const s = samples[i], v = Math.max(car.speed, 4), Ld = Math.min(24, Math.max(7, v * 0.5)), j = open ? Math.min(N - 1, i + Math.round(Ld / spacing)) : ix(i + Math.round(Ld / spacing)), q = samples[j], lat = this.lateral(i, car.x, car.y), b = this.bend(i, Ld * 1.6);
+      const off = Math.sign(b) * Math.min(1.1, q.hw * 0.28) * Math.min(1, Math.abs(b) / 0.01), dx = q.x + q.nx * off - car.x, dy = q.y + q.ny * off - car.y, h = car.speed > 2 ? Math.atan2(car.vy, car.vx) : car.psi, L = Math.max(3, Math.hypot(dx, dy)), a = Math.atan2(dy, dx) - h;
+      out.k = 2 * Math.sin(a) / L; out.e = Math.atan2(s.tx * Math.sin(h) - s.ty * Math.cos(h), s.tx * Math.cos(h) + s.ty * Math.sin(h)); out.roomL = this.wallL[i] - lat; out.roomR = this.wallR[i] + lat; return out;
+    },
     lateral(i, x, y) {
       const s = samples[i];
       return (x - s.x) * s.nx + (y - s.y) * s.ny;

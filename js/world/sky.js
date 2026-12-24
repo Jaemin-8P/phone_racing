@@ -139,7 +139,7 @@ export function addSky(root, scene, def, renderer, { wx, time, res = 4096 } = {}
   const env = pm.fromScene(es, 0, 0.1, 1000); pm.dispose(); es.traverse((o) => { if (o.isMesh && o !== d2) { o.geometry.dispose(); o.material.dispose(); } });
   renderer.setRenderTarget(old); renderer.autoClear = auto; bake.dispose(); avg.dispose(); quad.geometry.dispose();
   // ⑤ 빛
-  const amb = T.amb * (W.amb || 1), hemiL = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI * amb * 0.92);
+  const amb = T.amb * (W.amb || 1) * (P.night && def.edge === 'touge' ? 2.1 : 1), /* 가로등이 드문 밤 산길은 달빛을 밝게: 숲과 산 모양이 보이게 */ hemiL = new THREE.HemisphereLight(0xffffff, 0xffffff, Math.PI * amb * 0.92);
   hemiL.color.copy(hemiC); hemiL.groundColor.copy(gc).multiplyScalar(1.05); if (P.night) { hemiL.color.add(new THREE.Color(0.036, 0.048, 0.088)); hemiL.groundColor.add(new THREE.Color(0.022, 0.026, 0.040)); }
   root.add(hemiL);
   const sun = new THREE.DirectionalLight(T.sun[0], P.sunI); sun.castShadow = P.sunI > 0.12; sun.shadow.mapSize.set(2048, 2048);

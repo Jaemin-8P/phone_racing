@@ -1,5 +1,5 @@
 :root {
-  --bg: #0f1115; --panel: rgba(16, 18, 24, 0.72); --line: rgba(255, 255, 255, 0.12);
+  --bg: #0f1115; --panel: rgba(16, 18, 24, 0.74); --line: rgba(255, 255, 255, 0.12);
   --text: #eef0f4; --dim: #a3a9b8; --accent: #4cc9f0; --good: #3ecf6e; --bad: #ff5c6c;
 }
 * { box-sizing: border-box; }
@@ -9,7 +9,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 
 #hud { position: fixed; inset: 0; pointer-events: none; }
 .panel { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
-  padding: 10px 14px; backdrop-filter: blur(6px); }
+  padding: 10px 14px; }
 #laps { top: 16px; left: 16px; min-width: 230px; }
 #laps .row { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; line-height: 1.7; }
 #laps .k { color: var(--dim); }
@@ -23,7 +23,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .btn:hover { background: rgba(40, 44, 56, 0.9); }
 .btn.primary { background: var(--accent); color: #062430; border: 0; font-weight: 700; font-size: 16px; padding: 12px 22px; }
 
-#tires { bottom: 16px; left: 16px; width: 208px; text-align: center; padding: 10px 8px; }
+#leftCol { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; } #leftCol .panel { position: static; }
+#leftCol [hidden] { display: none; }
+#tires { width: 208px; text-align: center; padding: 10px 8px; }
 .carOutline { position: relative; width: 70px; height: 110px; margin: 4px auto 6px; border: 2px solid var(--line); border-radius: 18px; }
 .tire { position: absolute; width: 14px; height: 26px; border-radius: 4px; background: var(--good); }
 .tire.fl { left: -9px; top: 12px; } .tire.fr { right: -9px; top: 12px; }
@@ -50,9 +52,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #thrFill { height: 100%; width: 0; background: var(--good); }
 #brkFill { height: 100%; width: 0; background: var(--bad); }
 
-#drift { position: absolute; top: 366px; white-space: nowrap; font-variant-numeric: tabular-nums; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
+#drift { position: absolute; top: calc(var(--navi-b, 210px) + 46px); white-space: nowrap; font-variant-numeric: tabular-nums; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
   letter-spacing: 0.08em; color: #ffd166; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
-#msg { position: absolute; top: 412px; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
+#msg { position: absolute; top: calc(var(--navi-b, 210px) + 96px); left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 #fps { position: absolute; top: 60px; right: 18px; font-size: 11px; color: var(--dim); }
 #help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--dim);
@@ -81,12 +83,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .badge[hidden] { display: none; }
 
 #minimap { position: absolute; top: 76px; right: 16px; background: var(--panel); border-radius: 12px; pointer-events: none; }
-#note { position: absolute; top: 334px; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
+.mapLeft #minimap { right: auto; left: 16px; top: 148px; }
+#note { position: absolute; top: calc(var(--navi-b, 210px) + 12px); left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
 #note:empty { display: none; }
 .hint { margin: -2px 0 10px 26px; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .key { font-size: 11px; color: var(--dim); margin-left: 6px; }
 .badge.mode { background: rgba(255,255,255,0.14); color: var(--text); }
-#gPanel { bottom: 252px; left: 16px; width: 136px; text-align: center; padding: 8px; }
+#gPanel { width: 136px; text-align: center; padding: 8px; }
 #gmeter { width: 120px; height: 120px; display: block; margin: 0 auto; }
 #gPeak { font-size: 13px; font-weight: 700; margin-top: 2px; }
 .gLabel { font-size: 10px; color: var(--dim); margin-top: 2px; }
@@ -165,3 +168,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .inside #gPanel, .inside #tires { display: none; }
 .inside #speedBox { transform: scale(0.78); transform-origin: bottom right; }
 .inside #navi { transform: translateX(-50%) scale(0.8); transform-origin: top center; }
+
+.card label.sub { margin-left: 26px; } .card input:disabled { opacity: 0.4; }
+
+.hint.warn { color: #ffd479; } #gpuWarn { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: min(720px, 90vw); display: flex; gap: 12px; align-items: center; background: rgba(60, 42, 10, 0.94); border: 1px solid #c98f2a; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; } #gpuWarn[hidden] { display: none; } #gpuWarn .btn { flex: none; }
