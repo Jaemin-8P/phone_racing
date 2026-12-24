@@ -1,36 +1,36 @@
 // 고속도로의 다른 차들: 차선을 지키고, 앞차에 맞춰 속도를 줄이고, 가끔 깜빡이를 켜고 차선을 바꾼다. 반대편 차들은 화면용
 import * as THREE from 'three';
-import { carGeo, PAINTS } from './world/cars.js';
+import { carKit, PAINTS } from './world/cars.js';
 import { roadZ } from './world/kit.js';
 import { pushOut } from './physics/walls.js';
 
 // 차종마다 달리는 속도 범위(km/h): [느긋한 사람, 급한 사람]. 왼쪽 차로일수록 급한 사람이 많다(25차)
-const PACE = { sedan: [86, 140], suv: [84, 130], van: [80, 118], truck: [72, 90], bus: [86, 104] };
-const KINDS = ['sedan', 'suv', 'van', 'truck', 'bus'], clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PACE = { sedan: [86, 140], hatch: [82, 128], suv: [84, 130], van: [80, 118], pickup: [76, 104], truck: [72, 90], bus: [86, 104] };
+const KINDS = Object.keys(PACE), NEAR = 42, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);       // NEAR: 이 거리(m) 안의 차만 자세한 모양
 export class Traffic {
   constructor(root, track, { count = 30, night = false } = {}) {
     this.t = track; this.on = true; this.list = []; this.near = []; this.hits = 0; const hw = track.samples[0].hw;
     this.lanes = [0.75, 0.25, -0.25, -0.75].map((k) => k * hw); this.mood = [[0.55, 1], [0.3, 0.85], [0.12, 0.65], [0, 0.45]];                 // 차로마다 급한 정도(1차로가 가장 급하다)
     this.opp = [0.5, 1.5, 2.5, 3.5].map((k) => 0.35 + k * track.def.w / 4);                                     // 반대편 차로: 중앙분리대에서 떨어진 거리
     this.s = 0; const n = count + 20; this.mesh = {}; this.root = root;
-    for (const k of KINDS) { const g = carGeo(k), m = new THREE.InstancedMesh(g.g, new THREE.MeshLambertMaterial({ vertexColors: true }), n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.count = 0; root.add(m); this.mesh[k] = m; }
-    this.blink = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.16, 0.2), new THREE.MeshBasicMaterial({ color: 0xff8a10 }), n * 4); this.blink.frustumCulled = false; this.blink.count = 0; root.add(this.blink);
-    this.tail = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.16, 0.44), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1a10).multiplyScalar(night ? 2.2 : 1.5) }), n * 2); this.tail.frustumCulled = false; this.tail.count = 0; root.add(this.tail);
+    const inst = (geo, mat, n) => { const g = new THREE.BufferGeometry(); for (const a in geo.attributes) g.setAttribute(a, geo.attributes[a]); g.setIndex(geo.index); const st = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); g.setAttribute('iS', st); const m = new THREE.InstancedMesh(g, mat, n); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); for (const q of [m.instanceMatrix, m.instanceColor, st]) q.setUsage(THREE.DynamicDrawUsage); m.count = 0; m.userData.st = st; root.add(m); return m; };
+    for (const k of KINDS) { const K = carKit(k); K.night.value = night ? 1 : 0; this.mesh[k] = [inst(K.lo, K.mat(true), n), inst(K.g, K.mat(true), 14)]; }                      // [멀리, 가까이]. iS: 브레이크, 왼쪽·오른쪽 깜빡이, 바퀴 각도(100을 더하면 번진 바퀴)
+    { const c = document.createElement('canvas'); c.width = 64; c.height = 32; const g = c.getContext('2d'); g.filter = 'blur(4px)'; g.fillStyle = '#fff'; g.fillRect(9, 7, 46, 18); const t = new THREE.CanvasTexture(c); this.blob = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, alphaMap: t, transparent: true, opacity: 0.52, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), n); this.blob.frustumCulled = false; this.blob.count = 0; this.blob.renderOrder = 1; root.add(this.blob); }      // 차 밑의 그늘
     for (let i = 0; i < count; i++) this.list.push(this.make(false)); for (let i = 0; i < 20; i++) this.list.push(this.make(true));
-    this.time = 0; this.M = new THREE.Matrix4(); this.e = new THREE.Euler(0, 0, 0, 'YZX'); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.c = new THREE.Color();
+    this.time = 0; this.M = new THREE.Matrix4(); this.e = new THREE.Euler(0, 0, 0, 'YZX'); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.sz = new THREE.Vector3(); this.pb = new THREE.Vector3(); this.c = new THREE.Color();
   }
-  make(opp) { return { opp, s: 0, lane: 0, lat: 0, want: 0, v: 25, v0: 25, kind: 'sedan', col: 0, blink: 0, hold: 0, stun: 0, yaw: 0, latV: 0, side: 0, brake: false, hurry: 0.5, ph: 0 }; }
+  make(opp) { return { opp, s: 0, lane: 0, lat: 0, want: 0, v: 25, v0: 25, kind: 'sedan', col: 0, blink: 0, hold: 0, stun: 0, yaw: 0, latV: 0, side: 0, brake: false, hurry: 0.5, ph: 0, roll: 0 }; }
   at(s) { const t = this.t, N = t.N, u = clamp(s / t.spacing, 0, N - 1.001), i = u | 0, f = u - i, a = t.samples[i], b = t.samples[i + 1]; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, tx: a.tx, ty: a.ty, nx: a.nx, ny: a.ny, sl: a.sl, i }; }
   // 플레이어 둘레 창 안에 차를 고르게 뿌린다
   reset(s) {
     this.s = s; this.hits = 0; this.near = [];
     for (const c of this.list) { c.stun = 0; c.yaw = 0; c.latV = 0; c.blink = 0; if (c.opp) { this.dress(c, (Math.random() * 4) | 0); c.s = s - 300 + Math.random() * 1500; } else this.spawn(c, s + 130 + Math.random() * 900, true); }
   }
-  dress(c, lane) { const r = Math.random(); c.lane = lane; c.kind = lane >= 2 && r < 0.42 ? (r < 0.30 ? 'truck' : 'bus') : r < 0.62 ? 'sedan' : r < 0.86 ? 'suv' : 'van'; c.col = PAINTS[(Math.random() * PAINTS.length) | 0]; if (c.kind === 'bus') c.col = [0xf0f0ee, 0xd8dce0, 0xe8d8b0][(Math.random() * 3) | 0]; if (c.kind === 'truck') c.col = [0xe8e8e4, 0x3a5a9a, 0x9a2f28, 0x2f6a4a][(Math.random() * 4) | 0]; const [m0, m1] = this.mood[lane], P = PACE[c.kind]; c.hurry = m0 + (m1 - m0) * Math.random(); c.ph = Math.random() * 6.28; c.v0 = (P[0] + (P[1] - P[0]) * c.hurry + (Math.random() - 0.5) * 6) / 3.6; c.v = c.v0; c.g = carGeo(c.kind); c.lat = c.want = this.lanes[lane]; c.hold = 3 + Math.random() * 12; c.stun = 0; c.yaw = 0; c.latV = 0; c.blink = 0; c.side = 0; }
+  dress(c, lane) { const r = Math.random(); c.lane = lane; c.kind = lane >= 2 && r < 0.42 ? (r < 0.20 ? 'truck' : r < 0.31 ? 'bus' : 'pickup') : r < 0.58 ? 'sedan' : r < 0.80 ? 'suv' : r < 0.90 ? 'hatch' : 'van'; c.col = PAINTS[(Math.random() * PAINTS.length) | 0]; if (c.kind === 'bus') c.col = [0xf0f0ee, 0xd8dce0, 0xe8d8b0][(Math.random() * 3) | 0]; if (c.kind === 'truck') c.col = [0xe8e8e4, 0x3a5a9a, 0x9a2f28, 0x2f6a4a][(Math.random() * 4) | 0]; if (c.kind === 'pickup') c.col = [0xf0f0ee, 0xf0f0ee, 0x2f5fa8, 0xbfc2c4][(Math.random() * 4) | 0]; const [m0, m1] = this.mood[lane], P = PACE[c.kind]; c.hurry = m0 + (m1 - m0) * Math.random(); c.ph = Math.random() * 6.28; c.v0 = (P[0] + (P[1] - P[0]) * c.hurry + (Math.random() - 0.5) * 6) / 3.6; c.v = c.v0; c.g = carKit(c.kind); c.lat = c.want = this.lanes[lane]; c.hold = 3 + Math.random() * 12; c.stun = 0; c.yaw = 0; c.latV = 0; c.blink = 0; c.side = 0; }
   spawn(c, s, init) { for (let t = 0; t < 8; t++) { this.dress(c, (Math.random() * 4) | 0); const q = s + (init ? (Math.random() - 0.5) * 120 : t * 18); if (!this.list.some((o) => o !== c && !o.opp && o.lane === c.lane && Math.abs(o.s - q) < 26)) { c.s = q; return; } } c.s = s + 160; }
   update(dt, car, idx) {
-    const t = this.t, me = t.samples[idx], ps = idx * t.spacing + (car.x - me.x) * me.tx + (car.y - me.y) * me.ty, plat = (car.x - me.x) * me.nx + (car.y - me.y) * me.ny, pv = car.vx * me.tx + car.vy * me.ty, end = (t.N - 1) * t.spacing; this.s = ps; this.time += dt; this.near.length = 0; const cnt = {}; for (const k of KINDS) cnt[k] = 0; let nb = 0, nt = 0;
-    for (const m of Object.values(this.mesh)) m.visible = this.on; this.blink.visible = this.tail.visible = this.on; if (!this.on) return;
+    const t = this.t, me = t.samples[idx], ps = idx * t.spacing + (car.x - me.x) * me.tx + (car.y - me.y) * me.ty, plat = (car.x - me.x) * me.nx + (car.y - me.y) * me.ny, pv = car.vx * me.tx + car.vy * me.ty, end = (t.N - 1) * t.spacing; this.s = ps; this.time += dt; this.near.length = 0; const cnt = {}; for (const k of KINDS) cnt[k] = [0, 0]; let nb = 0;
+    if (!this.on) { for (const l of Object.values(this.mesh)) for (const m of l) m.visible = false; this.blob.visible = false; return; }
     this.bump();
     for (const c of this.list) {
       if (c.opp) {      // 맞은편: 차로를 바꾸지 않고, 앞차가 느리면 뒤에 붙어 간다
@@ -51,12 +51,11 @@ export class Traffic {
       }
       if (c.s < 2 || c.s > end - 2) continue;
       const q = this.at(c.s), lat = c.opp ? t.wallL[q.i] + 0.75 + this.opp[3 - c.lane] : c.lat, dir = c.opp ? -1 : 1, a = Math.atan2(q.ty * dir, q.tx * dir) + c.yaw + (c.side && c.blink <= 0 ? c.side * 0.035 : 0); c.x = q.x + q.nx * lat; c.y = q.y + q.ny * lat; c.psi = a; c.vx = q.tx * c.v * dir + (c.stun > 0 ? q.nx * c.latV : 0); c.vy = q.ty * c.v * dir + (c.stun > 0 ? q.ny * c.latV : 0);
-      this.e.set(0, a, Math.atan(q.sl * dir)); this.q.setFromEuler(this.e); this.p.set(c.x, q.z + 0.01, -c.y); this.M.compose(this.p, this.q, this.one); const m = this.mesh[c.kind], k = cnt[c.kind]++; m.setMatrixAt(k, this.M); m.setColorAt(k, this.c.set(c.col));
-      const put = (im, n, x, y, z) => { const v = this.tmp ||= new THREE.Vector3(); v.set(x, y, z).applyQuaternion(this.q).add(this.p); this.M2 ||= new THREE.Matrix4(); this.M2.compose(v, this.q, this.one); im.setMatrixAt(n, this.M2); };
-      const y = c.kind === 'truck' ? 0.95 : c.kind === 'bus' ? 1.1 : 0.80; if (c.brake && !c.opp) for (const s of [-1, 1]) put(this.tail, nt++, -c.g.L / 2 - 0.05, y, s * (c.g.W / 2 - 0.3));
-      const haz = c.stun > 0; if ((c.side || haz) && this.time * 2.8 % 1 < 0.55) for (const s of haz ? [-1, 1] : [-c.side]) { put(this.blink, nb++, -c.g.L / 2 - 0.06, y, s * (c.g.W / 2 - 0.1)); put(this.blink, nb++, c.g.L / 2 + 0.02, y - 0.1, s * (c.g.W / 2 - 0.1)); }
+      this.e.set(0, a, Math.atan(q.sl * dir)); this.q.setFromEuler(this.e); this.p.set(c.x, q.z + 0.01, -c.y); this.M.compose(this.p, this.q, this.one); const far = Math.abs(c.s - ps), lod = far < NEAR && cnt[c.kind][1] < 14 ? 1 : 0, m = this.mesh[c.kind][lod], k = cnt[c.kind][lod]++; m.setMatrixAt(k, this.M); m.setColorAt(k, this.c.set(c.col));
+      const haz = c.stun > 0, on = (haz || c.side) && this.time * 2.8 % 1 < 0.55; c.roll = (c.roll + c.v * dt / c.g.r) % 6.2832; m.userData.st.setXYZW(k, c.brake && !c.opp ? 1 : 0, on && (haz || c.side > 0) ? 1 : 0, on && (haz || c.side < 0) ? 1 : 0, c.v > 12 ? 100 : c.roll);
+      if (far < 220) { this.pb.set(0, 0.025, 0).applyQuaternion(this.q).add(this.p); this.M.compose(this.pb, this.q, this.sz.set(c.g.L * 1.26, 1, c.g.W * 1.48)); this.blob.setMatrixAt(nb++, this.M); }
     }
-    for (const k of KINDS) { const m = this.mesh[k]; m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } this.blink.count = nb; this.blink.instanceMatrix.needsUpdate = true; this.tail.count = nt; this.tail.instanceMatrix.needsUpdate = true;
+    for (const k of KINDS) for (const e of [0, 1]) { const m = this.mesh[k][e], n = cnt[k][e]; m.count = n; m.visible = n > 0; if (n) for (const a of [m.instanceMatrix, m.instanceColor, m.userData.st]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } } this.blob.count = nb; this.blob.visible = nb > 0; this.blob.instanceMatrix.needsUpdate = true;
   }
   // 다른 차들끼리도 통과하지 않게(25차): 겹치면 무게에 맞춰 서로 밀어내고 속도를 주고받는다. 세게 부딪히면 둘 다 비상등을 켜고 미끄러진다
   bump() {
@@ -86,5 +85,5 @@ export class Traffic {
     return hit;
   }
   dots() { return this.on ? this.list.filter((c) => !c.opp && c.x !== undefined && Math.abs(c.s - this.s) < 500 && c.s > 2).map((c) => ({ x: c.x, y: c.y, psi: c.psi, color: '#9fb0c4' })) : []; }
-  dispose() { for (const m of [...Object.values(this.mesh), this.blink, this.tail]) { this.root.remove(m); m.material.dispose(); m.dispose(); } }
+  dispose() { for (const m of [...Object.values(this.mesh).flat(), this.blob]) { this.root.remove(m); m.dispose(); } this.blob.material.alphaMap.dispose(); this.blob.material.dispose(); }
 }

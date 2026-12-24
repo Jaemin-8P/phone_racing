@@ -69,6 +69,13 @@ export class CarAudio {
     src.start(t);
   }
 
+  // 기어 바꾸는 소리(26차): 수동은 철컥(빠지고 들어가는 소리 두 번), 패들은 짧은 딸깍. vol: 차 안이면 크게
+  gear(stick, vol = 1) {
+    if (!this.ctx) return; const ctx = this.ctx, t = ctx.currentTime, rate = ctx.sampleRate;
+    const knock = (at, freq, q, v, dec) => { const n = Math.floor(rate * dec * 5), b = ctx.createBuffer(1, n, rate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * dec)); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; g.gain.value = v * vol; s.connect(f).connect(g).connect(this.master); s.start(t + at); };
+    if (stick) { knock(0.09, 1500, 1.6, 0.30, 0.008); knock(0.17, 950, 1.4, 0.55, 0.012); knock(0.172, 170, 1.2, 0.60, 0.022); } else { knock(0, 2600, 2.2, 0.28, 0.005); knock(0.012, 420, 1.3, 0.22, 0.012); }
+  }
+
   mute(on) { if (this.ctx) this.master.gain.setTargetAtTime(on ? 0 : 0.6, this.ctx.currentTime, 0.08); }
 
   // slip: 네 바퀴 중 가장 큰 rho(1 = 그립 한계), rough: 거친 노면 0~1, loose: 흙·젖은 길이면 1

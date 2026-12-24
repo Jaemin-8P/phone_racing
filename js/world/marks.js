@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { fuse, at, atE, scatter, rng, hash, clamp, addRibbon, roadZ, textTex } from './kit.js';
 import { ST } from './town.js';
-import { carGeo } from './cars.js';
+import { parkCars } from './cars.js';
 
 const B = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), CY = (r0, r1, h, n = 16, x = 0, y = 0, z = 0) => new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z), SP = (r, a = 20, b = 14, x = 0, y = 0, z = 0) => new THREE.SphereGeometry(r, a, b).translate(x, y, z), PI = Math.PI, m4 = () => new THREE.Matrix4();
 const ring = (R, t, n = 48, x = 0, y = 0, z = 0) => new THREE.TorusGeometry(R, t, 6, n).translate(x, y, z);
@@ -99,7 +99,7 @@ function highway(ctx, put) {
     const W = track.wallR[i], s = S[i], a = tan(i), z = s.z, g = new THREE.Group(), [x, y] = PT(i, -(W + 46)); g.position.set(x, z, -y); g.rotation.y = a; const lot = new THREE.Mesh(new THREE.PlaneGeometry(250, 84).rotateX(-PI / 2), mats.tile({ layer: 2, tint: 0x5f5f61, scale: 0.4, k: 0.5 })); lot.position.y = 0.02; lot.receiveShadow = true; g.add(lot);
     const p = [[B(96, 9, 20, 0, 4.5, 30), 0xe6e2d8], [B(100, 1.0, 26, 0, 9.6, 28), 0x9a4a2c], [B(92, 4.4, 0.4, 0, 2.8, 19.8), 0x27343c], [B(26, 13, 22, -30, 6.5, 30), 0xd8d2c4], [B(28, 0.9, 25, -30, 13.4, 30), 0x7c3c26], [B(34, 0.9, 18, 88, 6.4, 6), 0xf2f2f0], [B(34, 1.3, 0.3, 88, 6.4, -3), 0xd8452e]]; for (const q of [-12, 12]) p.push([B(0.7, 6, 0.7, 88 + q, 3, 6), 0xd0d0d0], [B(1.2, 1.9, 0.9, 88 + q * 0.6, 0.95, 6), 0xc83a30]); for (let q = 0; q < 34; q++) p.push([B(0.13, 0.012, 5.4, -78 + q * 4.2, 0.035, -14), 0xf0f0ec], [B(0.13, 0.012, 5.4, -78 + q * 4.2, 0.035, 4), 0xf0f0ec]); const m = new THREE.Mesh(fuse(p), mats.vcol()); m.castShadow = m.receiveShadow = true; g.add(m);
     const t = textTex(512, 96, [name + '휴게소'], { bg: '#1d5f3a', fg: '#fff', size: 0.68 }), sg = new THREE.Mesh(new THREE.PlaneGeometry(17, 3.2), mats.keepExtra(new THREE.MeshLambertMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: night ? 0.9 : 0.12 }))); sg.position.set(4, 11.6, 17.4); sg.rotation.y = PI; g.add(sg); root.add(g);
-    const cars = []; for (let q = 0; q < 34; q++) for (const zz of [-14, 4]) if (r() < 0.62) cars.push({ m: at(-75.9 + q * 4.2, 0.02, zz, PI / 2 * (r() < 0.5 ? 1 : -1)), c: [0xe4e4e2, 0xbfc2c4, 0x2a2c30, 0x7d8286, 0x9c2a28, 0x274a7c, 0xf0f0ee][(r() * 7) | 0] }); ctx.parked = ctx.parked || []; const im = new THREE.Group(); for (const [k, v] of [['sedan', 0], ['suv', 1], ['van', 2]]) { const l = cars.filter((_, i) => (i * 7 % 5 < 3 ? 0 : i * 7 % 5 < 4 ? 1 : 2) === v); if (l.length) scatter(im, carGeo(k).g, mats.vcol(), l, { cell: 999 }); } g.add(im);
+    const cars = []; for (let q = 0; q < 34; q++) for (const zz of [-14, 4]) if (r() < 0.62) cars.push({ m: at(-75.9 + q * 4.2, 0.02, zz, PI / 2 * (r() < 0.5 ? 1 : -1)), c: [0xe4e4e2, 0xbfc2c4, 0x2a2c30, 0x7d8286, 0x9c2a28, 0x274a7c, 0xf0f0ee][(r() * 7) | 0] }); ctx.parked = ctx.parked || []; const im = new THREE.Group(); parkCars(im, cars, scatter, { cell: 999 }); g.add(im);
     for (let k = -M(135); k <= M(135); k++) clear[-1][ix(i + k)] = 96;
   };
   area(M(60), names[0]); area(track.finishI - M(10), names[1]);

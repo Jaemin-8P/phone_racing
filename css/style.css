@@ -172,3 +172,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .card label.sub { margin-left: 26px; } .card input:disabled { opacity: 0.4; }
 
 .hint.warn { color: #ffd479; } #gpuWarn { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: min(720px, 90vw); display: flex; gap: 12px; align-items: center; background: rgba(60, 42, 10, 0.94); border: 1px solid #c98f2a; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; } #gpuWarn[hidden] { display: none; } #gpuWarn .btn { flex: none; }
+
+/* 손발 카메라: 창 안은 게임이 직접 그린다 */
+#feet { position: absolute; left: 14px; bottom: 14px; width: clamp(150px, 14vw, 250px); aspect-ratio: 10 / 7; border-radius: 10px; box-shadow: 0 0 0 6px #0b0d12; margin: 6px; overflow: hidden; } #feet.stick { width: clamp(220px, 21vw, 380px); aspect-ratio: 15 / 7; } #feet[hidden] { display: none; }

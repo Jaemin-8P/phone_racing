@@ -20,6 +20,7 @@ import { Bot, racingLine, envelope } from './bot.js';
 import { Garage } from './garage.js';
 import { Traffic } from './traffic.js';
 import { Pace, gpuInfo } from './pace.js';
+import { Feet } from './controls.js';
 import { Post } from './post.js';
 import { loadGeo } from './data/geo.js';
 
@@ -30,7 +31,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true };
+const DEFAULTS = { v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, feet: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -275,7 +276,7 @@ function onSetting(k) {
   sync(); showInfo();
 }
 function bindSettings() {
-  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'feet', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
     const el = $('set-' + k);
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
@@ -490,7 +491,7 @@ async function start() {
     placeCar(0.016); world.follow(view.group.position, 1, 0); updateCamera(0.016); world.animate(0, 0.016, camera);
     playing = false;                                     // 재질이 다 준비될 때까지 화면은 '만드는 중'
     await Promise.race([view.ready, new Promise((ok) => setTimeout(ok, 20000))]);
-    if (need || !view.warm) { view.warm = true; $('loadingSub').textContent = '재질 준비하는 중…'; try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 15000))]); } catch (e) { console.warn(e); } }
+    if (need || !view.warm) { view.warm = true; if (settings.feet && view.loaded) makeFeet(); $('loadingSub').textContent = '재질 준비하는 중…'; try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 15000))]); } catch (e) { console.warn(e); } }
     playing = true; pace.start(); restartLap();
     garage.hide(); $('loading').hidden = true; audio.mute(false); audio.rain(world.rainAmt); starting = false; last = performance.now(); acc = 0;
   }
@@ -512,6 +513,10 @@ function saveRecord() {
   if (!playing) return;
   note(`최근 15초 기록 저장됨 · ${recorder.save(`맵=${settings.map} 차=${settings.car} 타이어=${TIRE}`)}`, 3);
 }
+// 손발 카메라(차 안 시점의 왼쪽 아래 창): 페달을 밟는 발, 수동 차는 기어봉까지
+let feet = null, feetOn = false, feetFor = '';
+function makeFeet() { if (feet && feetFor === loadedCar) return; if (feet) feet.dispose(); feet = new Feet(view, loadedCar); feetFor = loadedCar; $('feet').classList.toggle('stick', feet.stick); feet.warm(renderer); }
+function feetCam(dt, inp) { const on = playing && settings.camera === 'cockpit' && settings.feet && view.loaded; if (on !== feetOn) { feetOn = on; $('feet').hidden = !on; } if (on) { makeFeet(); feet.update(dt, car.dir < 0 ? { throttle: inp.brake, brake: inp.throttle } : inp, view.shifter.clutch, !view.shifter.up); } }
 const carColor = '#ffd23f';   // 미니맵의 내 차: 잘 보이게 노란색
 
 function frame(now) {
@@ -570,7 +575,8 @@ function frame(now) {
   updateLap(prevIdx, trackIdx, now / 1000);
 
   placeCar(dt);
-  view.steer(inp.steer * (isFormula() ? 1.6 : 2.2));
+  view.drive(dt, car.gear, car.dir < 0, inp.handbrake); view.steer(inp.steer * (isFormula() ? 1.6 : 2.2));
+  feetCam(dt, inp); if (view.shifter && view.shifter.changed && car.speed > 1) audio.gear(!!view.shifter.stick, settings.camera === 'cockpit' ? 1 : 0.45);
   view.setLights(world.night, inp.brake > 0.05 && car.dir > 0, car.dir < 0);
   if (world.night && headlight) dimForWall(dt);
   view.gauges.update(dt, car, inp);
@@ -655,7 +661,7 @@ function frame(now) {
   world.prerender(renderer, scene, camera);
   view.mirrors.render(renderer, scene, camera, post.on, world.mirrorPass);
   post.render(scene, camera);
-  view.mirrors.overlay(renderer);
+  view.mirrors.overlay(renderer); if (feetOn && feet) feet.render(renderer, $('feet'), scene.environment);
 }
 const vel3 = new THREE.Vector3(), followBuf = { k: 0, e: 0, roomL: 9, roomR: 9 };
 // 주행 라인에서 지금 차와 가장 가까운 지점

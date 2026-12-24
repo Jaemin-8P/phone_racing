@@ -68,6 +68,7 @@
   <div id="note"></div>
   <div id="fps"></div>
   <canvas id="minimap"></canvas>
+  <div id="feet" hidden aria-label="손발 카메라: 페달과 기어봉"></div>
   <div id="result" class="panel" hidden>
     <h2 id="resTitle"></h2><div id="resTime"></div><p id="resBest"></p><div id="resList"></div>
     <div class="resBtns"><button id="resAgain" class="btn primary">다시 달리기 (L)</button><button id="resGarage" class="btn">맵·차 고르기 (G)</button></div>
@@ -190,6 +191,7 @@
     <p class="hint">자동은 운전석 쪽 사이드미러와 룸미러가 딱 들어오는 각도예요. 차마다 앉는 자리와 거울 자리가 달라서 값이 달라요.</p>
     <label><input type="checkbox" id="set-mirrors"> 차 안 거울에 뒤쪽 비추기 (느리면 끄세요)</label>
     <label><input type="checkbox" id="set-mirrorWin"> 화면에 안 들어오는 사이드미러는 가장자리에 작은 창으로</label>
+    <label><input type="checkbox" id="set-feet"> 손발 카메라 (차 안 시점에서 페달 밟는 발과 기어봉 잡는 손을 작은 창으로)</label>
     <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
     <h3>화질</h3>
