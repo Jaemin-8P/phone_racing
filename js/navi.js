@@ -17,8 +17,8 @@ export class Navi {
     this.sx = new Float32Array(n * 2); this.sy = new Float32Array(n * 2); this.ok = new Uint8Array(n);
   }
 
-  // car: { x, y, psi, speed }, idx: 지금 트랙 위치
-  draw(car, idx, dt) {
+  // car: { x, y, psi, speed }, idx: 지금 트랙 위치, turns: 다음 코너 화살표(왼쪽 아래에 작게)
+  draw(car, idx, dt, turns = null) {
     const { g, t, w, h, n, p } = this, N = t.N, open = !!t.open;
     let tx = 0, ty = 0;
     for (const m of [0, 6, 14]) { const k = idx + Math.round(m / t.spacing), s = t.samples[open ? Math.min(N - 1, k) : k % N]; tx += s.tx; ty += s.ty; }
@@ -70,6 +70,7 @@ export class Navi {
     g.beginPath(); g.moveTo(0, -15); g.lineTo(10.5, 11); g.lineTo(0, 5.5); g.lineTo(-10.5, 11); g.closePath();
     g.fillStyle = '#ffd23f'; g.strokeStyle = '#111'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke(); g.fill();
     g.restore();
-    if (open) { const left = (N - 1 - idx) * t.spacing; g.font = '600 12px system-ui, "Malgun Gothic", sans-serif'; g.textAlign = 'right'; g.fillStyle = '#eef0f4'; g.fillText(left > 950 ? `도착까지 ${(left / 1000).toFixed(1)}km` : `도착까지 ${Math.max(0, Math.round(left / 10) * 10)}m`, w - 12, h - 12); }
+    if (turns) turns.draw(g, idx, dt, 8, h - 8);
+    if (open) { const left = (N - 1 - idx) * t.spacing; g.font = '600 12px system-ui, "Malgun Gothic", sans-serif'; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = '#eef0f4'; g.fillText(left > 950 ? `도착까지 ${(left / 1000).toFixed(1)}km` : `도착까지 ${Math.max(0, Math.round(left / 10) * 10)}m`, w - 12, h - 12); }
   }
 }

@@ -59,7 +59,6 @@
   </div>
 
   <canvas id="navi" aria-label="앞길 지도"></canvas>
-  <div id="turns" aria-label="다음 코너 안내"></div>
   <div id="drift" hidden>DRIFT</div>
   <div id="msg"></div>
   <div id="note"></div>
@@ -125,9 +124,10 @@
       <li><b>Shift + 핸들</b>: 평소엔 핸들이 최대치의 절반까지만 꺾여요. Shift를 같이 누르면 끝까지 꺾여서 훨씬 작게 돌아요. 급한 코너, 유턴, 드리프트를 더 안쪽으로 당길 때 쓰세요</li>
       <li><b>게임패드</b>: 연결하면 바로 인식돼요. RT 악셀, LT 브레이크, 왼쪽 스틱 핸들, A 사이드, Y 시점</li>
       <li><b>폰</b>: P를 눌러 QR을 아이폰 카메라로 찍으세요 (같은 와이파이 권장). 맵이나 차를 바꿔도 연결이 유지돼요</li>
+      <li><b>C</b>: 차 안 시점으로 바꿔요. 핸들을 잡은 손, 진짜로 움직이는 계기판, 뒤가 비치는 거울이 보여요. 느리면 설정에서 거울을 끄세요</li>
       <li><b>Q / E</b>: AE86은 팝업 헤드라이트로 왼쪽·오른쪽 윙크를 해요</li>
       <li><b>B</b>: 봇이 한 바퀴 시범을 보여줘요. 처음 가는 맵에서 길을 익힐 때 좋아요</li>
-      <li><b>다음 코너 화살표</b>: 내비 아래에 다음 코너 네 개가 꺾이는 각도 그대로 나와요. 가까워지면 커지고 지나가면 다음 것이 당겨져 와요. 주황색은 급커브예요</li>
+      <li><b>다음 코너 화살표</b>: 내비 안 왼쪽 아래에 다음 코너 세 개가 꺾이는 각도 그대로 작게 나와요. 맨 앞 것은 남은 거리도 나오고, 가까워지면 파랗게(급커브는 주황) 켜져요</li>
       <li><b>산길·고속도로</b>는 출발점과 도착점이 따로 있어요. 도착하면 기록이 나와요. 고속도로에는 다른 차들이 달리니 피해서 가세요</li>
       <li><b>날씨·시간</b>은 차고 아래쪽에서 바꿔요. 비가 오면 실제로 더 미끄러워요</li>
       <li>무리하면 미끄러져요. 왼쪽 아래 타이어 색이 빨개지면 한계를 넘은 거예요</li>
@@ -198,7 +198,8 @@
       뒤가 미끄러지면 앞바퀴가 저절로 미끄러지는 쪽으로 돌아가요(실제 차의 캐스터 효과. 폰·키보드엔 이 손맛이 없어서 대신 넣음).
       셀수록 미끄러짐이 빨리 잡히지만 드리프트 각도는 작아져요. 1단계는 없음, 2단계는 3단계의 절반, 4·5단계는 1.5배·2배.
     </p>
-    <label><input type="checkbox" id="set-navi"> 화면 위쪽에 내비 지도와 다음 코너 화살표 띄우기</label>
+    <label><input type="checkbox" id="set-navi"> 화면 위쪽에 내비 지도 띄우기 (왼쪽 아래에 다음 코너 화살표)</label>
+    <label><input type="checkbox" id="set-cleanHud"> 차 안 시점에서는 화면 표시 줄이기 (G 미터·타이어 숨기고 내비는 작게)</label>
     <label class="range">내비 진하기: 흐리게 <input type="range" id="set-naviAlpha" min="0.2" max="1" step="0.05"> 진하게</label>
     <h3>멀미 방지</h3>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
@@ -215,6 +216,7 @@
     </label>
     <label><input type="checkbox" id="set-shadows"> 그림자</label>
     <label><input type="checkbox" id="set-bloom"> 밤 불빛 번짐 (느리면 끄세요)</label>
+    <label><input type="checkbox" id="set-mirrors"> 차 안 거울에 뒤쪽 비추기 (느리면 끄세요)</label>
     <label class="range">그래픽 스타일
       <select id="set-style">
         <option value="normal">기본</option>

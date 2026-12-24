@@ -1,11 +1,9 @@
 // 차고: 달리기 전에 맵과 차를 고르는 화면. 가운데 차는 진짜 3D(돌려볼 수 있음), 능력치는 봇이 잰 값(js/data/stats.js)
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CARS, CLASSES } from './data/cars.js';
 import { MAPS, MAP_CLASSES, WET } from './data/maps.js';
 import { SPEC, LAPS, LAPS_EVEN } from './data/stats.js';
 import { buildTrack } from './track.js';
-import { buildCar } from './carmodel.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -38,6 +36,11 @@ const YEAR = 2026, now = (m) => (m.yrs || '').includes(String(YEAR)), FILTER = {
 const years = (m) => (now(m) ? `${m.yrs.split('~')[0]}년부터` : m.yrs ? `${m.yrs}년` : '');
 const WX_NAME = { clear: '맑음', fair: '맑고 구름', cloudy: '구름 많음', overcast: '흐림', rainlight: '가랑비', rain: '비', storm: '소나기', haze: '뿌연 하늘', fog: '안개' }, TIME_NAME = { noon: '낮', golden: '늦은 오후', dusk: '해 질 녘', night: '밤' };
 
+// 사진 스튜디오 같은 조명: 천장의 긴 등 세 줄과 양옆의 큰 판이 차체에 길게 비쳐서 곡면이 잘 보인다
+function studio() {
+  const s = new THREE.Scene(), add = (w, h, d, x, y, z, c, k) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) })); m.position.set(x, y, z); s.add(m); };
+  s.background = new THREE.Color(0x0b0d12); for (const z of [-2.6, 0, 2.6]) add(11, 0.1, 0.55, 0, 5.2, z, 0xffffff, 13); add(9, 2.6, 0.1, 0.5, 2.4, -7.5, 0xdfeaff, 1.5); add(9, 2.6, 0.1, -0.5, 2.4, 7.5, 0xffe9d0, 1.1); add(0.1, 2.4, 6, 8.5, 2.2, 0, 0xffffff, 0.9); add(0.1, 2.0, 5, -8.5, 2.0, 0, 0xcfe0ff, 0.9); add(40, 0.1, 40, 0, -0.6, 0, 0x2a2e36, 0.25); return s;
+}
 export class Garage {
   // sel: { map, car }. on: { car(k), map(k), start(), option(k, v) }
   constructor(renderer, sel, settings, on) {
@@ -45,11 +48,11 @@ export class Garage {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x14171d);
     const pm = new THREE.PMREMGenerator(renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.55; pm.dispose();
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.55, metalness: 0.2 })); floor.receiveShadow = true;
+    this.scene.environment = pm.fromScene(studio(), 0.015).texture; this.scene.environmentIntensity = 1; pm.dispose();
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0f1217, roughness: 0.42, metalness: 0.25 })); floor.receiveShadow = true;
     const ring = new THREE.Mesh(new THREE.RingGeometry(3.05, 3.11, 72).rotateX(-Math.PI / 2).translate(0, 0.005, 0), new THREE.MeshBasicMaterial({ color: 0x4cc9f0 }));
-    const key = new THREE.SpotLight(0xffffff, 260, 40, 0.5, 0.8); key.position.set(5, 9, -5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
-    const rim = new THREE.SpotLight(0x9fc4ff, 160, 40, 0.6, 0.9); rim.position.set(-7, 5, 6);
+    const key = new THREE.SpotLight(0xffffff, 170, 40, 0.5, 0.8); key.position.set(5, 9, -5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
+    const rim = new THREE.SpotLight(0x9fc4ff, 90, 40, 0.6, 0.9); rim.position.set(-7, 5, 6);
     this.scene.add(floor, ring, key, key.target, rim, rim.target);
     this.scene.fog = new THREE.Fog(0x14171d, 12, 30);
     this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
@@ -65,10 +68,10 @@ export class Garage {
     for (const [k, c] of Object.entries(MAP_CLASSES)) { const b = el('button', 'tab', c.name); b.dataset.k = k; b.onclick = () => { this.tab = k; this.drawMaps(); }; $('mapTabs').append(b); }
     this.filter = 'all'; for (const [k, [name]] of Object.entries(FILTER)) { const b = el('button', 'chipBtn' + (k === 'all' ? ' on' : ''), name); b.onclick = () => { this.filter = k; document.querySelectorAll('.chipBtn').forEach((c) => c.classList.toggle('on', c === b)); this.drawMaps(); }; $('mapChips').append(b); }
     $('mapFind').oninput = () => this.drawMaps();
-    // 차 목록(부류별)
+    // 차 목록(부류별). 작은 그림은 미리 그려 둔 것(assets/cars/thumbs.webp)에서 자기 줄만 보여 준다
     for (const [cls, c] of Object.entries(CLASSES)) {
       const g = el('div', 'carGroup'); g.style.flexGrow = Object.values(CARS).filter((q) => q.cls === cls).length; g.append(el('div', 'gName', c.name)); const row = el('div', 'gRow');
-      for (const k of Object.keys(CARS)) if (CARS[k].cls === cls) { const b = el('button', 'carCard'); b.dataset.k = k; b.title = CARS[k].name; const cv = el('canvas'); cv.width = 224; cv.height = 104; b.append(cv, el('span', '', CARS[k].short)); b.onclick = () => this.on.car(k); row.append(b); }
+      for (const k of Object.keys(CARS)) if (CARS[k].cls === cls) { const b = el('button', 'carCard'); b.dataset.k = k; b.title = CARS[k].name; const im = el('i', 'carPic'); im.style.backgroundPosition = `0 ${(Object.keys(CARS).indexOf(k) / (Object.keys(CARS).length - 1) * 100).toFixed(3)}%`; b.append(im, el('span', '', CARS[k].short)); b.onclick = () => this.on.car(k); row.append(b); }
       g.append(row); $('carStrip').append(g);
     }
     $('go').onclick = () => this.on.start();
@@ -78,7 +81,6 @@ export class Garage {
     st.addEventListener('pointermove', (e) => { if (this.drag) this.yaw = this.drag[1] + (e.clientX - this.drag[0]) * 0.008; });
     st.addEventListener('pointerup', () => { this.drag = null; });
     this.drawMaps(); this.refresh();
-    this.queue = Object.keys(CARS);
   }
 
   show() { this.open = true; $('garage').hidden = false; $('hud').hidden = true; this.refresh(); }
@@ -136,29 +138,14 @@ export class Garage {
     $('modeRow').classList.toggle('off', c.cls === 'formula'); $('tireRow').classList.toggle('off', !!c.tireFixed); $('evenRow').classList.toggle('off', c.cls === 'formula');
   }
 
-  // 차 목록의 작은 그림: 화면이 멈칫하지 않게 한 프레임에 한 대씩 그린다
-  thumb() {
-    const k = this.queue.shift(); if (!k) { if (this.tr) { this.tr.dispose(); this.tr.forceContextLoss(); this.tr = null; } return; }
-    if (!this.tr) {
-      this.tr = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); this.tr.setSize(224, 104, false); this.tr.toneMapping = THREE.ACESFilmicToneMapping;
-      const pm = new THREE.PMREMGenerator(this.tr); this.tEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    }
-    const s = new THREE.Scene(); s.environment = this.tEnv; const l = new THREE.DirectionalLight(0xffffff, 1.6); l.position.set(3, 6, -5); s.add(l);
-    const v = buildCar(CARS[k], k); v.fakeShadow.visible = false; s.add(v.group);
-    const cam = new THREE.PerspectiveCamera(13.5, 224 / 104, 0.1, 60); cam.position.set(8.6, 2.6, -10); cam.lookAt(0, 0.6, 0); this.tr.render(s, cam);
-    const cv = document.querySelector(`.carCard[data-k="${k}"] canvas`); cv.getContext('2d').drawImage(this.tr.domElement, 0, 0);
-    s.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
-  }
-
   render(dt) {
     if (this.spin) this.yaw += dt * 0.35;
     this.turn.rotation.y = this.yaw;
     const w = innerWidth, h = innerHeight, b = $('stage').getBoundingClientRect();
     // 가운데 빈 칸에 차가 오도록 화면을 비켜서 비춘다
-    const cx = (b.left + b.width / 2) / w * 2 - 1, cy = 1 - (b.top + b.height * 0.56) / h * 2, fit = Math.min(b.width / 760, b.height / 330);
-    this.cam.aspect = w / h; this.cam.fov = 30; this.cam.position.set(0, 2.5, 12.2 * (h / 720) / Math.max(0.45, fit)); this.cam.lookAt(0, 0.62, 0); this.cam.updateProjectionMatrix();
+    const cx = (b.left + b.width / 2) / w * 2 - 1, cy = 1 - (b.top + b.height * 0.60) / h * 2, fit = Math.min(b.width / 760, b.height / 330);
+    this.cam.aspect = w / h; this.cam.fov = 30; this.cam.position.set(0, 2.5, 10.3 * (h / 720) / Math.max(0.45, fit)); this.cam.lookAt(0, 0.62, 0); this.cam.updateProjectionMatrix();
     this.cam.projectionMatrix.elements[8] = -cx; this.cam.projectionMatrix.elements[9] = -cy; this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
     this.r.render(this.scene, this.cam);
-    this.thumb();
   }
 }

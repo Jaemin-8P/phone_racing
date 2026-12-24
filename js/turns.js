@@ -1,6 +1,6 @@
-// 내비 아래의 방향 안내: 다음 코너들을 꺾이는 각도 그대로의 화살표로 순서대로 보여 준다.
-// 가까워지면 맨 앞 것이 커지고, 지나가면 사라지면서 다음 것이 앞으로 당겨진다.
-const SHOW = 4, wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+// 내비 안 왼쪽 아래의 작은 방향 안내: 다음 코너 세 개를 꺾이는 각도 그대로의 화살표로 순서대로 그린다(24차: 화면을 가려서 내비 안으로 줄임).
+// 맨 앞 것에만 거리가 붙고, 지나가면 다음 것이 앞으로 당겨져 온다. 주황은 급커브
+const SHOW = 3, wrapA = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 
 // 길에서 코너 찾기: [{ i0 시작, mid 가장 급한 곳, i1 끝, ang 꺾이는 각도(도, + 왼쪽), R 가장 급한 반지름 }]
 export function findTurns(track) {
@@ -19,30 +19,33 @@ export function findTurns(track) {
   end(); for (const q of out) q.R = 1 / q.m; return out.sort((a, b) => a.i0 - b.i0);
 }
 
-// 각도대로 꺾인 화살표(SVG). 아래에서 올라와서 꺾인다. 150°가 넘으면 U자
+// 각도대로 꺾인 화살표(36×36 칸). 아래에서 올라와서 꺾인다. 150°가 넘으면 U자
 function arrow(ang) {
-  const L = ang > 0, a = Math.min(178, Math.abs(ang)), rad = a * Math.PI / 180, r = a > 120 ? 6.5 : 5, x0 = a > 120 ? 24 : a > 60 ? 21 : 18, P = [[x0, 33]]; let x = x0, y = a > 120 ? 15 : 19, h = 0; P.push([x, y]);
+  const a = Math.min(178, Math.abs(ang)), rad = a * Math.PI / 180, r = a > 120 ? 6.5 : 5, x0 = a > 120 ? 24 : a > 60 ? 21 : 18, P = [[x0, 33]]; let x = x0, y = a > 120 ? 15 : 19, h = 0; P.push([x, y]);
   const n = 10; for (let q = 0; q < n; q++) { h += rad / n; const s = r * rad / n; x -= Math.sin(h - rad / n / 2) * s; y -= Math.cos(h - rad / n / 2) * s; P.push([x, y]); }
-  const len = a > 120 ? 9 : 10; x -= Math.sin(h) * len; y -= Math.cos(h) * len; P.push([x, y]); const dx = -Math.sin(h), dy = -Math.cos(h), tip = [x + dx * 6, y + dy * 6], b = [x - dy * 5.4, y + dx * 5.4], c = [x + dy * 5.4, y - dx * 5.4];
-  const f = (p) => p.map((v) => v.toFixed(1)).join(','); return `<svg viewBox="0 0 36 36"${L ? '' : ' style="transform:scaleX(-1)"'} aria-hidden="true"><polyline points="${P.map(f).join(' ')}" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round"/><polygon points="${f(tip)} ${f(b)} ${f(c)}" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  const len = a > 120 ? 9 : 10; x -= Math.sin(h) * len; y -= Math.cos(h) * len; P.push([x, y]); const dx = -Math.sin(h), dy = -Math.cos(h), line = new Path2D(), head = new Path2D();
+  P.forEach(([u, v], q) => (q ? line.lineTo(u, v) : line.moveTo(u, v))); head.moveTo(x + dx * 6, y + dy * 6); head.lineTo(x - dy * 5.8, y + dx * 5.8); head.lineTo(x + dy * 5.8, y - dx * 5.8); head.closePath();
+  return { line, head, flip: ang < 0 };
 }
-const word = (q) => { const a = Math.abs(q.ang), s = q.ang > 0 ? '좌' : '우'; return a > 145 && q.R < 40 ? `${s} 헤어핀` : a > 100 ? `${s} 크게` : q.R < 30 ? `${s} 급커브` : a < 32 ? `${s} 살짝` : `${s}회전`; };
 
 export class Turns {
-  constructor(el, track) { this.el = el; this.t = track; this.list = findTurns(track); this.next = -1; this.chips = []; el.textContent = ''; }
+  constructor(track) { this.t = track; this.list = findTurns(track); for (const q of this.list) { q.arrow = arrow(q.ang); q.color = q.R < 32 ? '#ff9b52' : '#ffffff'; } this.next = -1; this.slide = 0; this.text = ''; }
   dist(q, idx) { const { N, open, spacing } = this.t, d = q.i0 - idx; return (open ? d : ((d % N) + N) % N) * spacing; }
   // 지금 위치에서 다음 코너 번호. 코너 안에서는 가장 급한 곳을 지날 때까지 그 코너를 보여 준다
   find(idx) { const { N, open } = this.t; let best = -1, bd = 1e9; this.list.forEach((q, k) => { let d = q.mid - idx; if (!open) d = ((d % N) + N) % N; if (d >= 0 && d < bd) { bd = d; best = k; } }); return best; }
-  chip(k) { const q = this.list[k], e = document.createElement('div'); e.className = 'turn'; e.innerHTML = `${arrow(q.ang)}<b></b><span>${word(q)}</span>`; e.dataset.s = q.R < 32 ? 'hard' : q.R < 90 ? 'mid' : 'easy'; return { k, e, b: e.querySelector('b') }; }
-  update(idx) {
-    const L = this.list; if (!L.length) return; const k = this.find(idx), n = Math.min(SHOW, this.t.open ? L.length - Math.max(k, 0) : L.length); if (k < 0) { this.el.textContent = ''; this.chips = []; this.next = -1; return; }
-    if (k !== this.next) {
-      const shift = this.chips.length && this.chips.findIndex((c) => c.k === k);
-      if (shift === 1) { const old = this.chips.shift(); old.e.classList.add('gone'); setTimeout(() => old.e.remove(), 260); }      // 한 칸 당겨 온다
-      else { this.el.textContent = ''; this.chips = []; }
-      while (this.chips.length < n) { const c = this.chip((k + this.chips.length) % L.length); this.chips.push(c); this.el.append(c.e); }
-      this.next = k;
+  // 내비 그림(g) 위에 그린다. (x, y): 왼쪽 아래 모서리
+  draw(g, idx, dt, x, y) {
+    const L = this.list, { N, open } = this.t, k = L.length ? this.find(idx) : -1; if (k < 0) { this.next = -1; this.text = ''; return; }
+    if (k !== this.next) { this.slide = this.next >= 0 && (this.next + 1) % L.length === k ? 1 : 0; this.next = k; } this.slide = Math.max(0, this.slide - dt / 0.28);
+    const n = Math.min(SHOW, open ? L.length - k : L.length), q = L[k], into = ((idx - q.i0) % N + N) % N, inside = open ? idx >= q.i0 : into < ((q.i1 - q.i0) % N + N) % N + 1, d = inside ? 0 : this.dist(q, idx);
+    this.text = inside ? '지금' : d >= 1000 ? `${(d / 1000).toFixed(1)}km` : `${Math.max(5, Math.round(d / 5) * 5)}m`; const near = d < 130, H = 28, W = 72 + (n - 1) * 22, e = this.slide * this.slide * (3 - 2 * this.slide);
+    g.save(); g.translate(x, y - H); g.fillStyle = 'rgba(8,13,22,0.55)'; g.beginPath(); g.roundRect(0, 0, W, H, 9); g.fill();
+    if (near) { g.fillStyle = q.R < 32 ? 'rgba(196,72,34,0.92)' : 'rgba(24,104,214,0.92)'; g.beginPath(); g.roundRect(0, 0, 67, H, 9); g.fill(); }
+    const at = (i) => (i <= 0 ? [2, 2, 24, 1] : [50 + i * 22, 6, 17, 0.8 - i * 0.15]);
+    for (let i = 0; i < n; i++) {
+      const a = at(i), b = at(i + 1), m = a.map((v, z) => v + (b[z] - v) * e), t = L[(k + i) % L.length], c = t.arrow, f = m[2] / 36;
+      g.save(); g.globalAlpha *= m[3]; g.translate(m[0], m[1]); g.scale(f, f); if (c.flip) { g.translate(36, 0); g.scale(-1, 1); } g.strokeStyle = g.fillStyle = i === 0 && near ? '#fff' : t.color; g.lineWidth = i ? 5.6 : 5; g.lineCap = g.lineJoin = 'round'; g.stroke(c.line); g.lineWidth = 1.6; g.fill(c.head); g.stroke(c.head); g.restore();
     }
-    this.chips.forEach((c, i) => { const q = L[c.k], N = this.t.N, inside = i === 0 && (this.t.open ? idx >= q.i0 : ((idx - q.i0) % N + N) % N < ((q.i1 - q.i0) % N + N) % N + 1), d = inside ? 0 : this.dist(q, idx); const txt = inside ? '지금' : d >= 1000 ? `${(d / 1000).toFixed(1)}km` : `${Math.max(5, Math.round(d / 5) * 5)}m`; if (c.txt !== txt) { c.txt = txt; c.b.textContent = txt; } c.e.classList.toggle('now', i === 0 && d < 170); c.e.classList.toggle('first', i === 0); });
+    g.fillStyle = '#fff'; g.font = '700 13px system-ui, "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(this.text, 46, H / 2 + 0.5, 38); g.restore();
   }
 }

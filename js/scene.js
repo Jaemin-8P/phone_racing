@@ -68,6 +68,7 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
     // 자세함 1(기본) ~ 0.4: 느린 그래픽에서 나무·소품이 보이는 거리를 줄인다
     detail(k) { lk = 0.35 + 0.65 * k; if (ctx.uD1) ctx.uD1.value = 60 + 105 * k; lx = 1e9; },
     prerender(r, sc, cam) { if (ctx.mirror) ctx.mirror.render(r, sc, cam); },
+    mirrorPass(on) { if (ctx.mirror) ctx.mirror.uniforms.uMirK.value = on ? 0 : 0.9; },      // 백미러를 그리는 동안은 바닥 반사를 끈다(반사 그림이 앞쪽 카메라 기준이라)
     // 맵을 바꿀 때 메모리 비우기
     dispose() {
       scene.remove(root); const seen = new Set();
