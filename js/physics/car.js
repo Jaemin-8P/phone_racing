@@ -65,10 +65,11 @@ export class Car {
     this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.letGoTimer = 0; this.vHold = null; this.holdOver = 0;
     this.delta = 0; this.counter = 0; this.wantF = 0; this.handsOffT = 0; this.hbRecent = 0; this.liftT = 0; this.escPrev = 0; this.escRate = 0;
     this.latchK = 0; this.turnA = 0;                      // 드리프트 세팅이 들어온 정도(0~1), 회전 보조로 더해진 옆 가속도(m/s²)
+    this.nose = 0; this.noseT = 0; this.latchAge = 0; this.flatT = 0; this.endT = 0; this.hbHold = 0; this.exitT = 9; this.linking = false;   // 드리프트 각도 조절(22차): nose = 차 머리가 가는 방향에서 왼쪽으로 돌아간 각(rad)
     this.clutchSlip = true;
     this.soft = 1; this.looseMu = 1; this.surfMu = 1; this.nf = 1;         // 노면 무른 정도·약한 노면 배율(지난 스텝 평균), 누르는 힘 배율
     this.z = 0; this.vz = 0; this.air = false; this.airTime = 0; this.landing = 0; this.landT = 0; this.gRate = 0;
-    for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
+    for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; w.fx = w.fy = w.fz = w.rho = w.kappa = w.alpha = 0; }
     this.forward = 0; this.lateral = 0; this.speed = 0;
     this.accelLong = 0; this.accelLat = 0;
     this.drifting = false;
@@ -257,22 +258,25 @@ export class Car {
       // 브레이크 밟다 생긴 미끄러짐, 핸들을 안 꺾고 있을 때(톡 치고 놓은 뒤 차가 출렁이는 것) 생긴 미끄러짐은 제외
       // 악셀을 떼지 않고 핸들만 끝까지 꺾은 것도 제외(21차): Shift로 크게 돌 뿐인데 드리프트로 넘어가지 않게. 악셀을 뗐다 다시 밟아야 '일부러'로 본다
       const kick = this.liftT > 0 && speed > 8 && speed < (assists.kickMax ?? 28) && (inp.brake || 0) < 0.1 && Math.abs(want) > (assists.kickIntent ?? 0.7) && thR > pkA * (assists.driftLatch ?? 1.4);
-      if ((inp.handbrake || 0) > 0.3 || kick) { this.driftLatched = true; this.latchTimer = 0; this.letGoTimer = 0; }
+      const hb = (inp.handbrake || 0) > 0.3;
+      if (hb || kick) { if (!this.driftLatched) this.latchAge = 0; this.driftLatched = true; this.flatT = 0; this.endT = 0; }
       else if (this.driftLatched) {
-        // 다시 잠그는 경우: ① 차가 곧게 펴진 채 0.35초 ② 최근에 핸들을 한쪽으로 잡고 있지 않음(놓았거나, 직선에서 방향을 고치려고 좌우로 톡톡 치는 중)
-        // ②는 핸들 값을 0.35초쯤 평균낸 값(wantF)으로 본다. 예전엔 '완전히 놓은 채 0.3초'라서, 코너가 끝나고 톡톡 치면 몇 초씩 미끄러운 채로 휘청거렸다(21차).
-        // 왼쪽 → 오른쪽으로 이어지는 드리프트는 끊기면 안 되니까, 앞길이 지금 꺾는 쪽으로 굽어 있으면(bend, 게임이 알려 준다) 오래 기다리고 직선이면 바로 푼다.
-        const bend = assists.bend, link = bend != null && Math.abs(bend) > 0.008 && Math.sign(bend) === Math.sign(want);
-        const letGo = bend == null ? 0.4 : link ? 0.7 : 0.2;
-        this.latchTimer = thR < pkA * 0.5 ? this.latchTimer + dt : Math.max(0, this.latchTimer - dt);
-        this.letGoTimer = Math.abs(this.wantF) < 0.15 ? this.letGoTimer + dt : Math.max(0, this.letGoTimer - dt);
-        if (this.latchTimer > 0.35 || this.letGoTimer > letGo) this.driftLatched = false;
+        // 드리프트가 끝나는 때(22차): 차 각도가 9° 아래로 펴졌는데 이어 갈 뜻이 없으면 그 자리에서 바로 끝내고 평소 핸들로 돌아간다.
+        // 이어 갈 뜻 = 앞길이 지금 꺾는 쪽으로 굽어 있거나(bend, 게임이 알려 준다: S자 코너) 핸들을 끝까지(Shift) 꺾고 있음.
+        const bend = assists.bend, w = Math.abs(want) > Math.abs(this.wantF) ? want : this.wantF, a = Math.abs(w);      // 키를 톡톡 치는 동안에도 끊기지 않게 최근 평균도 본다
+        this.linking = a > 0.8 || (a > 0.2 && bend != null && Math.abs(bend) > 0.006 && Math.sign(bend) === Math.sign(w));
+        const flat = Math.abs(this.nose) < 0.16;
+        this.flatT = flat ? this.flatT + dt : 0;
+        this.endT = flat && !this.linking && this.latchAge > 0.6 ? this.endT + dt : 0;
+        if (this.endT > 0.06 || this.flatT > 0.9) this.driftLatched = false;
       }
+      this.latchAge += dt;
       if (!this.driftLatched) tcsNow = true;
     } else this.driftLatched = !assists.tcs;
     // 드리프트가 걸려 있는 동안만 드리프트용 그립으로 바뀐다(걸 때 빠르게, 끝날 때는 서서히 돌아와서 차가 튀지 않게)
     const latched = this.driftLatched && !!assists.driftAssist;
-    this.latchK = clamp(this.latchK + (latched ? 1 / 0.12 : -1 / 0.5) * dt, 0, 1);
+    this.latchK = clamp(this.latchK + (latched ? 1 / 0.12 : -1 / 0.3) * dt, 0, 1);
+    this.exitT = latched ? 0 : this.exitT + dt;           // 드리프트가 끝난 뒤 지난 시간
     const tcsSlip = assists.tcs ? 1.05 : (assists.driftStartSlip ?? 1.0);
     // 힘이 아주 센 차(launchCtl): 타이어가 받을 수 있는 만큼까지만 엔진 힘을 미리 줄여 둔다(실제 런치 컨트롤처럼). 헛돈 뒤에 줄이면 늦다.
     if (tcsNow && p.launchCtl && this.dir > 0 && throttle > 0.02) {
@@ -303,7 +307,7 @@ export class Car {
     this.tcsActive = tcsNow && this.tcsCut < 0.97 && inp.throttle > 0.05;
     // 드리프트 보조(TCS를 껐을 때만): 실제 고성능차의 드리프트 모드처럼, 차체가 정해진 각도보다
     // 더 돌아가면 엔진 힘을 줄여 스핀을 막는다. 그 각도 안에서는 악셀을 끝까지 밟아도 된다.
-    if (!assists.tcs && assists.driftAssist && this.dir > 0 && speed > 5) {
+    if (!assists.tcs && assists.driftAssist && !assists.driftCtl && this.dir > 0 && speed > 5) {
       const betaAbs = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
       const lim = assists.driftAngle ?? 0.5;               // 약 29°
       const over = (betaAbs - lim) / 0.15;
@@ -327,7 +331,7 @@ export class Car {
     const escBrake = [0, 0, 0, 0];
     this.escActive = false;
     // 드리프트 모드의 시작 잠금 중에는 ESC도 켜 둔다(escPreLatch): 잠금이 풀리기 전엔 그립 모드처럼 안정적으로
-    const escOn = assists.esc || (assists.escPreLatch && assists.driftStart && !this.driftLatched);
+    const escOn = assists.esc || (assists.escPreLatch && assists.driftStart && !this.driftLatched && this.exitT > 0.5);      // 드리프트가 막 끝난 0.5초는 각도 조절 보조가 펴 주고 있어서 ESC가 끼어들지 않는다
     if (!escOn) { this.escPrev = 0; this.escRate = 0; }
     if (escOn && this.dir > 0 && speed > 4) {
       const uu2 = Math.max(Math.abs(u), 1);
@@ -400,7 +404,8 @@ export class Car {
     }
     const reflected = this.clutchSlip ? 0 : p.engineInertia * ratio * ratio / drivenWheels.length;
 
-    // 사이드를 계속 당기고 있어도 차가 많이 돌아가면 저절로 풀린다(뒤가 다시 버텨서 스핀으로 안 이어지게, 21차)
+    // 그립 모드: 사이드를 계속 당기고 있어도 차가 많이 돌아가면 저절로 풀린다(뒤가 다시 버텨서 스핀으로 안 이어지게).
+    // 드리프트 모드는 당기는 만큼 그대로 돌아간다(22차)
     const slideAbs = Math.abs(Math.atan2(v, Math.max(Math.abs(u), 1)));
     const hbKeep = speed > 5 && u > 0 ? clamp(1 - (slideAbs - (assists.hbAngle ?? 0.35)) / 0.3, 0, 1) : 1;
 
@@ -489,6 +494,7 @@ export class Car {
     let FxW = Fx * cos - Fy * sin;
     let FyW = Fx * sin + Fy * cos;
     if (ground && !this.air) { FxW -= m * G * gx; FyW -= m * G * gy; }     // 비탈: 중력이 내리막 쪽으로 끈다
+    const v0 = speed;
     this.vx += FxW / m * dt;
     this.vy += FyW / m * dt;
     // 드리프트 추진 보조(게임용, 실제 물리 아님): 드리프트 보조가 켜져 있고 옆으로 미끄러지는 동안
@@ -509,7 +515,9 @@ export class Car {
       this.vx -= this.vx / speed * a; this.vy -= this.vy / speed * a;
     }
     this.r += Mz / this.Iz * dt;
-    this.turnAssist(dt, want, u, v, speed, assists, (FyW * this.vx - FxW * this.vy) / m);
+    const pathK = (FyW * this.vx - FxW * this.vy) / m;
+    this.turnAssist(dt, want, u, v, speed, assists, pathK);
+    this.driftControl(dt, want, inp, u, v, speed, v0, assists, pathK);
     this.psi += this.r * dt;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
@@ -570,10 +578,51 @@ export class Car {
       this.vx = vx * c - this.vy * s; this.vy = vx * s + this.vy * c; this.psi += turn;
       this.turnA = a * side;
     }
-    const lim = assists.spinAngle ?? 0.4, over = clamp((Math.abs(beta) - lim) / 0.35, 0, 1) * clamp((speed - 3) / 3, 0, 1);
+    if (assists.driftCtl && this.driftLatched) return;                                          // 드리프트 중 각도는 driftControl이 맡는다
+    const lim = (assists.spinAngle ?? 0.4) + (this.hbRecent > 0.6 ? 0.45 : 0), over = clamp((Math.abs(beta) - lim) / 0.35, 0, 1) * clamp((speed - 3) / 3, 0, 1);
     if (over > 0) {
       const wPath = pathK / (speed * speed), grow = Math.sign(beta) * (wPath - this.r);        // + 면 차체 각도가 커지는 중
       if (grow > 0) this.r += (wPath - this.r) * over * Math.min(1, dt * 18);
+    }
+  }
+
+  // 드리프트 각도 조절(22차, 게임용 보조): 핸들을 꺾은 만큼 차 머리가 안쪽으로 더 돌아간다.
+  // 키보드 기본(절반)이면 약 35°, 끝까지(Shift) 꺾으면 약 65°, 사이드를 같이 당기면 거기서 더 돌아간다(끝까지 꺾은 채 계속 당기면 한 바퀴 돌 수도 있다).
+  // 핸들을 놓으면 펴지고, 반대로 꺾으면 더 빨리 펴진다. 타이어 힘만으로는 '꺾고 있으면 끝없이 돌거나, 저절로 펴지거나' 둘 중 하나라서
+  // 플레이어가 원하는 각도를 유지할 수 없었다. 그래서 차가 도는 빠르기(r)를 '원하는 각도로 가는 빠르기'에 맞춰 준다.
+  driftControl(dt, want, inp, u, v, speed, v0, assists, pathK) {
+    const B = speed > 2 ? Math.atan2(-v, u) : 0;                       // + : 차 머리가 가는 방향보다 왼쪽
+    this.nose = B;
+    if (!assists.driftCtl || this.latchK <= 0 || this.dir < 0 || this.air || speed < 3) { this.noseT = 0; return; }      // 느릴 때(벽에 박아 멈춘 때 포함)는 쉰다: 0으로 나누지 않게
+    const on = this.driftLatched, hb = on && (inp.handbrake || 0) > 0.3, Ba = Math.abs(B);
+    // 안쪽으로 잡고 있던 핸들을 잠깐 놓아도 각도가 뚝 떨어지지 않게, 최근 평균(약 0.35초)을 같이 쓴다 → 키보드로 톡톡 쳐서 각도를 조절할 수 있다
+    if (want * B >= 0 && this.wantF * B > 0 && Math.abs(this.wantF) * 0.9 > Math.abs(want)) want = this.wantF * 0.9;
+    const a = Math.abs(want);
+    this.hbHold = hb ? this.hbHold + dt : 0;
+    const base = assists.driftBase, max = assists.driftMax;
+    let T = !on || a < 0.12 ? 0 : Math.sign(want) * (a < 0.5 ? base * (a - 0.12) / 0.38 : base + (max - base) * (a - 0.5) / 0.5) * (0.72 + 0.28 * inp.throttle);
+    const against = want * B < 0 && a > 0.12 && Ba > 0.05;
+    if (against && !this.linking) T = 0;                               // 반대로 꺾으면 일단 편다. 이어 갈 뜻이 있을 때만 반대쪽 드리프트로 넘어간다
+    if (hb) { const s = a > 0.12 ? Math.sign(want) : Ba > 0.1 ? Math.sign(B) : 0; T += s * (0.6 + (a > 0.8 ? Math.max(0, this.hbHold - 0.7) * 2 : 0)); }
+    this.noseT = T;
+    // 각도를 바꾸는 빠르기(rad/s). 핸들을 놓으면 처음엔 천천히(키를 톡톡 쳐서 각도를 조절할 수 있게), 계속 놓고 있으면 빠르게 편다
+    const grow = T * B >= 0 && Math.abs(T) > Ba;
+    const top = grow ? (hb ? 2.6 : 1.5 + 0.7 * clamp((a - 0.5) / 0.5, 0, 1)) : against ? 2.4 + a : a > 0.12 ? 1.7 : 0.6 + 1.7 * clamp((this.handsOffT - 0.05) / 0.25, 0, 1);
+    const turn = clamp((T - B) * (grow ? 3.5 : 5), -top, top);
+    const k = this.latchK * clamp((speed - 3) / 3, 0, 1) * clamp((2.0 - Ba) / 0.3, 0, 1);   // 115° 넘게 돌면 그냥 스핀
+    this.r += clamp((pathK / (speed * speed) + turn - this.r) * 10, -14, 14) * k * dt;
+    // 반대로 꺾었는데 뒤가 다시 붙으면서 한동안 원래 방향으로 계속 휘어 나가면 '핸들이 안 먹는' 느낌이 난다. 가는 길도 꺾은 쪽으로 바로 돌려 준다
+    if (against) {
+      const road = Math.min(1, this.surfMu * this.looseMu), need = Math.sign(want) * (Math.sign(want) * (2 + 6 * a) * road - pathK / speed);
+      if (need > 0) {
+        const t = Math.min(need, 14) * 0.8 * k * clamp((Ba - 0.05) / 0.15, 0, 1) / speed * Math.sign(want) * dt, c = Math.cos(t), s = Math.sin(t), vx = this.vx;
+        this.vx = vx * c - this.vy * s; this.vy = vx * s + this.vy * c; this.psi += t;
+      }
+    }
+    // 큰 각도로 미끄러지면 타이어가 차를 세우듯 붙잡는다. 악셀을 밟고 있으면 속도가 한꺼번에 빠지지 않게 손실에 한도를 둔다
+    if (!hb && (inp.brake || 0) < 0.1 && inp.throttle > 0.1 && v0 > 5) {
+      const now = Math.hypot(this.vx, this.vy), loss = (v0 - now) / dt, lim = 0.5 + 1.2 * clamp((Ba - 0.6) / 0.6, 0, 1) + (1 - inp.throttle) * 6;
+      if (loss > lim && now > 1) { const f = (v0 - lim * dt) / now; this.vx += this.vx * (f - 1) * k; this.vy += this.vy * (f - 1) * k; }
     }
   }
 

@@ -50,9 +50,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #thrFill { height: 100%; width: 0; background: var(--good); }
 #brkFill { height: 100%; width: 0; background: var(--bad); }
 
-#drift { position: absolute; top: max(26%, 184px); left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
-  letter-spacing: 0.2em; color: #ffd166; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
-#msg { position: absolute; top: max(34%, 236px); left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
+#drift { position: absolute; top: 282px; white-space: nowrap; font-variant-numeric: tabular-nums; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
+  letter-spacing: 0.08em; color: #ffd166; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
+#msg { position: absolute; top: 332px; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 #fps { position: absolute; top: 60px; right: 18px; font-size: 11px; color: var(--dim); }
 #help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--dim);
@@ -81,7 +81,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .badge[hidden] { display: none; }
 
 #minimap { position: absolute; top: 76px; right: 16px; background: var(--panel); border-radius: 12px; pointer-events: none; }
-#note { position: absolute; top: max(20%, 142px); left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
+#note { position: absolute; top: 246px; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
 #note:empty { display: none; }
 .hint { margin: -2px 0 10px 26px; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .key { font-size: 11px; color: var(--dim); margin-left: 6px; }
@@ -91,14 +91,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #gPeak { font-size: 13px; font-weight: 700; margin-top: 2px; }
 .gLabel { font-size: 10px; color: var(--dim); margin-top: 2px; }
 
-#corner { top: 66px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 16px 6px 10px; border-width: 2px; }
-#corner[hidden] { display: none; }
-#corner .cArrow { display: flex; }
-#corner .cMain { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; }
-#corner .cTip { font-size: 13px; font-weight: 700; white-space: nowrap; }
-#corner[data-state="good"] { border-color: var(--good); } #corner[data-state="good"] .cTip, #corner[data-state="good"] .cArrow { color: var(--good); }
-#corner[data-state="fast"] { border-color: var(--bad); } #corner[data-state="fast"] .cTip, #corner[data-state="fast"] .cArrow { color: var(--bad); }
-#corner[data-state="slow"] { border-color: var(--accent); } #corner[data-state="slow"] .cTip, #corner[data-state="slow"] .cArrow { color: var(--accent); }
+#navi { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); pointer-events: none; border-radius: 16px; }
+#navi[hidden] { display: none; }
 
 #where { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
 

@@ -16,7 +16,7 @@ import { PhoneLink } from './net.js';
 import { Minimap } from './minimap.js';
 import { Recorder } from './recorder.js';
 import { SkidMarks, Smoke, GMeter, RaceLine } from './effects.js';
-import { DriftTable, CornerHint } from './corners.js';
+import { Navi } from './navi.js';
 import { Bot, racingLine, envelope } from './bot.js';
 import { Garage } from './garage.js';
 
@@ -27,7 +27,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { mode: 'grip', tires: 'semi', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, cornerHint: true, line: 'corner', map: 'practice', car: 'mx5', even: false, modeBy: null };
+const DEFAULTS = { mode: 'grip', tires: 'semi', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, navi: true, naviAlpha: 0.65, line: 'corner', map: 'practice', car: 'mx5', even: false, modeBy: null };
 const settings = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem('pr-settings') || '{}');
@@ -62,10 +62,10 @@ addEventListener('resize', () => {
 });
 
 // ── 지금 고른 맵과 차. 맵·차를 바꿔도 페이지를 새로 열지 않아서 폰 연결이 끊기지 않는다
-let track = null, world = null, minimap = null, cornerHint = null, loadedMap = null;
+let track = null, world = null, minimap = null, navi = null, loadedMap = null;
 let baseCar = null, params = null, car = null, view = null, loadedCar = null;
 let bot = null, botKey = '', raceLine = null, autopilot = false, headlight = null;
-let trackIdx = 0, playing = false, paused = false, gScale = 2;
+let trackIdx = 0, goodIdx = 0, playing = false, paused = false, gScale = 2;
 
 const isFormula = () => CARS[settings.car].cls === 'formula';
 const driftMode = () => settings.mode === 'drift' && !isFormula();       // 포뮬러는 그립 모드만
@@ -87,7 +87,7 @@ function loadMap(key) {
   track = buildTrack(MAPS[key]);
   world = buildWorld(scene, track, renderer);
   minimap = new Minimap($('minimap'), track);
-  cornerHint = new CornerHint($('corner'), track);
+  navi = new Navi($('navi'), track);
   skids.clear(); loadedMap = key; botKey = '';
 }
 
@@ -96,7 +96,7 @@ function loadCar(key) {
   if (loadedCar === key) return;
   if (view) { view.group.removeFromParent(); view.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); }); }
   view = buildCar(CARS[key], key);
-  loadedCar = key; headlight = null;
+  loadedCar = key; headlight = null; tellPhone();
   const v = view, url = CARS[key].model || `assets/cars/${key}.glb`;     // 3D 모델 파일이 있으면 그걸로 바꾼다
   fetch(url, { method: 'HEAD' })
     .then((r) => (r.ok ? loadCarModel(url, CARS[key], v) : null))
@@ -112,7 +112,6 @@ function applySetup() {
   if (car) { const o = car; car = new Car(params); Object.assign(car, { x: o.x, y: o.y, psi: o.psi, vx: o.vx, vy: o.vy, r: o.r, z: o.z, gear: Math.min(o.gear, params.gears.length) }); car.wheels.forEach((w) => { w.omega = o.forward / params.wheelRadius; }); } else car = new Car(params);
   const top = params.tire.mu * 0.87 * (1 + 0.6 * (params.ClA || 0) * 3600 / (car.mass * 9.81)) + (params.turn || 0) / 9.81;       // 시속 216km에서의 한계 + 회전 보조 → G 미터 눈금
   gScale = [2, 3, 4, 6, 8].find((g) => g >= top) || 8;
-  driftTable.reset(params, assistsNow(true));
   botKey = '';
   audio.setCar(params.sound);
 }
@@ -141,7 +140,7 @@ function updateKeyboard(dt, speed) {
   keyboardStep(kb, {
     up: keys.ArrowUp || keys.KeyW, down: keys.ArrowDown || keys.KeyS, left: keys.ArrowLeft || keys.KeyA, right: keys.ArrowRight || keys.KeyD,
     space: keys.Space, shift: keys.ShiftLeft || keys.ShiftRight,
-  }, dt, speed);
+  }, dt, speed, !!car && car.driftLatched && driftMode());
 }
 // 폰·패드 핸들: 최대 각도가 커진 만큼(21차) 가운데 근처는 예전처럼 섬세하게, 많이 기울일수록 크게 꺾이도록 휜 곡선
 const curve = (x, k) => Math.sign(x) * Math.pow(Math.abs(x), k);
@@ -182,12 +181,16 @@ phone = new PhoneLink({
     $('qr').innerHTML = phone.qrImgTag ? phone.qrImgTag() : '';
     for (const id of ['btnPhone', 'gPhone']) $(id).textContent = cls === 'ok' ? '폰 연결됨 (P)' : '폰 연결 (P)';
   },
-  onCamera: () => toggleCamera(),
   onReset: recover,
-  onMark: () => saveRecord(),
   onLap: () => restartLap(),
   onMode: () => toggleMode(),
+  onWink: () => wink('l'),
+  onOpen: () => tellPhone(),
 });
+
+// 팝업 헤드라이트가 달린 차(AE86): Q 왼쪽 윙크, E 오른쪽 윙크
+function wink(side) { if (view && view.popup) view.popup.wink(side); }
+const tellPhone = () => phone.send && phone.send({ type: 'car', wink: !!(view && view.popup) });      // 폰의 윙크 버튼은 그런 차일 때만 보인다
 
 function toggleCamera() {
   settings.camera = settings.camera === 'chase' ? 'cockpit' : 'chase';
@@ -204,6 +207,7 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyP') togglePanel('phonePanel');
   if (e.code === 'Escape') togglePanel('settings');
+  if (e.code === 'KeyQ' || e.code === 'KeyE') wink(e.code === 'KeyQ' ? 'l' : 'r');
   if (!playing) { if (e.code === 'Enter' && $('phonePanel').hidden && $('settings').hidden && $('helpPanel').hidden) { e.preventDefault(); start(); } return; }
   if (e.code === 'KeyC') toggleCamera();
   if (e.code === 'KeyR') recover();
@@ -231,17 +235,16 @@ function onSetting(k) {
   if (k === 'mode') settings.modeBy[CARS[settings.car].cls] = settings.mode;
   save(); applyGraphics();
   if (k === 'tires' || k === 'even') { applySetup(); loadBest(); }
-  if (k === 'speedSteer' || k === 'counterLevel') driftTable.reset(params, assistsNow(true));
   if (k === 'line' && settings.line === 'off' && raceLine) raceLine.mesh.visible = false;
   sync(); showInfo();
 }
 function bindSettings() {
-  for (const k of ['speedSteer', 'comfort', 'shadows', 'cornerHint']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi']) {
     const el = $('set-' + k);
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
   }
-  for (const k of ['rail', 'fov', 'counterLevel']) {
+  for (const k of ['rail', 'fov', 'counterLevel', 'naviAlpha']) {
     const el = $('set-' + k);
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('input', () => { settings[k] = Number(el.value); onSetting(k); });
@@ -251,6 +254,14 @@ function bindSettings() {
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.value; onSetting(k); el.blur(); });
   }
+  // 포뮬러는 그립 모드·전용 타이어로만 달린다: 차고와 똑같이 주행 중 설정 창에서도 잠근다(22차)
+  syncers.push(() => {
+    const f = isFormula(), fixed = !!CARS[settings.car].tireFixed;
+    $('set-mode').disabled = f; $('set-tires').disabled = fixed; $('lockNote').hidden = !f;
+    if (f) $('set-mode').value = 'grip';
+    if (fixed) $('set-tires').value = 'fixed';
+  });
+  syncers.push(() => { $('navi').hidden = !settings.navi; $('navi').style.opacity = settings.naviAlpha; });
   const ev = $('g-even');
   syncers.push(() => { ev.value = settings.even ? 'even' : 'real'; });
   ev.addEventListener('change', () => { settings.even = ev.value === 'even'; onSetting('even'); ev.blur(); });
@@ -285,10 +296,7 @@ function restartLap() {
   lap.timing = false; lap.halfway = false;
 }
 
-// 추천 드리프트 속도 표: 차·타이어·보정 설정이 바뀌면 다시 계산(한 프레임에 한 속도씩)
-const driftTable = new DriftTable(CARS[settings.car], {});
-
-// 봇: 가장 빠른 길과 코너 속도를 계산(주행 라인·추천 속도·시범 주행에 같이 쓴다)
+// 봇: 가장 빠른 길과 코너 속도를 계산(주행 라인·시범 주행에 같이 쓴다)
 function needBot() {
   const key = `${loadedMap}|${settings.car}|${settings.tires}|${evenOn()}`;
   if (botKey === key) return bot;
@@ -429,7 +437,7 @@ function start() {
     applySetup(); applyGraphics(); showInfo(); loadBest();
     lap.last = null; $('where').textContent = `${MAPS[settings.map].name} · ${CARS[settings.car].short}`;
     playing = true; restartLap(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
-    if (settings.line !== 'off' || (settings.cornerHint && !driftMode())) needBot();
+    if (settings.line !== 'off' && !driftMode()) needBot();
     renderer.compile(scene, camera);                     // 첫 장면에서 멈칫하지 않게 재질을 미리 준비
     garage.hide(); $('loading').hidden = true; audio.mute(false); starting = false; last = performance.now(); acc = 0;
   }, need ? 60 : 0);
@@ -443,7 +451,7 @@ const LOOSE = { dirt: 0xb08a58, gravel: 0xb5a583, shoulder: 0x9a8662, grass: 0x8
 // ── 메인 루프
 const STEP = 1 / 1000;
 let acc = 0, last = performance.now(), rough = 0;
-let fpsTime = 0, fpsFrames = 0, hudTimer = 0, tableTick = 0;
+let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
 const recorder = new Recorder();
 function saveRecord() {
   if (!playing) return;
@@ -456,6 +464,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   readGamepad(now);
+  if (view.popup) view.popup.update(dt);
   if (!playing) { renderer.toneMappingExposure = 1; garage.render(dt); return; }
   if (paused) { renderer.toneMappingExposure = world.exposure; renderer.render(scene, camera); return; }   // 개발용 멈춤
   updateKeyboard(dt, car.speed);
@@ -471,9 +480,9 @@ function frame(now) {
   const drift = driftMode() && !autopilot;
   const assists = assistsNow(drift);
   if (drift) assists.bend = track.bend(trackIdx, Math.max(15, car.speed * 0.7));      // 앞길이 굽는 방향(드리프트를 이어 갈지 풀지)
-  if (drift && !driftTable.ready && now - tableTick > 60) { tableTick = now; driftTable.tick(); }
 
-  trackIdx = track.nearest(car.x, car.y, trackIdx);
+  if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) resetToTrack(goodIdx);      // 계산이 깨지면 멈추지 말고 길 위로 되돌린다
+  trackIdx = goodIdx = track.nearest(car.x, car.y, trackIdx);
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
   const ground = track.hilly ? (x, y, o) => track.groundAt(trackIdx, x, y, o) : undefined;
   acc += dt;
@@ -482,6 +491,7 @@ function frame(now) {
   while (acc >= STEP && n < 120) {
     const wasAir = car.air;
     car.step(STEP, inp, assists, surf, ground);
+    if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) { resetToTrack(goodIdx); acc = 0; break; }
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
     acc -= STEP; n++;
@@ -509,6 +519,7 @@ function frame(now) {
 
   // HUD
   minimap.draw([{ x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
+  if (settings.navi) navi.draw(car, trackIdx, dt);
   recorder.push(dt, car, inp, autopilot ? 'bot' : usePhone ? 'phone' : usePad ? 'pad' : 'keyboard', assists, trackIdx);
   // 미끄러짐 표시: 그립 한계(rho 1)를 넘은 만큼 자국, 많이 넘으면 연기. 흙길은 달리기만 해도 먼지
   {
@@ -534,7 +545,7 @@ function frame(now) {
   if (helpTime > 0) { helpTime -= dt; if (helpTime <= 0) $('help').classList.add('gone'); }     // 조작 안내는 잠깐만(H로 다시)
   if (noteTimer > 0) { noteTimer -= dt; if (noteTimer <= 0) $('note').textContent = ''; }
   hudTimer += dt;
-  $('speed').textContent = Math.round(Math.abs(car.forward) * 3.6);
+  $('speed').textContent = Math.round(car.speed * 3.6);                    // 옆으로 미끄러질 때도 실제로 가는 빠르기
   $('gear').textContent = car.dir < 0 ? 'R' : params.ev ? 'D' : car.gear;
   $('rpmFill').style.width = `${clamp(car.rpm / params.redline, 0, 1) * 100}%`;
   $('rpmFill').style.background = !params.ev && car.rpm > params.redline * 0.92 ? '#ff5c6c' : '#4cc9f0';
@@ -554,10 +565,11 @@ function frame(now) {
     $('assistAbs').classList.toggle('active', car.absActive);   // 지금 개입 중이면 노랗게
     $('assistTcs').classList.toggle('active', car.tcsActive);
     $('assistDrift').hidden = !drift;                                  // 드리프트 모드면 TCS 대신 표시
-    $('assistDrift').classList.toggle('active', car.driftActive);
+    $('assistDrift').classList.toggle('active', car.driftLatched);
     $('assistDrift').textContent = car.driftLatched ? 'DRIFT' : 'DRIFT 잠금';
-    $('drift').hidden = !car.drifting;
-    if (settings.cornerHint && car.dir > 0) cornerHint.update(trackIdx, Math.abs(car.forward) * 3.6, driftTable, drift && !driftTable.none ? null : needBot().plan); else $('corner').hidden = true;
+    const ang = car.speed > 4 ? Math.abs(Math.atan2(car.lateral, car.forward)) * 57.3 : 0;      // 차 머리가 가는 방향에서 돌아간 각도
+    $('drift').hidden = !car.drifting || ang < 10;
+    $('drift').textContent = `DRIFT ${Math.round(ang)}°`;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.half + 40;
     $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';
   }
@@ -594,7 +606,7 @@ requestAnimationFrame(frame);
 // 개발·테스트용
 window.__game = {
   get car() { return car; }, get track() { return track; }, get params() { return params; }, get world() { return world; }, get lap() { return lap; }, get playing() { return playing; }, get bot() { return bot; },
-  settings, keys, skids, driftTable, renderer, scene, garage,
+  settings, keys, skids, renderer, scene, garage, get view() { return view; }, get phone() { return phone; },
   pick(map, carKey, extra = {}) { Object.assign(settings, extra); if (map) settings.map = map; if (carKey && carKey !== settings.car) { settings.car = carKey; loadCar(carKey); garage.setCarView(view); } applySetup(); sync(); showInfo(); garage.refresh(); },
   start, openGarage, toggleBot, get paused() { return paused; }, set paused(v) { paused = v; },
   place(i, kmh = 0) { resetToTrack(i); const v = kmh / 3.6; car.vx = Math.cos(car.psi) * v; car.vy = Math.sin(car.psi) * v; for (const w of car.wheels) w.omega = v / params.wheelRadius; let g = 1; while (g < params.gears.length && v / params.wheelRadius * params.gears[g - 1] * params.finalDrive * 9.55 > params.redline * 0.85) g++; car.gear = g; },

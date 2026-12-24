@@ -17,7 +17,9 @@ export function makeAssists(drift, p, o = {}) {
     // 대신 회전 보조로 코너 안쪽으로 더 휘게 한다. LSD 조금 더 잠금, 4륜차는 힘을 뒤로 더 보냄
     frontGrip: drift ? 1.0 / (p.gripUp ?? 1) : 1, rearGrip: drift ? (p.driftRear?.[o.tires] ?? 0.96) / (p.gripUp ?? 1) : 1,
     driftTurn: drift ? p.driftTurn ?? 8 : 0, lsdLock: drift ? 1.5 : 1, maxSteer: drift ? (race ? 0.75 : 1.0) : undefined,
-    spinAngle: drift ? 0.66 : 0.4, hbAngle: drift ? 0.5 : 0.35,      // 스핀 방지가 시작되는 차체 각도, 사이드가 저절로 풀리기 시작하는 각도
+    // 드리프트 각도(22차): 핸들을 꺾은 만큼 차 머리가 더 돌아간다. 절반이면 driftBase, 끝까지면 driftMax(rad). 사이드를 당기면 더.
+    driftCtl: drift, driftBase: (p.driftBase ?? 35) / 57.3, driftMax: (p.driftMax ?? 65) / 57.3,
+    spinAngle: 0.4, hbAngle: drift ? 9 : 0.7,   // 스핀 방지가 시작되는 차체 각도(드리프트 중에는 쉼), 사이드가 저절로 풀리기 시작하는 각도
     rearSplit: drift ? p.driftSplit : undefined,
     driftAngle: p.driftAngle,
     speedSteer: o.speedSteer ?? true,

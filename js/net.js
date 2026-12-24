@@ -3,13 +3,13 @@ const PREFIX = 'phoneracer-v1-';                     // controller.html과 같�
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export class PhoneLink {
-  constructor({ onStatus, onCamera, onReset, onMark, onLap, onMode }) {
+  constructor({ onStatus, onReset, onLap, onMode, onWink, onOpen }) {
     this.onStatus = onStatus || (() => {});
-    this.onCamera = onCamera || (() => {});
     this.onReset = onReset || (() => {});
-    this.onMark = onMark || (() => {});
     this.onLap = onLap || (() => {});
     this.onMode = onMode || (() => {});
+    this.onWink = onWink || (() => {});
+    this.onOpen = onOpen || (() => {});
     this.state = { s: 0, t: 0, b: 0, h: 0 };
     this.last = 0;          // 마지막으로 입력을 받은 시각(ms)
     this.rtt = null;
@@ -22,6 +22,8 @@ export class PhoneLink {
   }
 
   get active() { return this.conn && this.conn.open && performance.now() - this.last < 500; }
+
+  send(o) { if (this.conn && this.conn.open) this.conn.send(o); }
 
   start() {
     let code = '';
@@ -40,7 +42,7 @@ export class PhoneLink {
         return;
       }
       this.conn = c;
-      c.on('open', () => this.onStatus('폰 연결됨', 'ok'));
+      c.on('open', () => { this.onStatus('폰 연결됨', 'ok'); this.onOpen(); });
       c.on('data', (d) => {
         if (!d || typeof d !== 'object') return;
         if (d.type === 'in') {
@@ -48,11 +50,10 @@ export class PhoneLink {
           this.state.s = n(d.s, -1, 1); this.state.t = n(d.t, 0, 1);
           this.state.b = n(d.b, 0, 1); this.state.h = n(d.h, 0, 1);
           this.last = performance.now();
-        } else if (d.type === 'cam') this.onCamera();
-        else if (d.type === 'reset') this.onReset();
-        else if (d.type === 'mark') this.onMark();
+        } else if (d.type === 'reset') this.onReset();
         else if (d.type === 'lap') this.onLap();
         else if (d.type === 'mode') this.onMode();
+        else if (d.type === 'wink') this.onWink();
         else if (d.type === 'pong') {
           const r = performance.now() - (typeof d.t === 'number' ? d.t : performance.now());
           this.rtt = this.rtt === null ? r : this.rtt * 0.8 + r * 0.2;

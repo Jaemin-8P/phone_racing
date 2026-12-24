@@ -54,12 +54,22 @@ if (!formula) {
   // 6) 드리프트 모드에서 풀악셀+핸들만으로는 드리프트가 안 걸리는지(15차)
   { let m = 0, latched = false; for (const tires of ['semi', 'street']) for (const v of [0, 30, 50]) for (const shift of [0, 1]) run(v, 3, (t) => ({ up: 1, left: t > 0.2, shift }), { drift: true, tires, each: (t, c) => { if (c.speed > 3 && !shift) m = Math.max(m, rear(c)); latched = latched || c.driftLatched; } });
     add('드리프트 모드 풀악셀+핸들만 → 뒤 미끄럼(기본 핸들)', `${m.toFixed(0)}° · ${latched ? '드리프트 걸림' : '안 걸림'}`, m < 14 && !latched, '14° 안쪽, 안 걸림'); }
-  // 7) 드리프트 원: 시속 70에서 사이드를 톡 → 코너 키·악셀을 계속(17차 직선으로 빠지던 문제, 21차 안쪽으로 더)
+  // 7) 드리프트 원: 시속 70에서 사이드를 톡 → 코너 키·악셀을 계속(17차 직선으로 빠지던 문제, 21차 안쪽으로 더, 22차 각도 = 핸들을 꺾은 만큼)
+  const angles = {};
   for (const [tires, name] of [['semi', '세미슬릭'], ['street', '일반']]) for (const shift of [0, 1]) {
     let s = 0, a = 0, ph = null, b = 0, n = 0, m = 0;
     const c = run(70, 7, (t) => ({ left: 1, shift, space: t > 0.5 && t < 0.8, up: t > 0.8, ...(t < 0.8 ? { hold: 0.3 } : {}) }), { drift: true, tires, each: (t, c) => { if (t < 2) return; m = Math.max(m, body(c)); b += body(c); n++; const h = Math.atan2(c.vy, c.vx); if (ph !== null) { let d = h - ph; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; a += Math.abs(d); s += c.speed * 0.001; } ph = h; } });
-    add(`드리프트 원 70km/h (${name}${shift ? ', Shift' : ''})`, `반경 ${(s / a).toFixed(0)}m · 각도 ${(b / n).toFixed(0)}° · ${(c.speed * 3.6).toFixed(0)}km/h`, m < 60, '스핀 없음');
+    add(`드리프트 원 70km/h (${name}${shift ? ', Shift' : ''})`, `반경 ${(s / a).toFixed(0)}m · 각도 ${(b / n).toFixed(0)}° · ${(c.speed * 3.6).toFixed(0)}km/h`, shift ? b / n > 45 && m < 78 : b / n > 22 && m < 48, shift ? '45~78°' : '22~48°');
+    angles[tires + shift] = b / n;
   }
+  add('핸들로 바뀌는 드리프트 각도 폭 (Shift − 기본)', `${(angles.semi1 - angles.semi0).toFixed(0)}°`, angles.semi1 - angles.semi0 > 18, '18°보다 큼');
+  // 7-1) 드리프트를 끝내고 반대쪽으로 꺾으면 차가 바로 그쪽으로 가는지(22차)
+  { let h0 = null, hit = null, over = 0;
+    run(70, 5, (t) => (t < 2.4 ? { left: 1, space: t > 0.5 && t < 0.8, up: t > 0.8, ...(t < 0.8 ? { hold: 0.3 } : {}) } : t < 2.7 ? { up: 1 } : { right: t < 3.4, up: 1 }), { drift: true, tires: 'semi', each: (t, c) => { if (t < 2.7) return; const h = Math.atan2(c.vy, c.vx); if (h0 === null) h0 = h; let d = h0 - h; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; if (hit === null && d * DEG > 3) hit = t - 2.7; if (t > 3) over = Math.max(over, body(c)); } });
+    add('드리프트 끝에서 반대로 꺾기 → 그쪽으로 3° 도는 데', hit == null ? '안 돎' : `${hit.toFixed(2)}초 (되튐 ${over.toFixed(0)}°)`, hit != null && hit < 0.75 && over < 12, '0.75초 안, 되튐 12° 안쪽'); }
+  // 7-2) 드리프트하다 벽에 박은 것처럼 갑자기 멈춰도 계산이 깨지지 않는지(22차에서 발견해 고침)
+  { let bad = false; run(70, 5, (t) => ({ left: 1, up: t > 0.8, space: t > 0.5 && t < 0.8 }), { drift: true, tires: 'semi', each: (t, c) => { if (Math.abs(t - 1.5) < 0.0006 || Math.abs(t - 3) < 0.0006) { c.vx = c.vy = c.r = 0; } if (!Number.isFinite(c.x + c.vx + c.r + c.psi)) { bad = true; return false; } } });
+    add('드리프트 중 갑자기 멈춤 → 계산', bad ? '깨짐' : '정상', !bad, '정상'); }
   // 8) 드리프트가 끝난 뒤 직선에서 좌우로 톡톡 → 금방 풀리는지(21차)
   { let off = null; run(70, 5, (t) => (t < 2 ? { left: 1, space: t > 0.3 && t < 0.55, up: t > 0.55 } : { up: 1, right: (t * 1000) % 500 < 170, left: (t * 1000) % 500 > 250 && (t * 1000) % 500 < 420 }), { drift: true, tires: 'street', each: (t, c) => { if (t > 2 && !c.driftLatched) { off = t - 2; return false; } } });
     add('드리프트 뒤 직선에서 좌우로 톡톡 → 풀리기까지', off == null ? '안 풀림' : `${off.toFixed(1)}초`, off != null && off < 1.3, '1.3초 안쪽'); }
@@ -70,8 +80,8 @@ for (const drift of formula ? [false] : [false, true]) {
   for (let sd = 1; sd <= N; sd++) {
     let s = sd * 7919, next = 0, k = {}, spun = false;
     const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    run(60 + r() * 120, 12, (t) => { if (t >= next) { next = t + 0.15 + r() * 0.7; const q = r(), w = r(); k = { up: q < 0.6, down: q > 0.8, left: w >= 0.35 && w < 0.675, right: w >= 0.675, shift: r() < 0.35, space: r() < 0.15 }; } return k; },
-      { drift, tires: sd % 2 ? 'semi' : 'street', each: (t, c) => { if (c.speed > 8) { const b = Math.abs(Math.atan2(c.lateral, c.forward)) * DEG; max = Math.max(max, b); if (b > 75) { spun = true; return false; } } } });
+    run(60 + r() * 120, 12, (t) => { if (t >= next) { next = t + 0.15 + r() * 0.7; const q = r(), w = r(); k = { up: q < 0.6, down: q > 0.8, left: w >= 0.35 && w < 0.675, right: w >= 0.675, shift: r() < 0.35, space: r() < 0.15 }; if (k.space && drift) k.shift = false; } return k; },      // Shift+사이드를 길게 당기는 건 일부러 도는 조작이라 뺀다
+      { drift, tires: sd % 2 ? 'semi' : 'street', each: (t, c) => { if (c.speed > 8) { const b = Math.abs(Math.atan2(c.lateral, c.forward)) * DEG; max = Math.max(max, b); if (b > (drift ? 85 : 75)) { spun = true; return false; } } } });
     if (spun) spins++;
   }
   add(`${drift ? '드리프트' : '그립'} 모드 아무렇게나 누르기 → 스핀`, `${spins}/${N} (최대 ${max.toFixed(0)}°)`, spins === 0, '0번');

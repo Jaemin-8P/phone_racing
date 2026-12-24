@@ -41,7 +41,8 @@
   /* ---------- 컨트롤러 화면 (가로) ---------- */
   #pad { flex-direction:row; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .side { width:26%; display:flex; flex-direction:column; gap:10px; padding:10px; }
-  .side .top { height:24%; min-height:56px; }      /* 위쪽은 페달 없음: 상단 메뉴·노치 근처를 잘못 누르지 않게 */
+  .side .top { height:24%; min-height:56px; }      /* 오른쪽 위는 비워 둔다: 상단 메뉴·노치 근처를 잘못 누르지 않게 */
+  .side .hb { height:30%; min-height:72px; }       /* 왼쪽 아래 = 사이드브레이크, 그 위가 브레이크 (22차) */
   .pedal {
     position:relative; flex:1; border-radius:18px; background:var(--panel);
     border:1px solid var(--line); overflow:hidden;
@@ -79,6 +80,7 @@
     font-size:13px; padding:8px 12px; border-radius:10px; border:1px solid var(--line);
     background:var(--panel); color:var(--text);
   }
+  .tbtn[hidden] { display:none; }
   .tbtn:active { background:var(--line); }
 
   #rotate {
@@ -106,8 +108,8 @@
 <!-- 컨트롤러 화면 -->
 <section id="pad" class="screen">
   <div class="side">
-    <div class="top"><button id="hbBtn">사이드브레이크</button></div>
     <div class="pedal" id="brake"><div class="guide"></div><div class="fill"></div><div class="label">브레이크</div><div class="val">0%</div></div>
+    <div class="hb"><button id="hbBtn">사이드브레이크</button></div>
   </div>
 
   <div id="center">
@@ -128,11 +130,9 @@
     <div id="sens">감도 <button id="sensDown">−</button><span id="sensVal">35°</span><button id="sensUp">+</button></div>
     <div id="tools">
       <button class="tbtn" id="calBtn">중앙 맞추기</button>
-      <button class="tbtn" id="flipBtn">좌우 반전</button>
-      <button class="tbtn" id="camBtn">시점</button>
-      <button class="tbtn" id="markBtn">기록</button>
-      <button class="tbtn" id="lapBtn">랩</button>
-      <button class="tbtn" id="modeBtn">모드</button>
+      <button class="tbtn" id="lapBtn">랩 다시</button>
+      <button class="tbtn" id="modeBtn">그립/드리프트</button>
+      <button class="tbtn" id="winkBtn" hidden>윙크 😉</button>
     </div>
   </div>
 
@@ -159,7 +159,6 @@ const inputs = { t: 0, b: 0 };
 let handbrake = 0;                 // 사이드브레이크 (누르고 있는 동안 1)
 let gx = null, gy = null;          // 필터링된 중력 벡터 (화면 평면)
 let center = null;                 // '중앙' 기준 각도
-let flip = 1;
 let steer = 0, deg = 0;
 let gotMotion = false;
 let peer = null, conn = null;
@@ -228,7 +227,7 @@ function computeSteer() {
   if (Math.hypot(gx, gy) < 2.5) return;
   const ang = currentAngle();
   if (center === null) center = ang;
-  let d = wrap(ang - center) * 180 / Math.PI * flip;
+  let d = wrap(ang - center) * 180 / Math.PI;
   deg = d;
   const mag = Math.max(0, Math.abs(d) - DEADZONE_DEG);
   steer = clamp(Math.sign(d) * mag / (MAX_DEG - DEADZONE_DEG), -1, 1);
@@ -241,7 +240,6 @@ const showSens = () => { $('sensVal').textContent = MAX_DEG + '°'; try { localS
 $('sensUp').addEventListener('click', () => { MAX_DEG = Math.max(15, MAX_DEG - 5); showSens(); });     // + = 더 예민
 $('sensDown').addEventListener('click', () => { MAX_DEG = Math.min(60, MAX_DEG + 5); showSens(); });  // − = 더 둔하게
 showSens();
-$('flipBtn').addEventListener('click', () => { flip *= -1; });
 
 // ====== 페달 (엄지를 위로 올릴수록 세게) ======
 function bindPedal(el, key) {
@@ -270,7 +268,7 @@ function bindPedal(el, key) {
 bindPedal($('gas'), 't');
 bindPedal($('brake'), 'b');
 
-// ====== 사이드브레이크 (누르고 있는 동안) · 시점 전환 ======
+// ====== 사이드브레이크 (누르고 있는 동안) ======
 (function () {
   const el = $('hbBtn');
   let id = null;
@@ -281,12 +279,10 @@ bindPedal($('brake'), 'b');
   el.addEventListener('pointercancel', end);
   el.addEventListener('lostpointercapture', end);
 })();
-$('camBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'cam' }); });
 $('resetBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'reset' }); });
-// 이상한 순간 바로 누르면 노트북에 최근 15초 주행 기록(CSV)이 저장된다
-$('markBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'mark' }); });
 $('lapBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'lap' }); });     // 랩 다시 시작
 $('modeBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'mode' }); });   // 그립 ↔ 드리프트
+$('winkBtn').addEventListener('click', () => { if (conn && conn.open) conn.send({ type: 'wink' }); });   // 팝업 헤드라이트 윙크(AE86을 골랐을 때만 보인다)
 
 // 브라우저 기본 동작(스크롤, 확대, 길게 누르기 메뉴) 막기
 document.addEventListener('touchmove', e => { if (started) e.preventDefault(); }, { passive: false });
@@ -314,6 +310,7 @@ function connect(code) {
     conn.on('data', d => {
       if (!d || typeof d !== 'object') return;
       if (d.type === 'ping') conn.send({ type: 'pong', t: d.t });
+      else if (d.type === 'car') $('winkBtn').hidden = !d.wink;
       else if (d.type === 'busy') setConn('이미 다른 폰이 연결돼 있어요', 'bad');
     });
     conn.on('close', () => setConn('연결 끊김 — 노트북 페이지를 확인하고 새로고침', 'bad'));

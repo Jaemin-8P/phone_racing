@@ -52,6 +52,7 @@ function materials(color, color2) {
     chrome: new THREE.MeshStandardMaterial({ color: 0xc9ced4, roughness: 0.25, metalness: 0.9 }),
     head: new THREE.MeshStandardMaterial({ color: 0xf4f7ff, emissive: 0xfff4dc, emissiveIntensity: 0.55, roughness: 0.15, side: THREE.DoubleSide }),
     lens: new THREE.MeshPhysicalMaterial({ color: 0x2a2f36, roughness: 0.08, metalness: 0.5, clearcoat: 1, side: THREE.DoubleSide }),
+    amber: new THREE.MeshStandardMaterial({ color: 0xc8701a, emissive: 0xff8a1e, emissiveIntensity: 0.25, roughness: 0.25, side: THREE.DoubleSide }),
     tail: new THREE.MeshStandardMaterial({ color: 0x8d0a12, emissive: 0xff1a22, emissiveIntensity: 0.45, roughness: 0.25, side: THREE.DoubleSide }),
   };
 }
@@ -211,7 +212,7 @@ function buildRoadBody(p, B, M) {
   }
   // ── 날개·부품
   for (const q of B.parts || []) addPart(q, { g, ext, M, X, W, deck, halfW, L, R, xF, roof, zAt, y0, top });
-  return { group: g, exterior: ext, X, deck };
+  return { group: g, exterior: ext, X, deck, deckAt: (u) => deck(u), deckSlope: (u) => Math.atan2(deck(Math.max(0, u - 0.25 / L)) - deck(u), 0.25) };
 }
 
 function wingBlade(span, chord, thick, m) {               // 날개 단면: 앞이 둥글고 뒤가 얇은 판
@@ -397,6 +398,8 @@ export function buildCar(p, key, color, color2) {
   const exterior = mergeByMaterial(built.exterior), shell = mergeByMaterial(built.group);
   procedural.add(shell, exterior);
 
+  const popup = B.popup ? buildPopups(B, M, built, procedural) : null;
+
   // 그림자를 끈 때만 보이는 가짜 그림자: 가장자리가 흐린 원형으로, 진짜 그림자 정도로 연하게
   const sc = document.createElement('canvas'); sc.width = sc.height = 64;
   const sg = sc.getContext('2d'), grad = sg.createRadialGradient(32, 32, 4, 32, 32, 32);
@@ -447,8 +450,39 @@ export function buildCar(p, key, color, color2) {
 
   return {
     group: car, body, wheels, cockpit, exterior, procedural, fakeShadow: shadow, steering: tilt,
-    eye: new THREE.Vector3(ex, ey, ez), mats: M,
-    setLights(night, braking) { M.head.emissiveIntensity = night ? 3.2 : 0.55; M.tail.emissiveIntensity = braking ? 3.6 : night ? 1.3 : 0.45; },
+    eye: new THREE.Vector3(ex, ey, ez), mats: M, popup,
+    setLights(night, braking) { if (popup && popup.night !== night) { popup.night = night; popup.up = night; } M.head.emissiveIntensity = night ? 3.2 : 0.55; M.tail.emissiveIntensity = braking ? 3.6 : night ? 1.3 : 0.45; },
+  };
+}
+
+// 팝업 헤드라이트: 뒤쪽 경첩을 축으로 쐐기 모양 뚜껑이 올라온다. 접으면 윗면이 보닛과 나란해진다.
+// wink('l' | 'r' | 'both'): 그쪽만 한 번 접었다 펴기(내려가 있으면 올렸다 접기) = 윙크
+function buildPopups(B, M, built, parent) {
+  const q = B.popup, shut = -Math.atan2(q.h, q.len), y = built.deckAt(q.u) + 0.006, x = built.X(q.u);
+  const pods = {};
+  for (const [side, s] of [['l', -1], ['r', 1]]) {
+    const pod = new THREE.Group(), z = s * q.z, w = q.w / 2, L = q.len, H = q.h;
+    const quad = (a, b, c, d, m) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...b, ...c, ...a, ...c, ...d], 3)); g.computeVertexNormals(); const e = mesh(g, m); e.castShadow = true; pod.add(e); };
+    quad([0, 0, -w], [0, 0, w], [L, H, w], [L, H, -w], M.paint);                                                     // 뚜껑 윗면
+    for (const k of [-1, 1]) quad([0, 0, k * w], [L, H, k * w], [L, -0.03, k * w], [0, -0.02, k * w], M.paint);       // 옆면
+    pod.add(box(0.012, H + 0.01, q.w - 0.01, M.black, L - 0.012, H / 2 - 0.012, 0));                                  // 앞면 테두리
+    pod.add(box(0.014, H - 0.045, q.w - 0.075, M.head, L - 0.004, H / 2 + 0.002, 0));                                 // 불빛
+    pod.position.set(x, y, z); pod.rotation.z = shut;
+    const tilt = built.deckSlope(q.u), seam = box(L + 0.02, 0.004, q.w + 0.018, M.black, x + L / 2 + 0.002, y - 0.006 + Math.tan(tilt) * L / 2, z, tilt); parent.add(seam);      // 뚜껑 둘레의 틈
+    parent.add(pod); pods[side] = { pod, k: 0, wink: 0 };
+  }
+  return {
+    up: false, night: false, pods,
+    wink(side) { for (const k of side === 'both' ? ['l', 'r'] : [side]) if (pods[k].wink <= 0) pods[k].wink = 0.42; },
+    toggle() { this.up = !this.up; },
+    update(dt) {
+      for (const k in pods) {
+        const o = pods[k]; o.wink = Math.max(0, o.wink - dt);
+        const goal = (this.up ? 1 : 0) ^ (o.wink > 0.17 ? 1 : 0);                                                      // 윙크 중 앞쪽 0.25초는 반대 상태
+        o.k += Math.max(-dt / 0.13, Math.min(dt / 0.13, goal - o.k));
+        o.pod.rotation.z = shut * (1 - o.k) + built.deckSlope(q.u) * (1 - o.k);
+      }
+    },
   };
 }
 

@@ -58,13 +58,13 @@
     <div class="pedal" title="가는 눈금 = 절반(키보드 기본), 끝 = 최대치(Shift)"><span>핸들</span><div class="pbar steer"><div id="strFill"></div></div></div>
   </div>
 
-  <div id="corner" class="panel" hidden><span class="cArrow"></span><div><div class="cMain"></div><div class="cTip"></div></div></div>
+  <canvas id="navi" aria-label="앞길 지도"></canvas>
   <div id="drift" hidden>DRIFT</div>
   <div id="msg"></div>
   <div id="note"></div>
   <div id="fps"></div>
   <canvas id="minimap"></canvas>
-  <div id="help">W/↑ 악셀 · S/↓ 브레이크·후진 · A/D 핸들 · <b>Shift 핸들 최대치</b> · Space 사이드 · C 시점 · R 복귀 · L 랩 다시 · M 그립/드리프트 · G 맵·차 · B 시범 주행 · F 기록 저장 · H 안내 켜기/끄기</div>
+  <div id="help">W/↑ 악셀 · S/↓ 브레이크·후진 · A/D 핸들 · <b>Shift 핸들 최대치</b> · Space 사이드 · C 시점 · R 복귀 · L 랩 다시 · M 그립/드리프트 · Q/E 윙크(AE86) · G 맵·차 · B 시범 주행 · F 기록 저장 · H 안내 켜기/끄기</div>
 </div>
 
 <!-- 차고: 맵·차 고르기 -->
@@ -116,6 +116,7 @@
       <li><b>Shift + 핸들</b>: 평소엔 핸들이 최대치의 절반까지만 꺾여요. Shift를 같이 누르면 끝까지 꺾여서 훨씬 작게 돌아요. 급한 코너, 유턴, 드리프트를 더 안쪽으로 당길 때 쓰세요</li>
       <li><b>게임패드</b>: 연결하면 바로 인식돼요. RT 악셀, LT 브레이크, 왼쪽 스틱 핸들, A 사이드, Y 시점</li>
       <li><b>폰</b>: P를 눌러 QR을 아이폰 카메라로 찍으세요 (같은 와이파이 권장). 맵이나 차를 바꿔도 연결이 유지돼요</li>
+      <li><b>Q / E</b>: AE86은 팝업 헤드라이트로 왼쪽·오른쪽 윙크를 해요</li>
       <li><b>B</b>: 봇이 한 바퀴 시범을 보여줘요. 처음 가는 맵에서 길을 익힐 때 좋아요</li>
       <li>무리하면 미끄러져요. 왼쪽 아래 타이어 색이 빨개지면 한계를 넘은 거예요</li>
     </ul>
@@ -152,14 +153,16 @@
     <label class="range">주행 모드 <span class="key">M 키로 바로 바꾸기</span>
       <select id="set-mode">
         <option value="grip">그립 — TCS·ESC가 미끄러짐을 막아 빠르고 안정적으로</option>
-        <option value="drift">드리프트 — 뒤가 잘 빠지는 세팅 · 스핀 방지 · 드리프트 추진</option>
+        <option value="drift">드리프트 — 사이드로 걸고, 핸들로 각도를 조절</option>
       </select>
     </label>
+    <p class="hint" id="lockNote" hidden><b>포뮬러는 그립 모드와 전용 슬릭 타이어로만 달려요.</b> 다른 차를 고르면 다시 바꿀 수 있어요.</p>
     <p class="hint">
       모드는 차종마다 따로 기억해요. 서킷형은 그립 모드로 시작하고, 포뮬러는 그립 모드만 돼요.<br>
       그립 모드: TCS(헛바퀴 방지)와 ESC(뒤가 빠지는 순간 바깥 앞바퀴를 잠깐 잡아 자세 바로잡기)가 켜져요. 사이드로 30°쯤까지는 미끄러뜨릴 수 있지만 길게 드리프트하지는 못해요.<br>
-      드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요(걸기 전에는 그립 모드처럼 안 미끄러져요). 코너 쪽으로 핸들을 잡고 있는 동안 계속 안쪽으로 돌고, Shift를 누르면 더 안쪽으로 당겨요. 핸들을 놓거나 차가 펴지면 드리프트가 끝나요.<br>
-      두 모드 모두 차가 어느 각도(그립 약 35°, 드리프트 약 55°)보다 더 돌려고 하면 붙잡아요. 드리프트 중 회전 보조와 추진, 스핀 방지는 실제 물리가 아니라 게임용 보조예요.
+      드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요(걸기 전에는 그립 모드처럼 안 미끄러져요). 그다음부터 <b>핸들을 꺾은 만큼 차 머리가 더 돌아가요</b>. 키보드 기본(절반)이면 약 35°, Shift를 누르면 약 65°, 사이드를 같이 당기면 거기서 더 돌아가요. 키를 톡톡 치면 그 사이 각도도 만들 수 있어요.<br>
+      핸들을 놓으면 펴지면서 끝나고, 반대로 꺾으면 더 빨리 펴져서 그쪽으로 바로 가요. S자 코너에서는 그대로 반대쪽 드리프트로 이어지고, 직선에서도 Shift를 누른 채 반대로 꺾으면 이어져요. Shift와 사이드를 같이 오래 당기면 한 바퀴 돌아요.<br>
+      각도를 맞춰 주는 힘과 추진은 실제 물리가 아니라 게임용 보조예요.
     </p>
 
     <label class="range">타이어
@@ -167,6 +170,7 @@
         <option value="semi">세미슬릭 (서킷용)</option>
         <option value="sport">스포츠 (고성능 도로용)</option>
         <option value="street">일반 도로용</option>
+        <option value="fixed" hidden>전용 슬릭 (포뮬러)</option>
       </select>
     </label>
     <p class="hint" id="tireInfo"></p>
@@ -182,12 +186,8 @@
       뒤가 미끄러지면 앞바퀴가 저절로 미끄러지는 쪽으로 돌아가요(실제 차의 캐스터 효과. 폰·키보드엔 이 손맛이 없어서 대신 넣음).
       셀수록 미끄러짐이 빨리 잡히지만 드리프트 각도는 작아져요. 1단계는 없음, 2단계는 3단계의 절반, 4·5단계는 1.5배·2배.
     </p>
-    <label><input type="checkbox" id="set-cornerHint"> 코너 앞에 추천 속도 표시</label>
-    <p class="hint">
-      그립 모드에서는 그 코너를 버틸 수 있는 속도와 브레이크 시점을 알려줘요. 드리프트 모드에서는 드리프트 진입 속도를 알려줘요.
-      지금 차와 타이어로 드리프트 원을 몇 번 돌려 본 결과로 코너마다 맞는 속도를 계산해요(핸들 절반 기준이라, Shift를 누르면 이보다 빨라도 돌 수 있어요).
-      초록이면 그대로 코너 시작에서 사이드를 톡, 빨강이면 줄이고, 파랑이면 더 빨라도 돼요.
-    </p>
+    <label><input type="checkbox" id="set-navi"> 화면 위쪽에 내비 지도 띄우기</label>
+    <label class="range">내비 진하기: 흐리게 <input type="range" id="set-naviAlpha" min="0.2" max="1" step="0.05"> 진하게</label>
     <h3>멀미 방지</h3>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
     <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>
