@@ -3,19 +3,20 @@
 // 위쪽 = 트랙 좌표의 +y (지도처럼 고정, 화면이 돌지 않아 멀미가 덜함)
 
 export class Minimap {
-  constructor(canvas, track, cssWidth = 220) {
+  constructor(canvas, track, maxW = 220, maxH = 190) {
     this.canvas = canvas;
     this.track = track;
     const S = track.samples;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const s of S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); }
     const pad = 10;
-    const w = cssWidth, h = Math.round((y1 - y0) / (x1 - x0) * (w - 2 * pad) + 2 * pad);
+    const k = Math.min((maxW - 2 * pad) / (x1 - x0), (maxH - 2 * pad) / (y1 - y0));
+    const w = Math.round((x1 - x0) * k + 2 * pad), h = Math.round((y1 - y0) * k + 2 * pad);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = w * dpr; canvas.height = h * dpr;
     canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
     this.dpr = dpr;
-    this.k = (w - 2 * pad) / (x1 - x0);
+    this.k = k;
     this.map = (x, y) => [(pad + (x - x0) * this.k) * dpr, (pad + (y1 - y) * this.k) * dpr];
 
     // 배경(트랙) 미리 그리기
@@ -29,10 +30,10 @@ export class Minimap {
     };
     g.lineJoin = 'round';
     g.strokeStyle = 'rgba(255,255,255,0.85)';
-    g.lineWidth = Math.max(5, track.half * 2 * this.k + 3) * dpr;
+    g.lineWidth = Math.max(4.5, track.half * 2 * this.k + 2.5) * dpr;
     path(); g.stroke();
     g.strokeStyle = '#3a3d44';
-    g.lineWidth = Math.max(3, track.half * 2 * this.k) * dpr;
+    g.lineWidth = Math.max(2.5, track.half * 2 * this.k) * dpr;
     path(); g.stroke();
     // 출발선
     const s0 = S[0];

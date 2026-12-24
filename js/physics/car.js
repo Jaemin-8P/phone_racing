@@ -1,10 +1,12 @@
-// 차량 물리 (평지용)
+// 차량 물리
 // ─────────────────────────────────────────────
 // 입력(악셀·브레이크·핸들·사이드) → 엔진·변속기·LSD → 바퀴 회전 → 타이어 힘 → 차체 움직임.
 // 화면(Three.js)과 완전히 분리돼 있어서 node에서도 그대로 돌아간다(tests/physics-check.mjs).
 //
 // 좌표: 지면을 x, y 평면으로 본다. psi = 차가 바라보는 방향(rad), 앞 = (cos psi, sin psi).
 // 차체 기준 좌표: x = 앞, y = 왼쪽.
+// 높낮이(산길·다리): 바닥 기울기는 중력의 옆힘으로, 위아래로 휜 길은 누르는 힘의 변화로 넣는다(언덕 꼭대기에서 가벼워짐).
+// 구동 방식: driven 'rear' | 'front' | 'all'(split = 뒤로 보내는 힘의 비율, center = 앞뒤를 묶는 센터 디퍼렌셜).
 
 import { tireForce } from './tire.js';
 
@@ -44,7 +46,12 @@ export class Car {
     for (const w of this.wheels) {
       Object.assign(w, { omega: 0, fz: 0, fx: 0, fy: 0, rho: 0, kappa: 0, alpha: 0, absF: 1, angle: 0, surface: 'asphalt' });
     }
-    this._tire = { fx: 0, fy: 0, rho: 0 };
+    this._tire = { fx: 0, fy: 0, rho: 0, dk: 0 };
+    this._g = { z: 0, gx: 0, gy: 0, kv: 0, tx: 1, ty: 0 };
+    this.escScale = p.escScale ?? this.mass / 1137;       // ESC가 잡는 세기는 차 무게에 비례(MX-5 = 1)
+    // 지상고가 낮은 차는 거친 길에서 바닥이 닿고 바퀴가 떠서 그립을 잃는다(13cm 이상이면 손해 없음)
+    this.roughK = clamp((0.13 - (p.clearance ?? 0.13)) / 0.06, 0, 1) * 0.35;
+    this.rpmScale = p.redline / 7500;                     // 변속 시점은 엔진의 회전 한계에 비례
     this.reset(0, 0, 0);
   }
 
@@ -58,6 +65,8 @@ export class Car {
     this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.letGoTimer = 0; this.vHold = null; this.holdOver = 0;
     this.delta = 0; this.counter = 0; this.handsOffT = 0; this.hbRecent = 0; this.escPrev = 0; this.escRate = 0;
     this.clutchSlip = true;
+    this.soft = 1; this.looseMu = 1; this.nf = 1;         // 노면 무른 정도·약한 노면 배율(지난 스텝 평균), 누르는 힘 배율
+    this.z = 0; this.vz = 0; this.air = false; this.airTime = 0; this.landing = 0; this.landT = 0; this.gRate = 0;
     for (const w of this.wheels) { w.omega = 0; w.absF = 1; w.angle = 0; }
     this.forward = 0; this.lateral = 0; this.speed = 0;
     this.accelLong = 0; this.accelLat = 0;
@@ -66,19 +75,45 @@ export class Car {
 
   gearRatio() {
     const p = this.p;
-    return this.dir < 0 ? -p.reverseGear : p.gears[this.gear - 1];
+    return this.dir < 0 ? -p.reverseGear : p.gears[Math.min(this.gear, p.gears.length) - 1];
   }
 
   // inp: { throttle, brake, steer, handbrake } 0..1, steer -1(왼)..1(오른)
   // assists: { abs, tcs, speedSteer }
-  // surfaceAt(i, worldX, worldY) → { mu, roll, name }
-  step(dt, inp, assists, surfaceAt) {
+  // surfaceAt(i, worldX, worldY) → { mu, roll, name, soft?, rough?, loose? }
+  // ground(x, y, out) → { z, gx, gy: 높이의 기울기, kv: 길 방향으로 위아래 휜 정도(1/m, + 는 골짜기), tx, ty: 길 방향 } (평지면 생략)
+  step(dt, inp, assists, surfaceAt, ground) {
     const p = this.p, m = this.mass, R = p.wheelRadius;
     const cos = Math.cos(this.psi), sin = Math.sin(this.psi);
     const u = this.vx * cos + this.vy * sin;     // 앞 방향 속도
     const v = -this.vx * sin + this.vy * cos;    // 왼쪽 방향 속도
     const r = this.r;
     const speed = Math.hypot(u, v);
+    // 노면이 무르면(흙길) 최대 그립이 나오는 미끄러짐이 커진다. 보조장치도 그 값에 맞춘다.
+    const pkA = p.tire.peakAngle * this.soft, pkS = p.tire.peakSlip * this.soft;
+
+    // ── 높낮이: 기울기와 누르는 힘 배율(nf). 언덕 꼭대기에서 빠르면 0이 되어 살짝 뜬다.
+    let gx = 0, gy = 0, nf = 1;
+    if (ground) {
+      const g = ground(this.x, this.y, this._g);
+      gx = g.gx; gy = g.gy;
+      const nz = 1 / Math.sqrt(1 + gx * gx + gy * gy);
+      const rate = gx * this.vx + gy * this.vy;            // 땅이 오르내리는 속도
+      if (!this.air) {
+        const vs = this.vx * g.tx + this.vy * g.ty;
+        nf = nz + g.kv * vs * vs / G;
+        if (nf < 0.02 && speed > 8) { this.air = true; this.airTime = 0; this.vz = this.gRate; }
+        this.z = g.z;
+      }
+      if (this.air) {
+        this.vz -= G * dt; this.z += this.vz * dt; this.airTime += dt; nf = 0;
+        if (this.z <= g.z) { this.air = false; this.landing = Math.max(0, rate - this.vz); this.landT = 0.15; this.z = g.z; }
+      }
+      if (this.landT > 0) { this.landT -= dt; nf += this.landing / (G * 0.15); }   // 착지 충격
+      this.gRate = rate;
+      nf = Math.min(nf, 3);
+    }
+    this.nf = nf;
 
     // ── 전진/후진 전환: 멈춘 상태에서 브레이크를 계속 밟으면 후진
     let throttle = inp.throttle, brake = inp.brake;
@@ -105,7 +140,9 @@ export class Car {
       // 그 속도에서 최대 횡G로 돌 때 필요한 각도(L/R) + 약간의 여유(타이어 최대 그립 각의 35%).
       // 앞바퀴를 이보다 더 꺾으면 앞타이어가 최대 그립 각을 넘어 밀려서(언더스티어) 오히려 덜 돈다.
       // (60%로 늘려보니 저속에선 덜 돌고 시속 100에선 스핀해서 35%로 유지)
-      const grip = Math.atan(p.wheelbase * p.tire.mu * G / (uu * uu)) + p.tire.peakAngle * (assists.steerMargin ?? 0.35) / (p.frontStiff ?? 1);
+      // 다운포스가 있는 차는 빠를수록 눌려서 더 꺾어도 되고, 흙길은 그립이 약해서 덜 꺾는다.
+      const gEff = p.ClA > 0 ? G + 0.5 * RHO * u * u * p.ClA / m : G;
+      const grip = Math.atan(p.wheelbase * p.tire.mu * this.looseMu * gEff / (uu * uu)) + pkA * (assists.steerMargin ?? 0.35) / (p.frontStiff ?? 1);
       let extra = 0;
       if (!assists.autoCounter) {                        // 복원력이 꺼져 있으면 카운터 방향으로 미끄러진 만큼 더 허용
         const beta = Math.atan2(v, uu);
@@ -113,6 +150,7 @@ export class Car {
       }
       limit = Math.min(maxSteer, grip + extra);
     }
+    this.steerLimit = limit;
     let counterTarget = 0;
     this.handsOffT = Math.abs(want) < 0.15 ? this.handsOffT + dt : 0;
     this.hbRecent = (inp.handbrake || 0) > 0.3 ? 1.5 : Math.max(0, this.hbRecent - dt);
@@ -121,7 +159,7 @@ export class Car {
       // 핸들을 가운데 둔 채(손 뗌) 0.15초가 지나면 = 곧게 가고 싶다는 뜻 → 작은 미끄러짐부터 바로 반대로 꺾어 펴 준다
       // (안 그러면 고속에서 핸들을 톡 쳤다 놓았을 때 뒤가 살짝 빠진 채로 큰 원을 그리며 계속 돌 수 있다)
       const handsOff = this.handsOffT > (assists.handsOffDelay ?? 0.15);
-      const dz = p.tire.peakAngle * (handsOff ? (assists.handsOffDz ?? 0.25) : (assists.counterDz ?? 0.6));   // 평소 코너링의 작은 미끄러짐은 무시
+      const dz = pkA * (handsOff ? (assists.handsOffDz ?? 0.25) : (assists.counterDz ?? 0.6));   // 평소 코너링의 작은 미끄러짐은 무시
       const excess = Math.max(0, Math.abs(thetaR) - dz);
       const ramp = handsOff ? 0.03 : (assists.counterRamp ?? 0.15);   // 막 미끄러지기 시작할 땐 살살(코너에서 핸들을 덜 뺏게)
       const base = excess * (ramp > 0 ? Math.min(1, excess / ramp) : 1);   // 3단계(기본) 세기
@@ -157,13 +195,17 @@ export class Car {
     const drag = -0.5 * RHO * p.CdA * u * Math.abs(u);
 
     // ── 하중(누르는 힘): 정적 하중 + 앞뒤/좌우 하중 이동 + 다운포스
-    const W = m * G, L = p.wheelbase;
+    const W = m * G * nf, L = p.wheelbase;
     const dLong = m * this.axF * p.cgHeight / L;          // 가속하면 뒤로, 제동하면 앞으로
-    const FzF = W * this.b / L - dLong + down * p.aeroFront;
-    const FzR = W * this.a / L + dLong + down * (1 - p.aeroFront);
+    let FzF = W * this.b / L - dLong + down * p.aeroFront;
+    let FzR = W * this.a / L + dLong + down * (1 - p.aeroFront);
+    if (FzF < 0) { FzR += FzF; FzF = 0; } else if (FzR < 0) { FzF += FzR; FzR = 0; }      // 앞(뒤)바퀴가 들리면 나머지가 다 받는다
     const latMoment = m * this.ayF * p.cgHeight;           // 왼쪽으로 돌면(ay+) 오른쪽 바퀴가 눌림
-    const dLatF = latMoment * p.rollFront / p.trackF;
-    const dLatR = latMoment * (1 - p.rollFront) / p.trackR;
+    let dLatF = latMoment * p.rollFront / p.trackF;
+    let dLatR = latMoment * (1 - p.rollFront) / p.trackR;
+    // 안쪽 바퀴가 들릴 만큼 쏠리면(무게가 한쪽 축에 치우친 차), 남는 쏠림은 다른 축이 받는다
+    if (Math.abs(dLatF) > FzF / 2) { const ex = Math.abs(dLatF) - FzF / 2, sg = Math.sign(dLatF); dLatF = sg * FzF / 2; dLatR += sg * ex * p.trackF / p.trackR; }
+    if (Math.abs(dLatR) > FzR / 2) { const ex = Math.abs(dLatR) - FzR / 2, sg = Math.sign(dLatR); dLatR = sg * FzR / 2; dLatF = sg * Math.min(FzF / 2, Math.abs(dLatF) + ex * p.trackR / p.trackF); }
     const ws = this.wheels;
     ws[0].fz = Math.max(0, FzF / 2 - dLatF);
     ws[1].fz = Math.max(0, FzF / 2 + dLatF);
@@ -173,9 +215,13 @@ export class Car {
     // ── 구동계
     const ratio = this.gearRatio() * p.finalDrive;
     const drivenWheels = ws.filter((w) => w.driven);
+    // 4륜은 센터 디퍼렌셜: 엔진 쪽 회전 = 앞뒤 축 회전을 힘 나누는 비율로 섞은 값
+    const all = p.driven === 'all';
+    const split = all ? (assists.rearSplit ?? p.split ?? 0.5) : 0;
+    const wF = (ws[0].omega + ws[1].omega) / 2, wR = (ws[2].omega + ws[3].omega) / 2;
     let wDriven = 0;
-    for (const w of drivenWheels) wDriven += w.omega;
-    wDriven /= drivenWheels.length;
+    if (all) wDriven = wF * (1 - split) + wR * split;
+    else { for (const w of drivenWheels) wDriven += w.omega; wDriven /= drivenWheels.length; }
     const rpmWheel = Math.abs(wDriven * ratio) * 60 / TAU;
 
     // 뒤가 미끄러지는지(드리프트 판단: 변속 고정, 소리, HUD)
@@ -195,17 +241,24 @@ export class Car {
       // 뒤차축이 미끄러지는 각도로 판단(저속에서 크게 꺾을 때 생기는 차체 각도는 미끄러짐이 아니라서 제외)
       const thR = Math.abs(Math.atan2(v - this.b * r, Math.max(Math.abs(u), 1)));
       // 브레이크 밟다 생긴 미끄러짐, 핸들을 안 꺾고 있을 때(톡 치고 놓은 뒤 차가 출렁이는 것) 생긴 미끄러짐은 제외
-      const kick = speed > 4 && (inp.brake || 0) < 0.1 && Math.abs(want) > (assists.kickIntent ?? 0.7) && thR > p.tire.peakAngle * (assists.driftLatch ?? 1.4);
+      const kick = speed > 4 && (inp.brake || 0) < 0.1 && Math.abs(want) > (assists.kickIntent ?? 0.7) && thR > pkA * (assists.driftLatch ?? 1.4);
       if ((inp.handbrake || 0) > 0.3 || kick) { this.driftLatched = true; this.latchTimer = 0; this.letGoTimer = 0; }
       else if (this.driftLatched) {
         // 다시 잠그는 경우: ① 차가 곧게 펴진 채 0.5초 ② 핸들을 놓은 채(가운데) 0.3초 = 드리프트를 그만하겠다는 뜻
-        if (thR < p.tire.peakAngle * 0.5) this.latchTimer += dt; else this.latchTimer = 0;
+        if (thR < pkA * 0.5) this.latchTimer += dt; else this.latchTimer = 0;
         if (Math.abs(want) < 0.15) this.letGoTimer += dt; else this.letGoTimer = 0;
         if (this.latchTimer > 0.5 || this.letGoTimer > (assists.driftLetGo ?? 0.3)) this.driftLatched = false;
       }
       if (!this.driftLatched) tcsNow = true;
     } else this.driftLatched = !assists.tcs;
     const tcsSlip = assists.tcs ? 1.05 : (assists.driftStartSlip ?? 1.0);
+    // 힘이 아주 센 차(launchCtl): 타이어가 받을 수 있는 만큼까지만 엔진 힘을 미리 줄여 둔다(실제 런치 컨트롤처럼). 헛돈 뒤에 줄이면 늦다.
+    if (tcsNow && p.launchCtl && this.dir > 0 && throttle > 0.02) {
+      let fz = 0;
+      for (const w of drivenWheels) fz += w.fz;
+      const cap = p.tire.mu * this.looseMu * (p.tire.muLong || 1) * fz * R * 1.2 / Math.max(1, ratio * p.driveEff * torqueAt(p.torqueCurve, this.rpm));
+      throttle = Math.min(throttle, cap);
+    }
     if ((tcsNow || this.dir < 0) && throttle > 0.02) {
       let spin = 0;
       for (const w of drivenWheels) spin = Math.max(spin, this.dir * w.kappa);   // 후진 땐 반대 방향 헛돎
@@ -215,10 +268,10 @@ export class Car {
       if (assists.tcsCombined && this.dir > 0) {
         let aMax = 0;
         for (const w of drivenWheels) aMax = Math.max(aMax, Math.abs(w.alpha));
-        const ra = Math.min(1, aMax / p.tire.peakAngle);
+        const ra = Math.min(1, aMax / pkA);
         comb = Math.max(0.25, Math.sqrt(1 - ra * ra));
       }
-      const err = spin / (p.tire.peakSlip * tcsSlip * comb) - 1;   // + 면 너무 헛돎
+      const err = spin / (pkS * tcsSlip * comb) - 1;   // + 면 너무 헛돎
       this.tcsCut = clamp(this.tcsCut - dt * (err > 0 ? 14 : 5) * err, 0.05, 1);
       throttle *= this.tcsCut;
     } else this.tcsCut = Math.min(1, this.tcsCut + dt * 5);
@@ -255,7 +308,7 @@ export class Car {
       const uu2 = Math.max(Math.abs(u), 1);
       const thetaR = Math.atan2(v - this.b * r, uu2);           // 뒤차축이 실제로 가는 방향
       const outward = Math.sign(thetaR) === -Math.sign(r);      // 돌고 있는 쪽 반대로 뒤가 빠짐 = 오버스티어
-      const e = outward ? Math.abs(thetaR) - p.tire.peakAngle * (assists.escStart ?? 0.8) : 0;
+      const e = outward ? Math.abs(thetaR) - pkA * (assists.escStart ?? 0.8) : 0;
       // 미끄럼이 커지는 중인지(각도 증가 속도, 살짝 거른 값)
       const aR = outward ? Math.abs(thetaR) : 0;
       this.escRate += ((aR - this.escPrev) / dt - this.escRate) * Math.min(1, dt / 0.03);
@@ -267,14 +320,17 @@ export class Car {
         const rateRef = assists.escRateRef ?? 1.0;          // 0 이면 끔(항상 잡음)
         // 단, 일부러 미끄러뜨리는 중이 아니면(핸들을 끝까지 안 꺾었고 최근 1.5초 안에 사이드도 안 당김)
         // 기다리지 않고 바로 잡는다. 실제 ESC도 운전자가 꺾은 만큼보다 차가 더 돌면 개입.
-        const driverTurning = Math.abs(want) > (assists.escIntent ?? 0.7) || this.hbRecent > 0;
+        // 시속 100km쯤부터는 핸들을 끝까지 꺾어도 '일부러'로 안 본다: 그 속도에서 뒤가 빠지면 그대로 돌아 버리기 때문(20차).
+        const driverTurning = (Math.abs(want) > (assists.escIntent ?? 0.7) && speed < (assists.escFast ?? 27)) || this.hbRecent > 0;
         if (rateRef > 0 && e < (assists.escHard ?? 0.35) && driverTurning) k *= clamp(this.escRate / rateRef, 0, 1);
-        escBrake[r > 0 ? 1 : 0] = k * (assists.escTorque ?? 1800);  // 왼쪽으로 돌며 오버스티어면 오른쪽 앞바퀴
+        escBrake[r > 0 ? 1 : 0] = k * (assists.escTorque ?? 1800) * this.escScale;  // 왼쪽으로 돌며 오버스티어면 오른쪽 앞바퀴
         throttle *= 1 - (assists.escCut ?? 0.8) * k;
         this.escActive = k > 0.05;
       }
     }
 
+    if (p.taper && u > p.taper.v0) throttle *= 1 - p.taper.share * clamp((u - p.taper.v0) / (p.taper.v1 - p.taper.v0), 0, 1);   // 전기모터 힘은 고속에서 줄어든다(포뮬러)
+    if (p.vmax && u > p.vmax - 1) throttle *= clamp(p.vmax - u, 0, 1);      // 속도 제한 장치가 있는 차
     if (this.shiftTimer > 0) { this.shiftTimer -= dt; throttle = 0; }
     if (this.shiftCooldown > 0) this.shiftCooldown -= dt;
 
@@ -297,12 +353,20 @@ export class Car {
     // LSD: 좌우 구동 바퀴 회전 차이를 줄이는 방향으로 토크를 옮긴다
     const torques = [0, 0, 0, 0];
     if (drivenWheels.length === 2 || drivenWheels.length === 4) {
-      const pairs = p.driven === 'all' ? [[0, 1, 0.5], [2, 3, 0.5]] : p.driven === 'front' ? [[0, 1, 1]] : [[2, 3, 1]];
-      for (const [li, ri, share] of pairs) {
-        const T = driveTorque * share;
+      // 센터 디퍼렌셜: 앞뒤 축이 다르게 돌면(한쪽이 헛돌면) 느린 쪽으로 힘을 옮긴다
+      let tc = 0;
+      if (all && p.center) {
+        const cMax = p.center.preload + p.center.ramp * Math.abs(driveTorque);
+        // 코너에서는 앞바퀴가 더 큰 원을 그려서 원래 더 빨리 돈다. 전자제어 4륜처럼 그 차이는 빼고, 진짜 헛도는 만큼만 묶는다
+        const geo = (u * (Math.cos(delta) - 1) + (v + r * this.a) * Math.sin(delta)) / R;
+        tc = clamp(p.center.viscous * (wF - wR - geo), -cMax, cMax);
+      }
+      const pairs = all ? [[0, 1, driveTorque * (1 - split) - tc, p.lsdF], [2, 3, driveTorque * split + tc, p.lsd]]
+        : p.driven === 'front' ? [[0, 1, driveTorque, p.lsd]] : [[2, 3, driveTorque * 1, p.lsd]];
+      for (const [li, ri, T, d] of pairs) {
         const lk = assists.lsdLock ?? 1;                       // 드리프트 세팅은 LSD를 더 세게 잠근다
-        const lockMax = p.lsd ? (p.lsd.preload + p.lsd.ramp * Math.abs(T)) * lk : 0;
-        const lock = p.lsd ? clamp(p.lsd.viscous * lk * (ws[li].omega - ws[ri].omega), -lockMax, lockMax) : 0;
+        const lockMax = d ? (d.preload + d.ramp * Math.abs(T)) * lk : 0;
+        const lock = d ? clamp(d.viscous * lk * (ws[li].omega - ws[ri].omega), -lockMax, lockMax) : 0;
         torques[li] = T / 2 - lock / 2;
         torques[ri] = T / 2 + lock / 2;
       }
@@ -310,7 +374,8 @@ export class Car {
     const reflected = this.clutchSlip ? 0 : p.engineInertia * ratio * ratio / drivenWheels.length;
 
     // ── 바퀴마다 타이어 힘
-    let Fx = 0, Fy = 0, Mz = 0, absNow = false;
+    let Fx = 0, Fy = 0, Mz = 0, absNow = false, softSum = 0, looseSum = 0;
+    const refF = p.tire.refLoadF ?? p.tire.refLoad, refR = p.tire.refLoadR ?? p.tire.refLoad;
     const lowV = p.tire.lowSpeed;
     for (let i = 0; i < 4; i++) {
       const w = ws[i];
@@ -324,16 +389,19 @@ export class Car {
       const wyW = this.y + w.x * sin + w.y * cos;
       const surf = surfaceAt(i, wxW, wyW);
       w.surface = surf.name;
+      const sft = surf.soft ?? 1;
+      softSum += sft; looseSum += surf.loose ?? 1;
 
       const denom = Math.max(Math.abs(vxw), lowV);
       w.kappa = (w.omega * R - vxw) / denom;
       const tanA = vyw / denom;
       w.alpha = Math.atan(tanA);
-      const gripScale = w.front ? 1 : (assists.rearGrip ?? 1);   // 드리프트 세팅: 뒤 타이어 공기압↑ → 뒤 그립↓
+      let gripScale = w.front ? 1 : (assists.rearGrip ?? 1);   // 드리프트 세팅: 뒤 타이어 공기압↑ → 뒤 그립↓
       // 앞바퀴 조향 계통의 휘어짐(컴플라이언스): 옆 힘을 받으면 앞바퀴가 살짝 덜 꺾인 것처럼 작동 → 앞이 약간 무뎌져
       // 고속에서 차가 스스로 곧게 펴지는 성질(언더스티어 기울기)이 생긴다. 실제 차도 이 성질로 고속 직진이 안정적.
       const tanAt = w.front ? tanA * (p.frontStiff ?? 1) : tanA;
-      tireForce(w.kappa, tanAt, w.fz, p.tire.mu * surf.mu * gripScale, p.tire, this._tire, denom * Math.hypot(w.kappa, tanA));
+      if (surf.rough) gripScale *= 1 - surf.rough * this.roughK;                    // 낮은 차는 거친 길에서 손해
+      tireForce(w.kappa, tanAt, w.fz, p.tire.mu * surf.mu * gripScale, p.tire, this._tire, denom * Math.hypot(w.kappa, tanA), w.front ? refF : refR, sft);
       w.fx = this._tire.fx; w.fy = this._tire.fy; w.rho = this._tire.rho;
 
       // 제동 토크(+ABS) + 사이드브레이크 + 구름 저항
@@ -341,16 +409,16 @@ export class Car {
       let Tb = brake * p.brakeTorque * (w.front ? p.brakeBias : 1 - p.brakeBias) / 2;
       // 코너 제동 제어(CBC): 코너를 돌면서 밟으면 뒷바퀴 제동을 옆 미끄럼각만큼 줄여 뒤가 빠지지 않게(실제 BMW 등의 CBC·EBD)
       if (!w.front && assists.cbc) {
-        const ra = Math.min(1, Math.abs(tanA) / Math.tan(p.tire.peakAngle));
+        const ra = Math.min(1, Math.abs(tanA) / Math.tan(pkA));
         Tb *= Math.max(0.3, 1 - assists.cbc * ra);
       }
       if (assists.abs && speed > 2 && brake > 0.02) {
         // 목표 슬립: 직진이면 최대 그립 슬립. 코너링 중(옆 미끄럼각이 클수록)에는 옆으로 버틸 그립을 남기려고 덜 잡는다.
         // 뒷바퀴는 더 덜 잡는다(실제 차의 EBD·뒤 ABS처럼 뒤가 먼저 빠지지 않게).
-        let tgt = p.tire.peakSlip * 1.05;
+        let tgt = pkS * 1.05;
         if (!w.front) tgt *= assists.absRear ?? 1;
         if (assists.absCombined) {
-          const ra = Math.min(1, Math.abs(tanA) / Math.tan(p.tire.peakAngle));
+          const ra = Math.min(1, Math.abs(tanA) / Math.tan(pkA));
           tgt *= Math.max(assists.absMinShare ?? 0.25, Math.sqrt(1 - ra * ra));
         }
         const err = -w.kappa / tgt - 1;   // + 면 잠기는 중
@@ -363,7 +431,10 @@ export class Car {
       Tb += p.rollRes * w.fz * R * surf.roll;
 
       const inertia = p.wheelInertia + (w.driven ? reflected : 0);
-      w.omega += (torques[i] - w.fx * R) / inertia * dt;
+      // 바퀴 회전은 '다음 순간의 타이어 힘'까지 내다보고 계산(암시적 적분). 느릴 때는 바퀴가 아주 뻣뻣하게 땅에 붙어 있어서,
+      // 지금 힘만 보고 계산하면 1/1000초마다 앞뒤로 튀며 출발을 막았다(4륜·고출력 차에서 발견, 20차에서 고침).
+      const stiff = this._tire.dk * R * R / denom * dt;
+      w.omega += (torques[i] - w.fx * R) / (inertia + stiff) * dt;
       const dw = Tb / inertia * dt;
       if (Math.abs(w.omega) <= dw) w.omega = 0;
       else w.omega -= Math.sign(w.omega) * dw;
@@ -376,10 +447,12 @@ export class Car {
     }
     Fx += drag;
     this.absActive = absNow;
+    this.soft = softSum / 4; this.looseMu = looseSum / 4;
 
     // ── 차체 움직임(지면 좌표에서 적분)
-    const FxW = Fx * cos - Fy * sin;
-    const FyW = Fx * sin + Fy * cos;
+    let FxW = Fx * cos - Fy * sin;
+    let FyW = Fx * sin + Fy * cos;
+    if (ground && !this.air) { FxW -= m * G * gx; FyW -= m * G * gy; }     // 비탈: 중력이 내리막 쪽으로 끈다
     this.vx += FxW / m * dt;
     this.vy += FyW / m * dt;
     // 드리프트 추진 보조(게임용, 실제 물리 아님): 드리프트 보조가 켜져 있고 옆으로 미끄러지는 동안
@@ -396,7 +469,7 @@ export class Car {
       this.pushing = wgt > 0.05;
     } else this.pushing = false;
     if (this.holdOver > 0 && speed > 5) {
-      const a = Math.min(1, this.holdOver) * (assists.driftHoldDecel ?? 2.5) * dt;
+      const a = Math.min(1, this.holdOver) * (p.holdDecel ?? 2.5) * dt;            // 힘이 센 차는 더 세게 붙잡아야 속도가 유지된다
       this.vx -= this.vx / speed * a; this.vy -= this.vy / speed * a;
     }
     this.r += Mz / this.Iz * dt;
@@ -411,7 +484,7 @@ export class Car {
     this.accelLong = Fx / m; this.accelLat = Fy / m;
 
     // 완전히 멈췄을 때 미세하게 굴러가는 것 방지
-    if (speed < 0.08 && throttle < 0.02 && Math.abs(this.r) < 0.02 && this.clutchSlip) {
+    if (speed < 0.08 && throttle < 0.02 && Math.abs(this.r) < 0.02 && (this.clutchSlip || p.ev)) {
       this.vx *= 0.9; this.vy *= 0.9; this.r *= 0.9;
     }
 
@@ -420,19 +493,20 @@ export class Car {
     if (this.dir > 0 && this.shiftTimer <= 0 && this.shiftCooldown <= 0) {
       const toRpm = (g) => Math.abs(u) / R * p.gears[g - 1] * p.finalDrive * 60 / TAU;
       const vehRpm = toRpm(this.gear);
-      const upRpm = lerp(4200, p.redline - 80, inp.throttle);
-      const downRpm = lerp(1600, 3600, inp.throttle);
-      const onLimiter = this.drifting && !this.clutchSlip && this.rpm > p.redline - 150;
+      const k = this.rpmScale;
+      const upRpm = lerp(4200 * k, p.redline - 80 * k, inp.throttle);
+      const downRpm = lerp(1600 * k, 3600 * k, inp.throttle);
+      const onLimiter = this.drifting && !this.clutchSlip && this.rpm > p.redline - 150 * k;
       if (this.gear < p.gears.length && (vehRpm > upRpm || onLimiter)) this.shift(1);
       else if (this.gear > 1) {
         if (!this.drifting) {
           const lower = toRpm(this.gear - 1);
-          const kick = inp.throttle > 0.95 && lower < p.redline - 900;
-          if ((vehRpm < downRpm || kick) && lower < p.redline - 400) this.shift(-1);
-        } else if (this.rpm < (assists.driftDownRpm ?? 3000)) {
+          const kick = inp.throttle > 0.95 && lower < p.redline - 900 * k;
+          if ((vehRpm < downRpm || kick) && lower < p.redline - 400 * k) this.shift(-1);
+        } else if (this.rpm < (assists.driftDownRpm ?? 3000) * k) {
           // 미끄러지는 중엔 기어를 유지하되, 엔진 힘이 빠질 만큼 rpm이 떨어지면 한 단 내린다
           const lowerEngine = this.rpm * p.gears[this.gear - 2] / p.gears[this.gear - 1];
-          if (lowerEngine < p.redline - 800) this.shift(-1);
+          if (lowerEngine < p.redline - 800 * k) this.shift(-1);
         }
       }
     }
@@ -443,6 +517,6 @@ export class Car {
   shift(d) {
     this.gear += d;
     this.shiftTimer = this.p.shiftTime;
-    this.shiftCooldown = this.p.shiftTime + 0.35;
+    this.shiftCooldown = this.p.shiftTime + (this.p.shiftGap ?? 0.35);
   }
 }

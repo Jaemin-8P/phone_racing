@@ -17,27 +17,37 @@ export function slipCurve(rho, C) {
 // out 객체에 결과를 채워서 돌려준다(매 스텝 새 객체를 만들지 않으려고).
 // slipVel: 접지면이 땅 위에서 실제로 미끄러지는 속도(m/s).
 // (선택) tire.slideDrop: 빠르게 미끄러질수록 마찰이 줄어드는 효과. 시험해 보니 드리프트 중 스핀이 늘어서 지금은 끔.
-export function tireForce(kappa, tanAlpha, Fz, mu, tire, out, slipVel = 0) {
+// refLoad: 하중 민감도 기준(앞뒤 타이어 폭이 다르면 축마다 다르게). soft: 노면이 무른 정도(흙길은 1보다 큼):
+// 흙길에서는 더 많이 미끄러져야 최대 그립이 나오고, 넘어서도 잘 안 떨어진다(흙을 밀어내며 버틴다).
+export function tireForce(kappa, tanAlpha, Fz, mu, tire, out, slipVel = 0, refLoad = tire.refLoad, soft = 1) {
   if (Fz <= 0) {
-    out.fx = 0; out.fy = 0; out.rho = 0;
+    out.fx = 0; out.fy = 0; out.rho = 0; out.dk = 0;
     return out;
   }
-  const sx = kappa / tire.peakSlip;
-  const sy = tanAlpha / Math.tan(tire.peakAngle);
+  const sx = kappa / (tire.peakSlip * soft);
+  const sy = tanAlpha / Math.tan(tire.peakAngle * soft);
   const rho = Math.hypot(sx, sy);
   // 하중 민감도: 누르는 힘이 커질수록 마찰계수는 조금씩 떨어진다(실제 타이어 특성).
-  let muEff = mu * Math.max(0.5, 1 - tire.loadSens * (Fz / tire.refLoad - 1));
+  let muEff = mu * Math.max(0.5, 1 - tire.loadSens * (Fz / refLoad - 1));
   if (tire.slideDrop && rho > 1) {
     const slideVel = slipVel * (1 - 1 / rho);
     muEff *= 1 - tire.slideDrop * Math.min(1, slideVel / (tire.slideVRef || 15));
   }
-  const F = muEff * Fz * slipCurve(rho, tire.shapeC);
+  const C = soft > 1 ? tire.shapeC + (1.2 - tire.shapeC) * Math.min(1, (soft - 1) / 0.7) : tire.shapeC;
+  const F = muEff * Fz * slipCurve(rho, C);
   if (rho < 1e-9) {
     out.fx = 0; out.fy = 0;
   } else {
     // 마찰 '타원': 타이어는 보통 앞뒤(가속·제동)로 옆보다 조금 더 잘 버틴다(muLong배)
     out.fx = F * sx / rho * (tire.muLong || 1);   // + 는 앞으로 미는 힘
     out.fy = -F * sy / rho;                        // 옆 미끄러짐의 반대 방향
+  }
+  // 앞뒤 미끄러짐이 조금 늘 때 힘이 얼마나 느는지(바퀴 회전을 안정적으로 계산하는 데 쓴다)
+  const B = Math.tan(Math.PI / (2 * C)), k = muEff * Fz * (tire.muLong || 1) / (tire.peakSlip * soft);
+  if (rho < 1e-6) out.dk = k * C * B;
+  else {
+    const fp = C * B * Math.cos(C * Math.atan(B * rho)) / (1 + B * B * rho * rho), c2 = (sx * sx) / (rho * rho);
+    out.dk = Math.max(0, k * (fp * c2 + F / (muEff * Fz) / rho * (1 - c2)));
   }
   out.rho = rho;
   return out;

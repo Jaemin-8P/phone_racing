@@ -2,7 +2,8 @@
 // 실제 차의 공개 성능과 비교해서 물리 값이 말이 되는지 확인한다.
 import { Car } from '../js/physics/car.js';
 import { CARS, TIRES, applyTire } from '../js/data/cars.js';
-import { buildTrack, CIRCUITS } from '../js/track.js';
+import { buildTrack } from '../js/track.js';
+import { MAPS } from '../js/data/maps.js';
 import { collideWalls } from '../js/physics/walls.js';
 
 const DT = 1 / 1000;
@@ -286,7 +287,7 @@ function check(key) {
   }
 
   // 8) 방호벽 충돌: 메인 직선에서 바깥 벽으로 비스듬히(각도별) 들이받기
-  const track = buildTrack(CIRCUITS.practice);
+  const track = buildTrack(MAPS.practice);
   for (const [ang, kmhIn] of [[15, 100], [35, 80], [90, 50]]) {
     car = new Car(p);
     const i0 = 40, s0 = track.samples[i0];
@@ -312,4 +313,5 @@ function check(key) {
   return out;
 }
 
-for (const key of Object.keys(CARS)) console.table(check(key));
+// 기본은 기준 차(MX-5). 다른 차는 node tests/physics-check.mjs <차 키>
+console.table(check(process.argv[2] || 'mx5'));

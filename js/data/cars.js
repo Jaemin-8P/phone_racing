@@ -1,13 +1,94 @@
 // 차량 데이터: 차 한 대 = 객체 하나.
 // 물리 엔진은 이 값만 읽어서 움직인다. 새 차를 추가할 때 코드는 건드리지 않는다.
 //
-// [공개] = 제조사·리뷰에 공개된 값, [추정] = 비슷한 차 기준 추정값(실제로 타보며 조정).
+// [공개] = 제조사·리뷰에 공개된 값, [추정] = 비슷한 차 기준 추정값(실제 성능과 비교하며 조정: tests/cars-check.mjs).
+// traits: [특징, 얻는 것, 잃는 것] — 차고 화면에 그대로 나온다. 강약점은 이 특징이 물리 값에 들어가서 저절로 생긴다.
+//   낮은 차체  → cgHeight ↓ : 코너·제동 때 무게가 덜 쏠려 네 바퀴를 고르게 씀 / clearance ↓ : 거친 길에서 바닥이 닿음
+//   날개       → ClA ↑      : 빠를수록 땅으로 눌려 고속 코너 그립 ↑ / CdA ↑ : 공기저항으로 최고속 ↓
+//   넓은 바퀴 간격 → trackF·R ↑ : 좌우 쏠림이 줄어 코너 그립 ↑ / width ↑ : 좁은 골목에서 여유 ↓
+//   가벼움     → mass ↓     : 가속·제동·방향 전환 ↑
+//   긴 휠베이스 → wheelbase ↑ : 고속 안정 ↑ / 좁은 코너에서 둔함
+
+const G = 9.81;
+
+// 자주 겹치는 값은 여기서 채운다(차마다 다른 값만 적으면 됨)
+function mk(o) {
+  const m = o.mass + (o.driverMass ?? 75), R = o.wheelRadius, L = o.wheelbase;
+  const wF = m * G * o.frontWeight / 2, wR = m * G * (1 - o.frontWeight) / 2;      // 바퀴 하나가 받는 무게
+  const { tire = {}, ...rest } = o;
+  return {
+    driverMass: 75, rollFront: 0.55, frontStiff: 0.8, loadLag: 0.09, rollRes: 0.012, aeroFront: 0.45, ClA: 0,
+    idleRpm: 850, launchRpm: 4000, reverseGear: 3.6, driveEff: 0.9, shiftTime: 0.18, engineInertia: 0.15, engineBrake: 50,
+    maxSteer: 0.58, steerSpeedRef: 35, handbrake: true,
+    yawInertia: m * (o.length ** 2 + o.width ** 2) / 12 * (o.izK ?? 0.9),           // 회전 관성: 엔진이 가운데면 작다(izK)
+    brakeTorque: Math.round(m * G * 1.63 * R * (o.brakeK ?? 1)),                     // 세미슬릭에서도 ABS가 걸릴 만큼
+    brakeBias: Math.min(0.8, o.frontWeight + 0.9 * o.cgHeight / L),
+    handbrakeTorque: Math.round(2600 * m * (1 - o.frontWeight) * R / (1137 * 0.5 * 0.308)),
+    ...rest,
+    tire: {
+      mu: 1.02 * (o.gripK ?? 1), muLong: 1.06, peakSlip: 0.10, peakAngle: 0.12, shapeC: 1.45, loadSens: 0.10,
+      refLoad: (wF + wR) / 2, refLoadF: wF, refLoadR: wR,                             // 타이어 폭은 그 바퀴가 받는 무게에 맞춰 골랐다고 본다
+      lowSpeed: 2.5, ...tire,
+    },
+  };
+}
+
+// 포뮬러 공통값(2026 규정 기준 무게·출력, 크기는 2023~24년 차 기준) [공개 + 추정]
+function formula(o) {
+  return mk({
+    cls: 'formula', mass: 768, driverMass: 0, frontWeight: 0.46, wheelbase: 3.55, trackF: 1.62, trackR: 1.55, length: 5.45, width: 1.98, height: 0.97,
+    clearance: 0.05, cgHeight: 0.28, rollFront: 0.58, izK: 0.52, brakeK: 4.2, frontStiff: 0.85, launchCtl: true,
+    taper: { v0: 290 / 3.6, v1: 355 / 3.6, share: 0.467 },          // 전기모터 350kW는 290km/h부터 줄어든다 [2026 규정 참고]
+    wheelRadius: 0.36, tireWidth: 0.305, tireWidthR: 0.405, wheelInertia: 1.7, aeroFront: 0.44, loadLag: 0.04,
+    engine: '1.6L 터보 V6 + 전기모터', ps: 1020, sound: { cyl: 6, turbo: 1, f1: 1 }, redline: 12500, idleRpm: 4000, launchRpm: 8000,
+    torqueCurve: [[3000, 420], [6000, 560], [8000, 640], [9500, 650], [10500, 640], [11500, 622], [12500, 560]],
+    engineInertia: 0.05, engineBrake: 110, driveEff: 0.94,
+    gears: [4.08, 3.38, 2.81, 2.34, 1.95, 1.62, 1.35, 1.12], finalDrive: 4.0, reverseGear: 4, shiftTime: 0.03, shiftGap: 0.12,
+    driven: 'rear', lsd: { preload: 120, ramp: 0.5, viscous: 260 }, handbrake: true, maxSteer: 0.42, driftPush: 0,
+    tireFixed: true,                                              // 전용 슬릭 타이어(타이어 선택과 무관)
+    ...o,
+    tire: { mu: 1.72 * (o.gripK ?? 1), peakAngle: 0.105, peakSlip: 0.09, shapeC: 1.5, loadSens: 0.07 },
+  });
+}
+
+// 차종(카테고리) 이름과 설명
+export const CLASSES = {
+  mountain: { name: '산길형', desc: '가볍고 뒤가 잘 흐르는 후륜. 드리프트와 연속 코너' },
+  city: { name: '도시형', desc: '4륜구동. 출발·젖은 길·흙길·90도 코너' },
+  circuit: { name: '서킷형', desc: '큰 출력과 다운포스. 넓고 빠른 코스' },
+  formula: { name: '포뮬러', desc: '서킷 전용 괴물. 무게와 출력이 모두 같음' },
+};
 
 export const CARS = {
+  // ───────── 산길형: 가볍고 뒤가 잘 흐르는 후륜 ─────────
+  ae86: mk({
+    name: 'Toyota AE86 (Sprinter Trueno)', short: 'AE86', cls: 'mountain', year: '1983~87',
+    color: 0xf2f2ee, color2: 0x17181b,
+    tag: '가장 가볍고 가장 약한 차. 속도를 잃지 않는 운전이 전부',
+    traits: [
+      ['970kg · 폭 1.63m, 가장 작고 가벼움', '좁은 길에서 여유가 있고 방향 전환이 빨라요', ''],
+      ['128마력', '악셀을 끝까지 밟아도 겁나지 않아요', '오르막과 직선에서 가장 느려요'],
+      ['좁은 타이어', '낮은 속도에서도 뒤가 잘 흘러요', '코너 그립이 낮아요'],
+    ],
+    mass: 970, frontWeight: 0.53, wheelbase: 2.40, trackF: 1.355, trackR: 1.345, length: 4.205, width: 1.625, height: 1.335, // [공개]
+    clearance: 0.14, cgHeight: 0.49, gripK: 0.94, rollFront: 0.60, izK: 0.86,
+    wheelRadius: 0.289, tireWidth: 0.185, wheelInertia: 0.9,        // 185/60R14
+    CdA: 0.74,
+    engine: '1.6L 자연흡기 4기통', ps: 128, sound: { cyl: 4 }, redline: 7600, launchRpm: 5000,
+    torqueCurve: [[1000, 105], [2000, 122], [3000, 134], [4000, 142], [5200, 149], [6000, 145], [6600, 138], [7200, 124], [7600, 112]],
+    engineInertia: 0.10, engineBrake: 38,
+    gears: [3.587, 2.022, 1.384, 1.000, 0.861], finalDrive: 4.30, shiftTime: 0.24,   // [공개] T50 5단
+    driven: 'rear', lsd: { preload: 60, ramp: 0.40, viscous: 120 }, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+  }),
   mx5: {
-    name: 'Mazda MX-5 (ND 2.0)',
-    category: '산길형',
-    color: 0x9b1520,               // 소울 레드 계열
+    name: 'Mazda MX-5 (ND 2.0)', short: 'MX-5', cls: 'mountain', year: '2016~',
+    color: 0x9b1520,
+    tag: '앞뒤 무게가 딱 반반, 다루기 가장 쉬운 차',
+    traits: [
+      ['1,062kg 가벼운 차체', '방향을 빨리 바꾸고 적은 힘으로도 잘 나가요', ''],
+      ['앞뒤 무게 50:50 · 짧은 차체', '미끄러져도 예측하기 쉬워요', '고속에서는 덜 안정적이에요'],
+      ['181마력 자연흡기', '악셀이 부드럽게 반응해요', '긴 직선에서 약해요'],
+    ],
     // 차체
     mass: 1062,                    // kg, 공차중량 [공개]
     driverMass: 75,                // kg [추정]
@@ -15,6 +96,7 @@ export const CARS = {
     wheelbase: 2.31,               // m [공개]
     trackF: 1.495, trackR: 1.505,  // m, 좌우 바퀴 간격 [공개]
     length: 3.915, width: 1.735,   // m [공개]
+    clearance: 0.135,              // m, 지상고(낮으면 거친 길에서 손해)
     cgHeight: 0.46,                // m, 무게중심 높이 [추정]
     rollFront: 0.55,               // 옆 하중 이동 중 앞이 받는 비율 [추정]
     frontStiff: 0.8,               // 앞 조향 계통 휘어짐(옆 힘에 앞바퀴가 덜 꺾인 듯 작동) → 고속 안정 [추정, 18차]
@@ -40,13 +122,13 @@ export const CARS = {
     aeroFront: 0.5,
     // 엔진·변속
     idleRpm: 850,
-    launchRpm: 4000,               // 출발할 때 자동 클러치가 붙는 rpm(살짝 띄워 출발) [추정]
+    launchRpm: 4400,               // 출발할 때 자동 클러치가 붙는 rpm(살짝 띄워 출발) [추정]
     redline: 7500,                 // [공개]
     torqueCurve: [                 // [rpm, Nm] 최대 205Nm@4000, 181hp@7000 [공개 수치로 곡선 추정]
       [1000, 150], [2000, 180], [3000, 195], [4000, 205],
       [5000, 201], [6000, 194], [7000, 184], [7500, 172],
     ],
-    engineInertia: 0.13,           // kg·m² [추정]
+    engineInertia: 0.10,           // kg·m² [추정, 0→100 6.5초에 맞춤]
     engineBrake: 45,               // Nm, 악셀을 뗐을 때 엔진 브레이크 [추정]
     gears: [5.087, 2.991, 2.035, 1.594, 1.286, 1.000], // 6단 기어비 [추정]
     reverseGear: 4.5,
@@ -54,6 +136,7 @@ export const CARS = {
     driveEff: 0.90,
     shiftTime: 0.18,               // s, 자동변속 시간
     driven: 'rear',
+    engine: '2.0L 자연흡기 4기통', ps: 181, sound: { cyl: 4 },
     lsd: { preload: 40, ramp: 0.35, viscous: 120 }, // 기계식 LSD [추정]
     // 조향·제동
     maxSteer: 0.58,                // rad(약 33°), 앞바퀴 최대 조향각 [추정]
@@ -63,25 +146,211 @@ export const CARS = {
     handbrake: true,               // 손으로 당기는 사이드브레이크 [공개]
     handbrakeTorque: 2600,         // Nm, 뒷바퀴 합계(잠글 수 있을 만큼) [추정]
   },
+  s15: mk({
+    name: 'Nissan Silvia S15 Spec-R', short: '실비아 S15', cls: 'mountain', year: '1999~2002',
+    color: 0x2f6fb5,
+    tag: '힘과 균형이 딱 드리프트용',
+    traits: [
+      ['250마력 터보 · 후륜', '뒷바퀴를 마음대로 미끄러뜨릴 힘이 있어요', '코너 출구에서 헛바퀴가 돌기 쉬워요'],
+      ['긴 휠베이스 2.53m', '드리프트 각도가 천천히 변해서 잡기 쉬워요', '좁은 헤어핀에서는 둔해요'],
+      ['1,240kg', '산길형 중 직선이 가장 빨라요', '산길형 중 가장 무거워요'],
+    ],
+    mass: 1240, frontWeight: 0.55, wheelbase: 2.525, trackF: 1.47, trackR: 1.46, length: 4.445, width: 1.695, height: 1.285, // [공개]
+    clearance: 0.13, cgHeight: 0.48, gripK: 0.98, rollFront: 0.61,
+    wheelRadius: 0.316, tireWidth: 0.205, wheelInertia: 1.3,        // 205/55R16
+    CdA: 0.80,
+    engine: '2.0L 터보 4기통', ps: 250, sound: { cyl: 4, turbo: 1 }, redline: 7300, launchRpm: 4200,
+    torqueCurve: [[1000, 140], [2000, 185], [3000, 235], [4000, 266], [4800, 275], [5600, 275], [6400, 274], [7000, 240], [7300, 215]],
+    engineInertia: 0.15, engineBrake: 45,
+    gears: [3.626, 2.200, 1.541, 1.213, 1.000, 0.767], finalDrive: 3.692, shiftTime: 0.22,   // [공개] 6단
+    driven: 'rear', lsd: { preload: 40, ramp: 0.38, viscous: 130 }, driftPush: 2.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+  }),
+
+  // ───────── 도시형: 순간가속과 트랙션의 4륜 ─────────
+  gryaris: mk({
+    name: 'Toyota GR Yaris (2024)', short: 'GR 야리스', cls: 'city', year: '2024~',
+    color: 0xd9dcdf, color2: 0x17181b,
+    tag: '짧고 가벼운 4륜. 흙길과 젖은 산길의 강자',
+    traits: [
+      ['휠베이스 2.56m · 길이 4m', '좁은 90도 코너에서 재빨라요', '고속에서 살짝 예민해요'],
+      ['4륜구동 · 앞뒤 LSD', '젖은 길·흙길·출발에서 강해요', '드리프트로 길게 이어 가긴 어려워요'],
+      ['1.6L 터보 280마력', '중간 회전에서 힘이 확 나와요', '최고속은 230km/h에서 제한돼요'],
+    ],
+    mass: 1280, frontWeight: 0.59, wheelbase: 2.56, trackF: 1.535, trackR: 1.565, length: 3.995, width: 1.805, height: 1.455, // [공개]
+    clearance: 0.128, cgHeight: 0.51, gripK: 1.03, rollFront: 0.57,
+    wheelRadius: 0.319, tireWidth: 0.225, wheelInertia: 1.5,        // 225/40R18
+    CdA: 0.80, ClA: 0.05,
+    engine: '1.6L 터보 3기통', ps: 280, sound: { cyl: 3, turbo: 1 }, redline: 7000, launchRpm: 4800, vmax: 230 / 3.6,
+    torqueCurve: [[1000, 150], [2000, 260], [2700, 350], [3250, 390], [4600, 390], [5500, 352], [6500, 303], [7000, 268]],
+    engineInertia: 0.14, engineBrake: 42,
+    gears: [3.538, 2.238, 1.535, 1.162, 0.919, 0.767], finalDrive: 3.941, shiftTime: 0.28, driveEff: 0.82,   // [공개·환산] 6단
+    driven: 'all', split: 0.52, driftSplit: 0.72, center: { preload: 100, ramp: 0.7, viscous: 900 },
+    lsdF: { preload: 30, ramp: 0.28, viscous: 110 }, lsd: { preload: 40, ramp: 0.35, viscous: 130 }, driftPush: 3,
+  }),
+  evox: mk({
+    name: 'Mitsubishi Lancer Evolution X', short: '란에보 X', cls: 'city', year: '2007~16',
+    color: 0xb5121b,
+    tag: '네 바퀴가 알아서 버텨 주는 만능 4륜',
+    traits: [
+      ['전자 제어 4륜(S-AWC)', '코너 중에 악셀을 밟아도 안쪽으로 파고들어요', ''],
+      ['앞 무게 57% · 1,595kg', '제동과 직진이 안정적이에요', '앞이 무거워 코너 진입이 살짝 둔해요'],
+      ['큰 뒷날개', '빠른 코너에서 뒤가 안 흘러요', '공기저항이 커서 긴 직선에서 손해예요'],
+    ],
+    mass: 1595, frontWeight: 0.567, wheelbase: 2.65, trackF: 1.545, trackR: 1.545, length: 4.495, width: 1.81, height: 1.48, // [공개]
+    clearance: 0.135, cgHeight: 0.53, gripK: 1.05, rollFront: 0.57,
+    wheelRadius: 0.327, tireWidth: 0.245, wheelInertia: 1.7,        // 245/40R18
+    CdA: 0.93, ClA: 0.16, aeroFront: 0.35,
+    engine: '2.0L 터보 4기통', ps: 291, sound: { cyl: 4, turbo: 1 }, redline: 7300, launchRpm: 5000,
+    torqueCurve: [[1000, 150], [2000, 235], [3000, 350], [3500, 395], [4000, 407], [5000, 395], [6000, 352], [6500, 319], [7000, 285], [7300, 262]],
+    engineInertia: 0.17, engineBrake: 52,
+    gears: [3.655, 2.368, 1.754, 1.322, 1.008, 0.775], finalDrive: 4.062, shiftTime: 0.10, driveEff: 0.86,   // 듀얼클러치 6단
+    driven: 'all', split: 0.5, driftSplit: 0.62, center: { preload: 140, ramp: 0.65, viscous: 1000 },
+    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 3,
+  }),
+  ioniq5n: mk({
+    name: 'Hyundai Ioniq 5 N', short: '아이오닉 5 N', cls: 'city', year: '2023~',
+    color: 0x7fb2dd,
+    tag: '밟는 순간 튀어 나가는 2.2톤 전기차',
+    traits: [
+      ['전기모터 609마력 · 변속 없음', '밟는 순간 튀어 나가서 느린 코너 탈출이 최고예요', ''],
+      ['2,200kg, 가장 무거움', '', '쉬지 않고 이어지는 코너에서 버거워요'],
+      ['배터리가 바닥에 깔림', '키가 커도 무게중심이 낮아 안 휘청거려요', ''],
+    ],
+    mass: 2200, frontWeight: 0.49, wheelbase: 3.00, trackF: 1.64, trackR: 1.64, length: 4.715, width: 1.94, height: 1.585, // [공개]
+    clearance: 0.152, cgHeight: 0.50, gripK: 0.99, rollFront: 0.58, izK: 0.85, launchCtl: true,
+    wheelRadius: 0.363, tireWidth: 0.275, wheelInertia: 2.6,        // 275/35R21
+    CdA: 0.82,
+    engine: '전기모터 2개(앞·뒤)', ps: 609, ev: true, sound: { ev: 1 }, redline: 20500, idleRpm: 0, launchRpm: 0, vmax: 260 / 3.6,
+    torqueCurve: [[0, 755], [5700, 755], [7000, 625], [9000, 486], [12000, 366], [16000, 268], [20500, 198]],
+    engineInertia: 0.03, engineBrake: 190, driveEff: 0.94,
+    gears: [1], finalDrive: 10.65, reverseGear: 0.6, shiftTime: 0,
+    driven: 'all', split: 0.62, driftSplit: 0.95, center: { preload: 200, ramp: 0.55, viscous: 900 },
+    lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 }, driftPush: 0.5, holdDecel: 8,
+  }),
+
+  // ───────── 서킷형: 각자 다른 방식으로 빠른 차 ─────────
+  gt3rs: mk({
+    name: 'Porsche 911 GT3 RS (992)', short: '911 GT3 RS', cls: 'circuit', year: '2022~',
+    color: 0xe9ebee, color2: 0xc4161c,
+    tag: '거대한 날개로 땅에 붙어 도는 코너 괴물',
+    traits: [
+      ['거대한 뒷날개(200km/h에서 409kg 누름)', '빠른 코너에서 압도적이에요', '공기저항 때문에 최고속이 296km/h에 그쳐요'],
+      ['엔진이 뒤에 · 뒤 무게 61%', '출발과 코너 탈출에서 잘 안 헛돌아요', '한계를 넘으면 뒤가 추처럼 돌아요'],
+      ['지상고 10cm', '무게 쏠림이 적어요', '흙길·연석에서 바닥이 닿아 손해예요'],
+    ],
+    mass: 1450, frontWeight: 0.39, wheelbase: 2.457, trackF: 1.63, trackR: 1.582, length: 4.572, width: 1.90, height: 1.322, // [공개]
+    clearance: 0.10, cgHeight: 0.45, gripK: 1.05, rollFront: 0.53, izK: 0.86, brakeK: 1.7, launchCtl: true,
+    wheelRadius: 0.36, tireWidth: 0.275, tireWidthR: 0.335, wheelInertia: 2.0,
+    CdA: 0.93, ClA: 2.18, aeroFront: 0.37,                         // [공개] 200km/h 409kg · 285km/h 860kg
+    engine: '4.0L 자연흡기 6기통 박서', ps: 525, sound: { cyl: 6 }, redline: 9000, launchRpm: 6000,
+    torqueCurve: [[1000, 250], [2000, 310], [3000, 365], [4000, 405], [5000, 440], [6300, 465], [7500, 455], [8500, 434], [9000, 405]],
+    engineInertia: 0.12, engineBrake: 70,
+    gears: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84], finalDrive: 4.55, shiftTime: 0.05,   // [공개 + 최종감속 추정] PDK 7단
+    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 0, holdDecel: 5,
+  }),
+  '720s': mk({
+    name: 'McLaren 720S', short: '720S', cls: 'circuit', year: '2017~22',
+    color: 0xe8641b,
+    tag: '톤당 500마력, 직선의 지배자',
+    traits: [
+      ['720마력 · 1,419kg', '직선 가속과 최고속이 가장 강해요', '악셀을 거칠게 밟으면 헛바퀴가 돌아요'],
+      ['키 1.2m, 엔진이 가운데', '무게가 가운데 몰려 방향 전환이 날카로워요', '한계를 넘으면 순식간에 돌아요'],
+      ['매끈한 차체 · 작은 날개', '공기저항이 적어요', '고속 코너는 날개 큰 차보다 약해요'],
+    ],
+    mass: 1419, frontWeight: 0.42, wheelbase: 2.67, trackF: 1.674, trackR: 1.629, length: 4.543, width: 1.93, height: 1.196, // [공개]
+    clearance: 0.107, cgHeight: 0.41, gripK: 1.05, rollFront: 0.55, izK: 0.76, brakeK: 1.35, launchCtl: true,
+    wheelRadius: 0.342, tireWidth: 0.245, tireWidthR: 0.305, wheelInertia: 1.9,
+    CdA: 0.80, ClA: 0.63, aeroFront: 0.42,
+    engine: '4.0L 트윈터보 V8', ps: 720, sound: { cyl: 8, turbo: 1 }, redline: 8200, launchRpm: 3800,
+    torqueCurve: [[1000, 320], [2000, 480], [3000, 640], [4000, 700], [5500, 770], [6500, 762], [7500, 674], [8200, 585]],
+    engineInertia: 0.16, engineBrake: 75,
+    gears: [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69], finalDrive: 3.31, shiftTime: 0.05,
+    driven: 'rear', lsd: { preload: 40, ramp: 0.32, viscous: 140 }, driftPush: 0, holdDecel: 5,
+  }),
+  m4: mk({
+    name: 'BMW M4 Competition (G82)', short: 'M4', cls: 'circuit', year: '2020~',
+    color: 0x3b7d4f,
+    tag: '낮은 회전부터 밀어붙이는 힘, 옆으로도 잘 가는 차',
+    traits: [
+      ['650Nm 큰 토크', '아무 기어에서나 튀어 나가요', '뒷바퀴가 쉽게 헛돌아요'],
+      ['긴 휠베이스 2.86m', '고속 직진과 긴 드리프트가 안정적이에요', '좁은 코너에서 둔해요'],
+      ['1,725kg', '', '서킷형 중 가장 무거워 제동이 길어요'],
+    ],
+    mass: 1725, frontWeight: 0.53, wheelbase: 2.857, trackF: 1.617, trackR: 1.605, length: 4.794, width: 1.887, height: 1.393, // [공개]
+    clearance: 0.12, cgHeight: 0.50, gripK: 1.03, rollFront: 0.61, brakeK: 1.1, launchCtl: true,
+    wheelRadius: 0.338, tireWidth: 0.275, tireWidthR: 0.285, wheelInertia: 1.9,
+    CdA: 0.80, ClA: 0.10,
+    engine: '3.0L 트윈터보 6기통', ps: 510, sound: { cyl: 6, turbo: 1 }, redline: 7200, launchRpm: 3000, vmax: 290 / 3.6,
+    torqueCurve: [[1000, 300], [2000, 520], [2750, 650], [5500, 650], [6250, 573], [6800, 522], [7200, 485]],
+    engineInertia: 0.2, engineBrake: 65,
+    gears: [5.000, 3.200, 2.143, 1.720, 1.313, 1.000, 0.823, 0.640], finalDrive: 3.154, reverseGear: 3.478, shiftTime: 0.10,   // [공개]
+    driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 }, driftPush: 0.5, holdDecel: 4,
+  }),
+
+  // ───────── 포뮬러: 무게·출력은 규정대로 같고(768kg · 750kW) 공력과 타이어 성향만 다르다 ─────────
+  rb19: formula({
+    name: 'Red Bull RB19', short: 'RB19', year: '2023', color: 0x1b2440, color2: 0xd8a21c,
+    tag: '직선도 코너도 고르게 빠른, 약점이 없는 만능형',
+    traits: [
+      ['다운포스와 공기저항의 균형', '직선도 코너도 상위권이에요', '특별히 1등인 구간은 적어요'],
+      ['무게 768kg · 1,000마력급', '모든 구간에서 일반차와 차원이 달라요', '낮은 속도에서는 날개가 안 눌러 줘요'],
+    ],
+    CdA: 1.04, ClA: 4.6, gripK: 1.0,
+  }),
+  fw45: formula({
+    name: 'Williams FW45', short: 'FW45', year: '2023', color: 0x2a5fd0, color2: 0x0f1b33,
+    tag: '직선에서 앞지르고 버티는 직선형',
+    traits: [
+      ['얇은 날개', '최고속이 포뮬러 중 가장 높아요', '빠른 코너에서 다운포스가 모자라요'],
+      ['공기저항 최저', '긴 직선에서 앞지르기 좋아요', '브레이크 때 공기저항 도움을 덜 받아 조금 일찍 밟아야 해요'],
+    ],
+    CdA: 0.70, ClA: 4.2, gripK: 1.015,
+  }),
+  mcl38: formula({
+    name: 'McLaren MCL38', short: 'MCL38', year: '2024', color: 0xf07d1a, color2: 0x22252a,
+    tag: '빠른 코너를 악셀 밟은 채 도는 고속 코너형',
+    traits: [
+      ['두꺼운 날개와 바닥', '중·고속 코너에서 가장 빨라요', '직선에서 따라잡혀요'],
+      ['저속 기계 그립이 낮음', '', '헤어핀과 시케인에서 약해요'],
+    ],
+    CdA: 1.26, ClA: 5.5, gripK: 0.955,
+  }),
+  sf23: formula({
+    name: 'Ferrari SF-23', short: 'SF-23', year: '2023', color: 0xc3121b, color2: 0x1a1a1c,
+    tag: '한 랩에 모든 걸 거는 저속 코너형',
+    traits: [
+      ['타이어를 가장 세게 씀', '느린 코너와 연석에서 가장 빨라요', '긴 레이스에서는 타이어가 빨리 닳아요(F1 모드에서 적용 예정)'],
+      ['날개에 덜 기대는 세팅', '속도가 낮아도 그립이 그대로예요', '고속 코너와 긴 직선에서는 밀려요'],
+    ],
+    CdA: 1.20, ClA: 3.9, gripK: 1.045,
+  }),
 };
 
 // 타이어 종류
 // grip: 마른 아스팔트 마찰계수 배율. peakAngle·shapeC: 타이어 성격(없으면 차 데이터 그대로)
-//  - 순정: 옆면이 물러서 최대 그립 각이 크고(8°) 한계를 넘어도 완만하게 미끄러짐
+//  - 일반: 옆면이 물러서 최대 그립 각이 크고(8°) 한계를 넘어도 완만하게 미끄러짐
 //  - 스포츠·세미슬릭: 그립이 높고, 한계 근처까지 버티다 넘으면 확 놓침
 // 그립이 좋을수록 제동·코너가 좋아지지만, 힘이 약한 차는 뒤를 미끄러뜨리기(드리프트) 어려워진다.
 export const TIRES = {
-  street: { name: '순정 (일반 도로용)', grip: 1.0, peakAngle: 0.14, shapeC: 1.35 },
+  street: { name: '일반 도로용', grip: 1.0, peakAngle: 0.14, shapeC: 1.35 },
   sport: { name: '스포츠 (고성능 도로용)', grip: 1.15 },   // [추정]
   semi: { name: '세미슬릭 (서킷용)', grip: 1.35 },         // [추정]
 };
 
 // 차 데이터에 타이어를 끼운 결과(복사본). target을 주면 그 객체의 tire를 바꾼다(게임 중 바로 적용)
 export function applyTire(car, key, target) {
+  if (car.tireFixed) { if (target) Object.assign(target.tire, car.tire); return target || car; }   // 포뮬러는 전용 타이어
   const t = TIRES[key] || TIRES.semi;
   const tire = { ...car.tire, mu: car.tire.mu * t.grip };
   if (t.peakAngle) tire.peakAngle = t.peakAngle;
   if (t.shapeC) tire.shapeC = t.shapeC;
   if (target) { Object.assign(target.tire, tire); return target; }
   return { ...car, tire };
+}
+
+// 균형 맞추기: 차마다 출력과 그립에 배율을 줘서 '모든 맵 평균 랩타임'이 같아지게 한다(배율은 js/data/stats.js, 봇이 계산).
+// 평균만 같아지고 특징(무게·4륜·다운포스·크기)은 그대로라서, 맵마다 유리한 차가 달라진다.
+export function applyBalance(car, b) {
+  if (!b) return car;
+  return { ...car, torqueCurve: car.torqueCurve.map(([r, t]) => [r, t * b.power]), tire: { ...car.tire, mu: car.tire.mu * b.grip } };
 }

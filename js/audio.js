@@ -1,9 +1,9 @@
 // 소리: 폰에는 손맛(핸들 진동)이 없으니, 미끄러짐을 '소리'로 알려주는 게 가장 중요하다.
-// - 엔진: rpm에 따라 음 높이, 악셀에 따라 음색과 크기
-// - 타이어 끼익: 마찰원 한계(rho)에 가까울수록 커진다
-// - 잔디·연석 진동음
+// - 엔진: 기통 수·터보·전기모터에 따라 음색이 다르고, rpm에 따라 음 높이, 악셀에 따라 크기가 변한다
+// - 타이어 끼익: 마찰원 한계(rho)에 가까울수록 커진다. 흙길·젖은 길에서는 '사각사각' 하는 소리로 바뀐다
+// - 바람(빠를수록), 노면 진동음, 벽 충돌, 터보 바람 빼는 소리
 export class CarAudio {
-  constructor() { this.ctx = null; this.master = null; }
+  constructor() { this.ctx = null; this.master = null; this.kind = { cyl: 4 }; }
 
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -14,68 +14,83 @@ export class CarAudio {
     this.master.gain.value = 0.6;
     this.master.connect(ctx.destination);
 
-    // 엔진: 4기통 점화 주파수(rpm/60×2) 톱니파 + 한 옥타브 아래 사각파
+    // 엔진: 점화 주파수 톱니파 + 한 옥타브 아래 사각파 + 살짝 어긋난 톱니파(두꺼운 소리)
     this.engFilter = ctx.createBiquadFilter();
     this.engFilter.type = 'lowpass';
     this.engGain = ctx.createGain();
     this.engGain.gain.value = 0;
-    this.osc1 = ctx.createOscillator(); this.osc1.type = 'sawtooth';
-    this.osc2 = ctx.createOscillator(); this.osc2.type = 'square';
-    const g2 = ctx.createGain(); g2.gain.value = 0.35;
-    this.osc1.connect(this.engFilter);
-    this.osc2.connect(g2).connect(this.engFilter);
+    const osc = (type, vol) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; g.gain.value = vol; o.connect(g).connect(this.engFilter); o.start(); return { o, g }; };
+    this.o1 = osc('sawtooth', 1); this.o2 = osc('square', 0.35); this.o3 = osc('sawtooth', 0.0); this.o4 = osc('sine', 0.0);
     this.engFilter.connect(this.engGain).connect(this.master);
-    this.osc1.start(); this.osc2.start();
 
-    // 잡음(타이어·노면용)
-    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = buf.getChannelData(0);
+    // 잡음(타이어·노면·바람용)
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const noise = () => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
-
-    this.sqFilter = ctx.createBiquadFilter();
-    this.sqFilter.type = 'bandpass'; this.sqFilter.frequency.value = 1500; this.sqFilter.Q.value = 4;
-    this.sqGain = ctx.createGain(); this.sqGain.gain.value = 0;
-    noise().connect(this.sqFilter).connect(this.sqGain).connect(this.master);
-
-    this.rumbleFilter = ctx.createBiquadFilter();
-    this.rumbleFilter.type = 'lowpass'; this.rumbleFilter.frequency.value = 180;
-    this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0;
-    noise().connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.master);
+    const noise = (type, freq, q = 1) => { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0; s.connect(f).connect(g).connect(this.master); s.start(0, Math.random()); return { f, g }; };
+    this.squeal = noise('bandpass', 1500, 4);
+    this.scrub = noise('bandpass', 900, 0.8);       // 흙·자갈 위에서 미끄러지는 소리
+    this.rumble = noise('lowpass', 180);
+    this.wind = noise('bandpass', 700, 0.5);
+    this.turbo = noise('bandpass', 4200, 9);
+    this.setCar(this.kind);
   }
 
-  // 벽 충돌: 세기(속도 변화 m/s)에 따라 '쿵' 소리
-  hit(strength) {
+  // 차마다 소리 성격: { cyl: 기통, turbo, ev, f1 }
+  setCar(kind) {
+    this.kind = kind || { cyl: 4 };
+    if (!this.ctx) return;
+    const k = this.kind;
+    this.o1.o.type = k.ev ? 'triangle' : 'sawtooth'; this.o2.o.type = k.ev ? 'sine' : 'square';
+    this.o2.g.gain.value = k.ev ? 0.5 : k.f1 ? 0.2 : k.cyl >= 8 ? 0.5 : 0.35;
+    this.o3.g.gain.value = k.ev ? 0 : k.f1 ? 0.8 : k.cyl === 3 ? 0.25 : k.cyl >= 6 ? 0.55 : 0.2;
+    this.o4.g.gain.value = k.ev ? 0.35 : 0;
+  }
+
+  // 벽 충돌·착지: 세기(속도 변화 m/s)에 따라 '쿵' 소리
+  hit(strength, soft = false) {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;
     if (this._lastHit && t - this._lastHit < 0.12) return;
     this._lastHit = t;
-    const len = 0.35;
-    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
-    const d = buf.getChannelData(0);
+    const len = 0.35, buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.06));
     const src = ctx.createBufferSource(); src.buffer = buf;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500 + Math.min(1, strength / 8) * 1800;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = soft ? 260 : 500 + Math.min(1, strength / 8) * 1800;
     const g = ctx.createGain(); g.gain.value = Math.min(1, 0.15 + strength / 10);
     src.connect(f).connect(g).connect(this.master);
     src.start(t);
   }
 
-  // slip: 네 바퀴 중 가장 큰 rho(1 = 그립 한계), offroad: 0~1
-  update(rpm, throttle, slip, speed, offroad) {
+  mute(on) { if (this.ctx) this.master.gain.setTargetAtTime(on ? 0 : 0.6, this.ctx.currentTime, 0.08); }
+
+  // slip: 네 바퀴 중 가장 큰 rho(1 = 그립 한계), rough: 거친 노면 0~1, loose: 흙·젖은 길이면 1
+  update(rpm, throttle, slip, speed, rough, loose = 0) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, k = 0.05;
-    const f = rpm / 60 * 2;
-    this.osc1.frequency.setTargetAtTime(f, t, 0.02);
-    this.osc2.frequency.setTargetAtTime(f / 2, t, 0.02);
-    this.engFilter.frequency.setTargetAtTime(350 + throttle * 1900 + rpm * 0.12, t, k);
-    this.engGain.gain.setTargetAtTime(0.05 + throttle * 0.11, t, k);
+    const t = this.ctx.currentTime, k = 0.05, s = this.kind;
+    if (s.ev) {                                       // 전기모터: 점점 높아지는 윙 소리
+      const f = 70 + speed * 11;
+      this.o1.o.frequency.setTargetAtTime(f, t, 0.03); this.o2.o.frequency.setTargetAtTime(f * 2.02, t, 0.03); this.o4.o.frequency.setTargetAtTime(f * 5.1, t, 0.03);
+      this.engFilter.frequency.setTargetAtTime(700 + throttle * 2600, t, k);
+      this.engGain.gain.setTargetAtTime(Math.min(1, speed / 3) * (0.02 + throttle * 0.06), t, k);
+    } else {
+      const f = rpm / 60 * s.cyl / 2;
+      this.o1.o.frequency.setTargetAtTime(f, t, 0.02); this.o2.o.frequency.setTargetAtTime(f / 2, t, 0.02); this.o3.o.frequency.setTargetAtTime(f * (s.f1 ? 1.5 : s.cyl === 3 ? 0.75 : 1.007), t, 0.02);
+      this.engFilter.frequency.setTargetAtTime(350 + throttle * (s.f1 ? 3600 : 1900) + rpm * (s.f1 ? 0.2 : 0.12), t, k);
+      this.engGain.gain.setTargetAtTime((0.05 + throttle * 0.11) * (s.f1 ? 0.75 : s.cyl >= 6 ? 0.85 : 1), t, k);
+    }
+    // 터보: 밟으면 휘파람, 떼면 '츄' 하고 바람 빼기
+    const boost = s.turbo && !s.ev ? throttle * Math.min(1, rpm / 4500) : 0;
+    this.boost = (this.boost || 0) + (boost - (this.boost || 0)) * 0.06;
+    const blow = s.turbo && this.boost > 0.45 && throttle < 0.1 ? this.boost : 0;
+    this.turbo.f.frequency.setTargetAtTime(blow ? 2600 : 3200 + this.boost * 3800, t, 0.05);
+    this.turbo.g.gain.setTargetAtTime(blow ? 0.16 * blow : this.boost * 0.022, t, blow ? 0.02 : 0.08);
 
-    const moving = Math.min(1, speed / 4);
-    const squeal = Math.max(0, Math.min(1, (slip - 0.85) / 0.9)) * moving;
-    this.sqGain.gain.setTargetAtTime(squeal * 0.22, t, 0.04);
-    this.sqFilter.frequency.setTargetAtTime(1200 + squeal * 700, t, 0.05);
-
-    this.rumbleGain.gain.setTargetAtTime(offroad * Math.min(1, speed / 15) * 0.5, t, 0.05);
+    const moving = Math.min(1, speed / 4), sq = Math.max(0, Math.min(1, (slip - 0.85) / 0.9)) * moving;
+    this.squeal.g.gain.setTargetAtTime(sq * 0.22 * (1 - loose), t, 0.04);
+    this.squeal.f.frequency.setTargetAtTime(1200 + sq * 700, t, 0.05);
+    this.scrub.g.gain.setTargetAtTime(loose * (0.03 * Math.min(1, speed / 15) + sq * 0.2), t, 0.05);
+    this.rumble.g.gain.setTargetAtTime(rough * Math.min(1, speed / 15) * 0.5, t, 0.05);
+    this.wind.g.gain.setTargetAtTime(Math.min(0.11, (speed / 60) ** 2 * 0.055), t, 0.1);
+    this.wind.f.frequency.setTargetAtTime(450 + speed * 9, t, 0.1);
   }
 }
