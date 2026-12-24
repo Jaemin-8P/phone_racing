@@ -1,6 +1,8 @@
-// 트랙 만들기: 맵 데이터(js/data/maps.js) → 도로 중심선·높이·노면·벽 위치. 화면과 무관한 순수 계산이라 node에서도 쓴다.
+// 트랙 만들기: 맵 데이터 → 도로 중심선·높이·노면·벽 위치. 화면과 무관한 순수 계산이라 node에서도 쓴다.
 //
-// 길 모양을 적는 방법 두 가지
+// 실제 맵(23차): assets/geo/*.json 에 든 실제 좌표(중심선·높이·폭)를 받아서 만든다. js/data/geo.js 가 읽어 온다.
+//   닫힌 길(서킷)과 열린 길(산길·고속도로: 출발점과 도착점이 따로 있음)을 모두 지원한다.
+// 연습장 맵은 숫자로 직접 적는다. 적는 방법 두 가지
 //   poly:   [[x, y, R], ...] 꼭짓점과 그 코너의 반경(m). 꼭짓점 사이는 직선, 꼭짓점은 반경 R의 원으로 둥글린다.
 //           코너 반경을 숫자로 정할 수 있어서 '이 코너는 몇 km/h' 를 설계할 수 있다. 새 맵은 이 방식을 쓴다.
 //   points: [[x, y], ...] 지나갈 점(부드러운 곡선으로 이음). 연습 서킷이 쓰는 예전 방식.
@@ -21,6 +23,10 @@ export const SURF = {
   gravel: { mu: 0.85, roll: 40, name: 'gravel' },  // 자갈밭: 바퀴가 파묻혀 빨리 느려진다(핸들은 먹게 그립은 거의 유지)
   shoulder: { mu: 0.70, roll: 5, name: 'shoulder', soft: 1.4, loose: 0.8, rough: 0.5 },    // 산길 갓길 흙
   sidewalk: { mu: 0.96, roll: 1.3, name: 'sidewalk', rough: 0.3 },                         // 도시 가장자리
+  runoff: { mu: 0.98, roll: 1.05, name: 'asphalt' },                                       // 서킷 바깥 포장 구역
+  rain: { mu: 0.88, roll: 1.05, name: 'wet', loose: 0.96 },                                // 비 온 아스팔트
+  wetgrass: { mu: 0.45, roll: 8, name: 'grass' },
+  sand: { mu: 0.60, roll: 14, name: 'gravel' },                                            // 사막·모래
 };
 
 const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -142,75 +148,127 @@ function periodic(list, u) {
   return (2 * t3 - 3 * t2 + 1) * b[1] + (t3 - 2 * t2 + t) * L * m1 + (-2 * t3 + 3 * t2) * c[1] + (t3 - t2) * L * m2;
 }
 
-export function buildTrack(def, spacing = 2) {
-  const k = def.scale || 1;
-  // 거리로 적은 구간(피트 벽·관중석)도 배율만큼 늘린다
+// base64로 묶은 실제 좌표 풀기: 점마다 [dx, dy, dz(각 0.1m), 도로 반폭(0.1m)]
+export function decodeGeo(g) {
+  const b = atob(g.d), n = g.n, x = new Float64Array(n), y = new Float64Array(n), z = new Float64Array(n), w = new Float64Array(n);
+  const s8 = (i) => { const v = b.charCodeAt(i); return v > 127 ? v - 256 : v; };
+  let cx = g.o[0], cy = g.o[1], cz = g.o[2];
+  for (let i = 0; i < n; i++) { cx += s8(i * 4); cy += s8(i * 4 + 1); cz += s8(i * 4 + 2); x[i] = cx / 10; y[i] = cy / 10; z[i] = cz / 10; w[i] = b.charCodeAt(i * 4 + 3) / 10; }
+  return { x, y, z, w, n, closed: !!g.c };
+}
+
+// 고르게 놓인 점들을 지나는 부드러운 3차 곡선(두 번 미분까지 이어짐)의 계수. closed면 처음과 끝이 이어진다
+function spline(v, closed) {
+  const n = v.length, m = new Float64Array(n);
+  if (closed) {                                         // 주기 조건: 반복해서 푼다(대각 성분이 커서 빨리 모인다)
+    const r = new Float64Array(n);
+    for (let i = 0; i < n; i++) r[i] = 6 * (v[(i + 1) % n] - 2 * v[i] + v[(i - 1 + n) % n]);
+    for (let it = 0; it < 40; it++) for (let i = 0; i < n; i++) m[i] = (r[i] - m[(i - 1 + n) % n] - m[(i + 1) % n]) / 4;
+  } else {
+    const c = new Float64Array(n), d = new Float64Array(n);
+    for (let i = 1; i < n - 1; i++) { const r = 6 * (v[i + 1] - 2 * v[i] + v[i - 1]), q = 4 - c[i - 1]; c[i] = 1 / q; d[i] = (r - d[i - 1]) / q; }
+    for (let i = n - 2; i > 0; i--) m[i] = d[i] - c[i] * m[i + 1];
+  }
+  return (i, t) => { const j = closed ? (i + 1) % n : Math.min(n - 1, i + 1), u = 1 - t; return v[i] * u + v[j] * t + ((u * u * u - u) * m[i] + (t * t * t - t) * m[j]) / 6; };
+}
+
+// 실제 좌표 → 일정 간격 점 [x, y, 높이, 반폭]
+function pathFromGeo(geo, spacing) {
+  const { x, y, z, w, n, closed } = geo, X = spline(x, closed), Y = spline(y, closed), Z = spline(z, closed);
+  const seg = closed ? n : n - 1, F = 16, P = [];
+  let px = x[0], py = y[0], L = 0;
+  for (let i = 0; i < seg; i++) for (let k = 0; k < F; k++) {
+    const t = k / F, a = X(i, t), b = Y(i, t), j = (i + 1) % n;
+    L += Math.hypot(a - px, b - py); px = a; py = b;
+    P.push([a, b, Z(i, t), w[i] + (w[j] - w[i]) * t, L]);
+  }
+  const e = closed ? [x[0], y[0], z[0], w[0]] : [x[n - 1], y[n - 1], z[n - 1], w[n - 1]];
+  L += Math.hypot(e[0] - px, e[1] - py); P.push([...e, L]);
+  const N = Math.round(L / spacing), out = [];
+  for (let i = 0, k = 0; i < N + (closed ? 0 : 1); i++) {
+    const s = L * i / N;
+    while (k < P.length - 2 && P[k + 1][4] < s) k++;
+    const a = P[k], b = P[k + 1], t = Math.min(1, Math.max(0, (s - a[4]) / Math.max(1e-6, b[4] - a[4])));
+    out.push([0, 1, 2, 3].map((q) => a[q] + (b[q] - a[q]) * t));
+  }
+  return out;
+}
+
+export function buildTrack(def, geo, spacing) {
   def = { ...def };
-  if (def.pitWall) def.pitWall = def.pitWall.map((d) => d * k);
-  if (def.grandstand) def.grandstand = def.grandstand.map((d) => d * k);
-  const pts = def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
+  const real = !!geo;
+  if (geo && geo.d) geo = decodeGeo(geo);
+  const long = real ? geo.n * (def.edge === 'touge' || def.edge === 'city' ? 5 : 8) : 0;
+  spacing ??= long > 17000 ? 3 : long > 11000 ? 2.5 : 2;                    // 아주 긴 길은 조금 성기게
+  const k = def.scale || 1;
+  const pts = real ? pathFromGeo(geo, spacing) : def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
+  const open = real && !geo.closed, N = pts.length, half = (def.width ?? def.w ?? 12) / 2;
+  const ix = open ? (i) => (i < 0 ? 0 : i >= N ? N - 1 : i) : (i) => ((i % N) + N) % N;      // 열린 길은 끝에서 멈추고, 닫힌 길은 돌아간다
 
   // 접선·법선·곡률
-  const N = pts.length;
   const samples = pts.map((p, i) => {
-    const a = pts[(i - 1 + N) % N], b = pts[(i + 1) % N];
-    const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty);
-    return { x: p[0], y: p[1], tx: tx / l, ty: ty / l, nx: -ty / l, ny: tx / l, s: i * spacing, curv: 0, z: 0, sl: 0, kv: 0 };
+    const a = pts[ix(i - 1)], b = pts[ix(i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
+    return { x: p[0], y: p[1], tx: tx / l, ty: ty / l, nx: -ty / l, ny: tx / l, s: i * spacing, curv: 0, z: 0, sl: 0, kv: 0, bk: 0, hw: p[3] ? p[3] * (def.wide || 1) : half };
   });
-  const cw = def.poly ? 2 : 3;
+  const cw = def.poly || real ? 2 : 3;
   for (let i = 0; i < N; i++) {
-    const a = samples[(i - cw + N) % N], b = samples[(i + cw) % N];
-    samples[i].curv = wrap(Math.atan2(b.ty, b.tx) - Math.atan2(a.ty, a.tx)) / (2 * cw * spacing);   // 1/m, + 는 왼쪽으로 굽음
+    const i0 = ix(i - cw), i1 = ix(i + cw), a = samples[i0], b = samples[i1];
+    samples[i].curv = wrap(Math.atan2(b.ty, b.tx) - Math.atan2(a.ty, a.tx)) / ((open ? i1 - i0 : 2 * cw) * spacing);   // 1/m, + 는 왼쪽으로 굽음
   }
 
   // 높이 → 경사(sl) → 위아래로 휜 정도(kv)
-  const hilly = !!(def.elev || def.bumps);
+  const hilly = real || !!(def.elev || def.bumps);
+  const smooth = (arr, h) => { const o = new Float64Array(N); let a = 0; for (let j = -h; j <= h; j++) a += arr[ix(j)]; for (let i = 0; i < N; i++) { o[i] = a / (2 * h + 1); a += arr[ix(i + h + 1)] - arr[ix(i - h)]; } return o; };
   if (hilly) {
-    let z = samples.map((s, i) => (def.elev ? periodic(def.elev, i / N) : 0));
-    const smooth = (arr, half) => arr.map((_, i) => { let a = 0; for (let j = -half; j <= half; j++) a += arr[(i + j + N) % N]; return a / (2 * half + 1); });
-    z = smooth(smooth(z, Math.round(16 / spacing)), Math.round(12 / spacing));
+    let z = real ? pts.map((p) => p[2]) : samples.map((s, i) => (def.elev ? periodic(def.elev, i / N) : 0));
+    z = real ? smooth(smooth(z, Math.round((def.zs ?? 14) / spacing)), Math.round((def.zs ?? 14) * 0.7 / spacing)) : smooth(smooth(z, Math.round(16 / spacing)), Math.round(12 / spacing));
     for (const b of def.bumps || []) {
       const c = b.at * N, hw = b.len / 2 / spacing;
       for (let i = 0; i < N; i++) { let d = Math.abs(i - c); d = Math.min(d, N - d); if (d < hw) z[i] += b.h * 0.5 * (1 + Math.cos(Math.PI * d / hw)); }
     }
     z = smooth(z, 1);
     for (let i = 0; i < N; i++) samples[i].z = z[i];
-    for (let i = 0; i < N; i++) samples[i].sl = (z[(i + 1) % N] - z[(i - 1 + N) % N]) / (2 * spacing);
-    for (let i = 0; i < N; i++) samples[i].kv = (samples[(i + 1) % N].sl - samples[(i - 1 + N) % N].sl) / (2 * spacing);
+    for (let i = 0; i < N; i++) samples[i].sl = (z[ix(i + 1)] - z[ix(i - 1)]) / ((open ? ix(i + 1) - ix(i - 1) : 2) * spacing);
+    for (let i = 0; i < N; i++) samples[i].kv = (samples[ix(i + 1)].sl - samples[ix(i - 1)].sl) / (2 * spacing);
+    // 옆으로 기운 길(뱅크): 코너 안쪽으로 기울면 더 빨리 돌 수 있다. bank: [[시작 0~1, 끝, 각도°]], 산길은 코너마다 살짝
+    if (def.bank || def.edge === 'touge') {
+      const bk = new Float64Array(N);
+      if (def.edge === 'touge') for (let i = 0; i < N; i++) bk[i] = Math.max(-0.055, Math.min(0.055, -samples[i].curv * 1.1));
+      for (const [f, t, deg] of def.bank || []) for (let i = Math.round(f * N); i <= t * N; i++) { const j = ix(i); bk[j] = -Math.sign(samples[j].curv || 1) * Math.tan(deg * Math.PI / 180); }
+      const b2 = smooth(smooth(bk, Math.round(14 / spacing)), Math.round(10 / spacing));
+      for (let i = 0; i < N; i++) samples[i].bk = b2[i];
+    }
   }
 
-  const half = def.width / 2;
-  const kerb = def.kerb ?? 0;
-  const walls = def.wallStyle && def.wallStyle !== 'circuit' ? buildRoadside(samples, N, spacing, def, half) : buildWalls(samples, N, spacing, def, half);
+  const walls = buildEdges(samples, N, spacing, def, ix, open);
   // 노면: 기본 + 구간별(낙엽·젖은 길). 경계는 살짝 흩어지게 하지 않고 구간 그대로 쓴다.
   const road = SURF[def.surface || 'asphalt'];
   const zone = new Array(N).fill(null);
   for (const z of def.zones || []) {
     const a = Math.round(z.from * N), b = Math.round(z.to * N);
-    for (let i = a; i <= b; i++) zone[((i % N) + N) % N] = z;
+    for (let i = a; i <= b; i++) zone[ix(i)] = z;
   }
-  const outSurf = SURF[def.outside || 'grass'];
+  const outSurf = SURF[def.outside || walls.outside || 'grass'];
 
   const track = {
-    ...walls,                  // wallL/wallR: 중심선에서 벽 안쪽 면까지 거리, gravelL/R, fenceL/R
-    def, samples, N, length: N * spacing, spacing, half, hilly, zone,
+    ...walls,                  // wallL/wallR: 중심선에서 벽 안쪽 면까지 거리, kerbL/R·paveL/R·gravL/R: 길 바깥 띠의 폭, typeL/R: 벽 종류
+    def, samples, N, length: (open ? N - 1 : N) * spacing, spacing, half, hilly, zone, open, ix,
+    // 열린 길의 출발선·도착선 위치(샘플 번호). 닫힌 길은 0
+    startI: open ? Math.min(N - 2, Math.round(24 / spacing)) : 0, finishI: open ? Math.max(1, N - 1 - Math.round((def.after ?? 130) / spacing)) : 0,
+    rain: 0,                   // 0 마름, 1 비(노면이 젖음), 0.5 약한 비
     // 가장 가까운 중심선 점 찾기(hint 근처만 탐색해서 빠르게)
     nearest(x, y, hint = -1) {
-      let best = -1, bestD = Infinity;
-      const scan = (i) => {
-        const s = samples[(i + N) % N];
-        const d = (s.x - x) ** 2 + (s.y - y) ** 2;
-        if (d < bestD) { bestD = d; best = (i + N) % N; }
-      };
-      if (hint >= 0) for (let k = -40; k <= 40; k++) scan(hint + k);
-      if (hint < 0 || bestD > 60 * 60) for (let i = 0; i < N; i++) scan(i);
+      let best = 0, bestD = Infinity;
+      const scan = (j) => { const s = samples[j], d = (s.x - x) ** 2 + (s.y - y) ** 2; if (d < bestD) { bestD = d; best = j; } };
+      if (hint >= 0) for (let k = -40; k <= 40; k++) scan(ix(hint + k));
+      if (hint < 0 || bestD > 70 * 70) for (let i = 0; i < N; i++) scan(i);
       return best;
     },
     // 앞길 dist(m)가 평균적으로 얼마나 굽는지(1/m, + 는 왼쪽). 드리프트를 이어 갈 코너인지 직선인지 구분하는 데 쓴다
     bend(i, dist) {
       const n = Math.max(1, Math.round(dist / spacing));
       let a = 0;
-      for (let k = 0; k < n; k++) a += samples[(i + k) % N].curv;
+      for (let k = 0; k < n; k++) a += samples[ix(i + k)].curv;
       return a / n;
     },
     lateral(i, x, y) {
@@ -218,104 +276,124 @@ export function buildTrack(def, spacing = 2) {
       return (x - s.x) * s.nx + (y - s.y) * s.ny;
     },
     surfaceAt(i, x, y) {
-      const lat = this.lateral(i, x, y), d = Math.abs(lat);
-      if (d <= half) {
+      const lat = this.lateral(i, x, y), hw = samples[i].hw, L = lat > 0, wet = this.rain;
+      let d = Math.abs(lat);
+      if (d <= hw) {
         const z = zone[i];
         if (z && (!z.side || Math.sign(lat) === z.side)) return SURF[z.type];
-        return road;
+        return wet ? (wet > 0.7 ? SURF.rain : RAIN2) : road;
       }
-      if (d <= half + kerb) return SURF.kerb;
-      return (lat > 0 ? this.gravelL[i] : this.gravelR[i]) ? SURF.gravel : outSurf;
+      d -= hw;
+      const kb = L ? this.kerbL[i] : this.kerbR[i], pv = L ? this.paveL[i] : this.paveR[i];
+      if (d <= kb) return SURF.kerb;
+      if (d <= kb + pv) return wet ? SURF.rain : this.paveSurf || SURF.runoff;
+      return (L ? this.gravL[i] : this.gravR[i]) ? SURF.gravel : wet && outSurf === SURF.grass ? SURF.wetgrass : outSurf;
     },
-    // 땅의 높이·기울기: 물리(중력·누르는 힘)와 화면(차 높이)이 같이 쓴다. 길 옆쪽으로는 평평하다고 본다.
+    // 땅의 높이·기울기: 물리(중력·누르는 힘)와 화면(차 높이)이 같이 쓴다. 길 옆쪽으로는 뱅크만큼 기울어 있다고 본다.
     groundAt(hint, x, y, out) {
       let i = hint, s = samples[i], ds = (x - s.x) * s.tx + (y - s.y) * s.ty;
-      for (let n = 0; n < 6 && Math.abs(ds) > spacing * 0.55; n++) { i = (i + (ds > 0 ? 1 : -1) + N) % N; s = samples[i]; ds = (x - s.x) * s.tx + (y - s.y) * s.ty; }
-      const o = samples[(i + (ds > 0 ? 1 : -1) + N) % N], f = Math.min(1, Math.abs(ds) / spacing);
-      const sl = s.sl + (o.sl - s.sl) * f;
+      for (let n = 0; n < 6 && Math.abs(ds) > spacing * 0.55; n++) { const j = ix(i + (ds > 0 ? 1 : -1)); if (j === i) break; i = j; s = samples[i]; ds = (x - s.x) * s.tx + (y - s.y) * s.ty; }
+      const o = samples[ix(i + (ds > 0 ? 1 : -1))], f = Math.min(1, Math.abs(ds) / spacing);
+      const sl = s.sl + (o.sl - s.sl) * f, bk = s.bk + (o.bk - s.bk) * f;
       out.z = s.z + (s.sl + sl) / 2 * ds;
       out.kv = s.kv + (o.kv - s.kv) * f;
       out.gx = sl * s.tx; out.gy = sl * s.ty; out.tx = s.tx; out.ty = s.ty; out.sl = sl;
+      if (bk) { const lat = (x - s.x) * s.nx + (y - s.y) * s.ny, lim = s.hw + 2, l = Math.max(-lim, Math.min(lim, lat)); out.z += bk * l; if (l === lat) { out.gx += bk * s.nx; out.gy += bk * s.ny; } }
       return out;
     },
   };
   return track;
 }
+const RAIN2 = { mu: 0.93, roll: 1.03, name: 'wet', loose: 0.98 };          // 약한 비
 
-// ── 산길·도시 벽: 길 가장자리에서 일정 거리(가드레일·흙벽·건물 앞 방호벽)
-//  wallGap: { L, R } 길 끝(half)에서 벽까지 거리. 안쪽 코너에서는 코너 반경보다 깊이 못 들어가게 줄인다.
-function buildRoadside(samples, N, spacing, def, half) {
-  const out = {};
-  const g = def.wallGap || { L: 1.5, R: 1.5 };
-  for (const [name, side] of [['L', 1], ['R', -1]]) {
-    const raw = new Float32Array(N), sm = new Float32Array(N);
-    for (let i = 0; i < N; i++) {
-      const c = samples[i].curv * side;                 // + 면 이쪽이 코너 안쪽
-      let off = half + g[name] + (c < -1 / 60 ? g.out ?? 0 : 0);
-      if (c > 1e-4) off = Math.min(off, Math.max(half + 0.4, 1 / c - 2.5));
-      raw[i] = off;
-    }
-    for (let i = 0; i < N; i++) { let a = 0, m = Infinity; for (let k = -4; k <= 4; k++) { const v = raw[(i + k + N) % N]; a += v; m = Math.min(m, v); } sm[i] = Math.min(a / 9, raw[i]); }
-    out['wall' + name] = sm;
-    out['gravel' + name] = new Array(N).fill(false);
-    out['fence' + name] = new Array(N).fill(false);
-  }
-  return out;
-}
-
-// ── 서킷 방호벽 위치 계산
-// 연석 바깥에 여유 공간(런오프)을 두고 벽을 세운다. 코너 바깥은 넓게(자갈밭), 안쪽은 좁게.
-// 1) 코너 안쪽 벽은 코너 반지름보다 안쪽으로 못 들어가게 제한(벽이 꼬이지 않게)
-// 2) 다른 구간 도로에 닿지 않게 제한
-// 3) 앞뒤로 부드럽게 이어지게 다듬기
-// 시계 반대 방향 서킷이라 진행 방향 오른쪽(R)이 항상 서킷 바깥 = 철망 펜스.
-function buildWalls(samples, N, spacing, def, half) {
-  const ro = def.runoff || { straight: 6, outside: 12, inside: 3 };
-  const edge = half + def.kerb;
-  const win = Math.round(24 / spacing);
-  const near = new Float32Array(N);                 // 주변 ±24m 안에서 가장 센 곡률(부호 포함)
+// ── 길 가장자리(23차): 서킷 종류마다 다른 연석·포장 런오프·자갈밭·벽
+// 벽 종류: 0 없음 1 가드레일 2 콘크리트 3 콘크리트+철망 4 타이어 벽 5 산길 가드레일 6 바위·옹벽 7 산울타리 8 짚단 9 돌담 10 다리 난간 11 중앙분리대 12 도시 난간
+export const WALL = { none: 0, armco: 1, concrete: 2, fence: 3, tyres: 4, rail: 5, rock: 6, hedge: 7, bale: 8, stone: 9, bridge: 10, median: 11, city: 12 };
+const EDGE = {
+  gp: { kerb: 1.4, straight: 8.5, inner: 9, out: [12, 0.55, 46], pave: 0.6, grav: true, wall: WALL.armco, pit: WALL.fence, outside: 'grass' },
+  classic: { kerb: 1.0, straight: 6.5, inner: 6.5, out: [8, 0.42, 30], pave: 0, grav: true, wall: WALL.armco, pit: WALL.concrete, outside: 'grass' },
+  street: { kerb: 0.55, straight: 0.9, inner: 0.75, out: [1.3, 0.10, 6], pave: 1, grav: false, wall: WALL.fence, pit: WALL.fence, outside: 'sidewalk' },
+  road: { kerb: 0, straight: 2.8, inner: 2.2, out: [3.0, 0.05, 6], pave: 0, grav: false, wall: WALL.hedge, pit: WALL.bale, outside: 'grass' },
+  air: { kerb: 0, straight: 9, inner: 7, out: [10, 0.25, 26], pave: 1, grav: false, wall: WALL.bale, pit: WALL.bale, outside: 'concrete' },
+  touge: { kerb: 0, straight: 0.95, inner: 0.95, out: [1.1, 0, 1.2], pave: 0, grav: false, wall: WALL.rail, pit: WALL.rail, outside: 'shoulder' },
+  city: { kerb: 0, straight: 1.9, inner: 1.5, out: [2.0, 0.02, 3], pave: 0, grav: false, wall: WALL.city, pit: WALL.city, outside: 'sidewalk' },
+  highway: { kerb: 0, straight: 2.9, inner: 2.9, out: [2.9, 0, 3], pave: 1, grav: false, wall: WALL.rail, pit: WALL.rail, outside: 'grass' },
+};
+function buildEdges(S, N, ds, def, ix, open) {
+  const E = { ...EDGE[def.edge], ...(def.edges || {}) }, out = { outside: E.outside, edge: E };
+  // 보통 경주차가 이 길을 달리는 속도(대략) → 세게 밟다가 줄여야 하는 코너일수록 바깥 여유를 넓게
+  const v = new Float32Array(N);
+  for (let i = 0; i < N; i++) v[i] = Math.min(82, Math.sqrt(19 / Math.max(1e-4, Math.abs(S[i].curv))));
+  for (let q = 2 * N - 1; q >= 0; q--) { const i = q % N, j = ix(i + 1); v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * 15 * ds)); }
+  for (let q = 0; q < 2 * N; q++) { const i = q % N, j = ix(i + 1); if (j !== i) v[j] = Math.min(v[j], Math.sqrt(v[i] ** 2 + 2 * Math.max(0.3, 10 * (1 - v[i] / 86)) * ds)); }
+  out.flow = v;
+  const W = Math.round(18 / ds), B = Math.round(220 / ds), near = new Float32Array(N), need = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    let best = 0;
-    for (let k = -win; k <= win; k++) { const c = samples[(i + k + N) % N].curv; if (Math.abs(c) > Math.abs(best)) best = c; }
-    near[i] = best;
+    let c = 0; for (let k = -W; k <= W; k++) { const q = S[ix(i + k)].curv; if (Math.abs(q) > Math.abs(c)) c = q; }
+    near[i] = c;
+    let m = 0; for (let k = 0; k < B; k += 4) m = Math.max(m, v[ix(i - k)]);
+    need[i] = Math.max(0, (m * m - v[i] * v[i]) / 30);                       // 줄이는 데 필요한 거리(m)
   }
-  const want = (i, side) => {                       // side +1 = 왼쪽, -1 = 오른쪽
-    const c = near[i];
-    if (Math.abs(c) < 1 / 70) return { off: edge + ro.straight, gravel: false };
-    const outside = Math.sign(c) !== side;          // 왼쪽으로 도는 코너(c>0)의 바깥은 오른쪽
-    if (outside) return { off: edge + ro.outside, gravel: true };
-    const r = 1 / Math.abs(samples[i].curv || 1e-6);
-    return { off: Math.max(edge + 1.5, Math.min(edge + ro.inside, r * 0.6)), gravel: false };
-  };
-  // 다른 구간 도로까지의 여유: 벽 점이 다른 구간 중심선에서 (도로 반폭 + 연석 + 3m) 안으로 못 들어가게
-  const clearOK = (i, side, off) => {
-    const s = samples[i];
-    const x = s.x + s.nx * side * off, y = s.y + s.ny * side * off;
-    const skip = Math.round(off * 2.5 / spacing) + 4;
-    for (let j = 0; j < N; j++) {
-      const dj = Math.min(Math.abs(j - i), N - Math.abs(j - i));
-      if (dj <= skip) continue;
-      const t = samples[j];
-      if ((t.x - x) ** 2 + (t.y - y) ** 2 < (edge + 3) ** 2) return false;
+  // 다른 구간 도로와 겹치지 않게: 길 점들을 격자에 넣어 두고 벽 자리 근처에 남의 길이 있는지 본다(높이가 4m 넘게 다르면 다리로 본다)
+  const C = 24, grid = new Map(), key = (a, b) => a * 73856093 ^ b * 19349663;
+  for (let i = 0; i < N; i += 2) { const k = key(Math.floor(S[i].x / C), Math.floor(S[i].y / C)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
+  const blocked = (i, side, off, gap) => {
+    const s = S[i], x = s.x + s.nx * side * off, y = s.y + s.ny * side * off, gx = Math.floor(x / C), gy = Math.floor(y / C), skip = Math.round((off * 2.4 + 12) / ds);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get(key(gx + a, gy + b)) || []) {
+      let dj = Math.abs(j - i); if (!open) dj = Math.min(dj, N - dj);
+      if (dj <= skip || Math.abs(S[j].z - s.z) > 4) continue;
+      if ((S[j].x - x) ** 2 + (S[j].y - y) ** 2 < (S[j].hw + gap) ** 2) return true;
     }
-    return true;
+    return false;
   };
-  const out = {};
-  for (const [name, side] of [['L', 1], ['R', -1]]) {
-    const raw = new Float32Array(N), gravel = new Array(N);
+  const corner = def.edge === 'gp' ? 1 / 260 : 1 / 190, slope = 0.32 * ds, slope2 = 0.8 * ds;
+  for (const [nm, side] of [['L', 1], ['R', -1]]) {
+    const off = new Float32Array(N), kb = new Float32Array(N), pv = new Float32Array(N), gr = new Uint8Array(N), ty = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
-      const w = want(i, side);
-      let off = w.off;
-      while (off > edge + 1.5 && !clearOK(i, side, off)) off -= 0.5;
-      raw[i] = off; gravel[i] = w.gravel;
+      const c = near[i], isC = Math.abs(c) > corner, outer = Math.sign(c) !== side;
+      let o = E.straight;
+      if (isC) o = outer ? Math.min(E.out[2], E.out[0] + need[i] * E.out[1] + v[i] * E.out[1] * 0.12) : E.inner;
+      off[i] = o + (def.edge === 'highway' && side > 0 ? -1.9 : 0);          // 고속도로 왼쪽은 중앙분리대가 바로 옆
     }
-    // 다듬기: 최솟값으로 먼저 깎고(좁은 곳 유지) 평균으로 부드럽게
-    const minF = new Float32Array(N), sm = new Float32Array(N);
-    for (let i = 0; i < N; i++) { let m = Infinity; for (let k = -6; k <= 6; k++) m = Math.min(m, raw[(i + k + N) % N]); minF[i] = m; }
-    for (let i = 0; i < N; i++) { let a = 0; for (let k = -8; k <= 8; k++) a += minF[(i + k + N) % N]; sm[i] = Math.min(a / 17, raw[i]); }
-    out['wall' + name] = sm;
-    out['gravel' + name] = gravel;
-    out['fence' + name] = samples.map((sm) => side < 0 || (def.pitWall && sm.s >= def.pitWall[0] && sm.s <= def.pitWall[1]));
+    // 넓은 곳에서 좁은 곳으로 서서히(코너 탈출 쪽도 넉넉하게)
+    for (let q = 1; q < 2 * N; q++) { const i = q % N; if (open && i === 0) continue; off[i] = Math.max(off[i], off[ix(i - 1)] - slope); }
+    for (let q = 2 * N - 2; q >= 0; q--) { const i = q % N; if (open && i === N - 1) continue; off[i] = Math.max(off[i], off[ix(i + 1)] - slope * 1.6); }
+    for (let i = 0; i < N; i++) {
+      const s = S[i], k = E.kerb && Math.abs(near[i]) > (def.edge === 'street' ? 1 / 90 : 1 / 240) ? E.kerb : 0;
+      kb[i] = k;
+      let w = s.hw + k + off[i];
+      const c = s.curv * side; if (c > 1e-4) w = Math.min(w, Math.max(s.hw + k + 0.5, 1 / c - 3.5));      // 코너 안쪽은 코너 반경보다 깊이 못 들어감
+      if (off[i] > 1.2 || def.edge === 'city' || def.edge === 'touge') while (w > s.hw + k + 0.6 && blocked(i, side, w, def.edge === 'touge' ? 1.2 : 2.6)) w -= 0.75;
+      off[i] = w;
+    }
+    for (let q = 1; q < 2 * N; q++) { const i = q % N; if (open && i === 0) continue; off[i] = Math.min(off[i], off[ix(i - 1)] + slope2); }
+    for (let q = 2 * N - 2; q >= 0; q--) { const i = q % N; if (open && i === N - 1) continue; off[i] = Math.min(off[i], off[ix(i + 1)] + slope2); }
+    const sm = new Float32Array(N), H = Math.max(1, Math.round(5 / ds));
+    for (let i = 0; i < N; i++) { let a = 0, m = Infinity; for (let k = -H; k <= H; k++) { const q = off[ix(i + k)]; a += q; m = Math.min(m, q); } sm[i] = Math.min(a / (2 * H + 1), off[i]); }
+    for (let i = 0; i < N; i++) sm[i] = Math.max(sm[i], S[i].hw + kb[i] + (def.edge === 'touge' ? 0.5 : 0.45));
+    // 벽 선이 꼬이면(코너 안쪽에서 뒤로 가면) 그 자리만 조금씩 안으로
+    for (let n = 0; n < 40; n++) {
+      let bad = 0;
+      for (let i = 0; i < N; i++) {
+        const j = ix(i + 1); if (j === i) continue;
+        const a = S[i], b = S[j], ax = a.x + a.nx * side * sm[i], ay = a.y + a.ny * side * sm[i], bx = b.x + b.nx * side * sm[j], by = b.y + b.ny * side * sm[j];
+        if ((bx - ax) * a.tx + (by - ay) * a.ty < 0.02 * ds) { bad++; for (const q of [i, j]) sm[q] = Math.max(S[q].hw + kb[q] + 0.45, sm[q] * 0.94); }
+      }
+      if (!bad) break;
+    }
+    // 바깥 띠: 포장 → 자갈
+    for (let i = 0; i < N; i++) {
+      const room = sm[i] - S[i].hw - kb[i], outer = Math.abs(near[i]) > corner && Math.sign(near[i]) !== side;
+      pv[i] = E.pave >= 1 ? room + 1 : outer && room > 9 ? room * E.pave : def.edge === 'gp' && room > 5 ? 1.6 : 0;
+      gr[i] = E.grav && outer && room > 7 ? 1 : 0;
+      ty[i] = E.grav && outer && need[i] > 55 && room > 9 ? WALL.tyres : E.wall;
+    }
+    const taper = Math.max(1, Math.round(9 / ds)), p2 = Float32Array.from(pv); for (let i = 0; i < N; i++) { let a = 0; for (let k = -taper; k <= taper; k++) a += p2[ix(i + k)]; pv[i] = Math.min(a / (2 * taper + 1), sm[i] - S[i].hw - kb[i] + 1); }
+    // 출발선 둘레(피트·관중석)는 철망 있는 벽
+    if (!open) { const a = Math.round(260 / ds), b = Math.round(180 / ds); for (let k = -a; k <= b; k++) { const i = ix(k); if (Math.abs(near[i]) < corner) ty[i] = E.pit; } }
+    out['wall' + nm] = sm; out['kerb' + nm] = kb; out['pave' + nm] = pv; out['grav' + nm] = gr; out['type' + nm] = ty;
   }
+  if (def.edge === 'highway') out.typeL.fill(WALL.median);
+  if (def.edge === 'air') out.paveSurf = SURF.concrete;
   return out;
 }

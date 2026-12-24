@@ -1,430 +1,54 @@
-// 자동으로 만든 파일: node tools/make-stats.mjs (봇이 게임과 같은 물리로 직접 달린 결과. 세미슬릭 타이어)
-// LAPS: 실제 성능 랩타임(초), LAPS_EVEN: 균형 맞추기를 켰을 때, BALANCE: 균형용 출력·그립 배율, SPEC: 측정한 성능
+// 자동으로 만든 파일: node tools/make-stats.mjs (세미슬릭 타이어, 봇의 속도 계획으로 계산한 예상 기록)
+// LAPS: 실제 성능 기록(초), LAPS_EVEN: 균형 맞추기를 켰을 때, BALANCE: 균형용 출력·그립 배율, SPEC: 측정한 성능
 export const SPEC = {
- "ae86": {
-  "t100": 7,
-  "vmax": 199,
-  "brake": 22.4,
-  "g60": 1.54,
-  "g170": 1.61,
-  "turn": 0.144
- },
- "mx5": {
-  "t100": 5.24,
-  "vmax": 219,
-  "brake": 21.9,
-  "g60": 1.67,
-  "g170": 1.73,
-  "turn": 0.143
- },
- "s15": {
-  "t100": 4.81,
-  "vmax": 232,
-  "brake": 21.9,
-  "g60": 1.63,
-  "g170": 1.68,
-  "turn": 0.162
- },
- "gryaris": {
-  "t100": 4.53,
-  "vmax": 227,
-  "brake": 21.8,
-  "g60": 1.75,
-  "g170": 1.81,
-  "turn": 0.153
- },
- "evox": {
-  "t100": 4.55,
-  "vmax": 242,
-  "brake": 21.7,
-  "g60": 1.75,
-  "g170": 1.83,
-  "turn": 0.168
- },
- "ioniq5n": {
-  "t100": 3.22,
-  "vmax": 257,
-  "brake": 21.2,
-  "g60": 1.65,
-  "g170": 1.68,
-  "turn": 0.167
- },
- "gt3rs": {
-  "t100": 2.68,
-  "vmax": 290,
-  "brake": 15.2,
-  "g60": 2.06,
-  "g170": 2.65,
-  "turn": 0.183
- },
- "720s": {
-  "t100": 2.09,
-  "vmax": 344,
-  "brake": 16.8,
-  "g60": 2.09,
-  "g170": 2.39,
-  "turn": 0.173
- },
- "m4": {
-  "t100": 3.22,
-  "vmax": 287,
-  "brake": 18.7,
-  "g60": 2.01,
-  "g170": 2.15,
-  "turn": 0.186
- },
- "rb19": {
-  "t100": 1.88,
-  "vmax": 321,
-  "brake": 14.2,
-  "g60": 2.3,
-  "g170": 3.94,
-  "turn": 0.214
- },
- "fw45": {
-  "t100": 1.86,
-  "vmax": 339,
-  "brake": 14.2,
-  "g60": 2.31,
-  "g170": 3.85,
-  "turn": 0.214
- },
- "mcl38": {
-  "t100": 1.94,
-  "vmax": 310,
-  "brake": 14.5,
-  "g60": 2.25,
-  "g170": 4.07,
-  "turn": 0.213
- },
- "sf23": {
-  "t100": 1.82,
-  "vmax": 314,
-  "brake": 13.9,
-  "g60": 2.35,
-  "g170": 3.84,
-  "turn": 0.215
- }
+ "ae86":{"t100":7,"vmax":199,"brake":22.4,"g60":1.54,"g170":1.61,"turn":0.144},
+ "mx5":{"t100":5.24,"vmax":219,"brake":21.9,"g60":1.67,"g170":1.73,"turn":0.143},
+ "s15":{"t100":4.81,"vmax":232,"brake":21.9,"g60":1.63,"g170":1.68,"turn":0.162},
+ "gryaris":{"t100":4.53,"vmax":227,"brake":21.8,"g60":1.75,"g170":1.81,"turn":0.153},
+ "evox":{"t100":4.55,"vmax":242,"brake":21.7,"g60":1.75,"g170":1.83,"turn":0.168},
+ "ioniq5n":{"t100":3.22,"vmax":257,"brake":21.2,"g60":1.65,"g170":1.68,"turn":0.167},
+ "gt3rs":{"t100":2.68,"vmax":290,"brake":15.2,"g60":2.06,"g170":2.65,"turn":0.183},
+ "720s":{"t100":2.09,"vmax":344,"brake":16.8,"g60":2.09,"g170":2.39,"turn":0.173},
+ "m4":{"t100":3.22,"vmax":287,"brake":18.7,"g60":2.01,"g170":2.15,"turn":0.186},
+ "rb19":{"t100":1.88,"vmax":321,"brake":14.2,"g60":2.3,"g170":3.94,"turn":0.215},
+ "fw45":{"t100":1.86,"vmax":339,"brake":14.2,"g60":2.31,"g170":3.85,"turn":0.215},
+ "mcl38":{"t100":1.94,"vmax":310,"brake":14.5,"g60":2.25,"g170":4.07,"turn":0.214},
+ "sf23":{"t100":1.82,"vmax":314,"brake":13.9,"g60":2.35,"g170":3.84,"turn":0.216}
 };
 export const BALANCE = {
- "ae86": {
-  "power": 1.718,
-  "grip": 1.237
- },
- "mx5": {
-  "power": 1.384,
-  "grip": 1.151
- },
- "s15": {
-  "power": 1.211,
-  "grip": 1.199
- },
- "gryaris": {
-  "power": 1.079,
-  "grip": 1.103
- },
- "evox": {
-  "power": 1.229,
-  "grip": 1.003
- },
- "ioniq5n": {
-  "power": 0.833,
-  "grip": 0.96
- },
- "gt3rs": {
-  "power": 0.722,
-  "grip": 0.812
- },
- "720s": {
-  "power": 0.529,
-  "grip": 0.792
- },
- "m4": {
-  "power": 0.823,
-  "grip": 0.857
- }
+ "ae86":{"power":1.718,"grip":1.267},
+ "mx5":{"power":1.384,"grip":1.208},
+ "s15":{"power":1.211,"grip":1.193},
+ "gryaris":{"power":1.079,"grip":1.153},
+ "evox":{"power":1.229,"grip":1.063},
+ "ioniq5n":{"power":0.833,"grip":0.949},
+ "gt3rs":{"power":0.722,"grip":0.765},
+ "720s":{"power":0.529,"grip":0.744},
+ "m4":{"power":0.823,"grip":0.826}
 };
 export const LAPS = {
- "ae86": {
-  "practice": 39.68,
-  "speed": 76.35,
-  "twist": 65.17,
-  "wave": 70.82,
-  "drift": 31.97,
-  "maple": 77.79,
-  "cedar": 78.18,
-  "dirt": 80.45,
-  "downtown": 130.22,
-  "neon": 101.73,
-  "oldtown": 69.86,
-  "harbor": 78.93
- },
- "mx5": {
-  "practice": 37.46,
-  "speed": 71.6,
-  "twist": 61.36,
-  "wave": 66.99,
-  "drift": 30.22,
-  "maple": 73.58,
-  "cedar": 73.74,
-  "dirt": 75.84,
-  "downtown": 121.86,
-  "neon": 95.07,
-  "oldtown": 65.73,
-  "harbor": 74.42
- },
- "s15": {
-  "practice": 36.98,
-  "speed": 70.06,
-  "twist": 61.23,
-  "wave": 66.42,
-  "drift": 30.02,
-  "maple": 73.46,
-  "cedar": 73.6,
-  "dirt": 75.63,
-  "downtown": 119.95,
-  "neon": 93.2,
-  "oldtown": 65.84,
-  "harbor": 73.98
- },
- "gryaris": {
-  "practice": 35.74,
-  "speed": 68.21,
-  "twist": 58.38,
-  "wave": 64.26,
-  "drift": 29.17,
-  "maple": 70.94,
-  "cedar": 69.3,
-  "dirt": 72.59,
-  "downtown": 115.89,
-  "neon": 90.3,
-  "oldtown": 62.75,
-  "harbor": 71.74
- },
- "evox": {
-  "practice": 35.68,
-  "speed": 68.16,
-  "twist": 58.22,
-  "wave": 64.11,
-  "drift": 28.93,
-  "maple": 70.16,
-  "cedar": 68.98,
-  "dirt": 71.18,
-  "downtown": 115.42,
-  "neon": 90.24,
-  "oldtown": 62.4,
-  "harbor": 71.07
- },
- "ioniq5n": {
-  "practice": 33.38,
-  "speed": 63.31,
-  "twist": 53.87,
-  "wave": 62.24,
-  "drift": 27.6,
-  "maple": 67.33,
-  "cedar": 64.35,
-  "dirt": 66.4,
-  "downtown": 102.03,
-  "neon": 82.83,
-  "oldtown": 57.97,
-  "harbor": 66.02
- },
- "gt3rs": {
-  "practice": 30.58,
-  "speed": 56.67,
-  "twist": 51.28,
-  "wave": 53.39,
-  "drift": 25.31,
-  "maple": 62.05,
-  "cedar": 62.02,
-  "dirt": 66.88,
-  "downtown": 99.07,
-  "neon": 75.25,
-  "oldtown": 55.87,
-  "harbor": 62.21
- },
- "720s": {
-  "practice": 29.28,
-  "speed": 54.75,
-  "twist": 48.51,
-  "wave": 53.22,
-  "drift": 24.45,
-  "maple": 60.27,
-  "cedar": 59.44,
-  "dirt": 64.02,
-  "downtown": 91.65,
-  "neon": 72.16,
-  "oldtown": 52.94,
-  "harbor": 59.23
- },
- "m4": {
-  "practice": 31.94,
-  "speed": 60.42,
-  "twist": 52.69,
-  "wave": 57.68,
-  "drift": 26.29,
-  "maple": 64.19,
-  "cedar": 64,
-  "dirt": 66.96,
-  "downtown": 101.98,
-  "neon": 80.13,
-  "oldtown": 56.96,
-  "harbor": 64.16
- },
- "rb19": {
-  "practice": 23.79,
-  "speed": 42,
-  "twist": 44.69,
-  "wave": 38.11,
-  "drift": 20.78
- },
- "fw45": {
-  "practice": 23.84,
-  "speed": 41.63,
-  "twist": 44.56,
-  "wave": 38.46,
-  "drift": 20.82
- },
- "mcl38": {
-  "practice": 23.71,
-  "speed": 42.14,
-  "twist": 45.18,
-  "wave": 37.39,
-  "drift": 20.78
- },
- "sf23": {
-  "practice": 23.9,
-  "speed": 42.48,
-  "twist": 44.27,
-  "wave": 39.07,
-  "drift": 20.77
- }
+ "ae86":{"bahrain":181.1,"jeddah":185.4,"melbourne":169.4,"suzuka":186.8,"shanghai":181.1,"miami":166.1,"monaco":132.2,"imola":159.9,"montreal":142.5,"catalunya":143.7,"spielberg":135.8,"silverstone":193.9,"hungaroring":152.5,"zandvoort":141.9,"spa":217.7,"monza":166.4,"baku":200.4,"singapore":178.4,"mexico":149.8,"austin":191.9,"interlagos":148.3,"vegas":185.5,"lusail":172.1,"yasmarina":170.5,"paulricard":184.6,"hockenheim":151.6,"sochi":199.1,"mugello":158.8,"nurburgring":170.8,"portimao":150.7,"istanbul":178.2,"madring":187.8,"sepang":191.6,"adelaide":131.6,"aida":120.5,"aintree":137.1,"aindiab":193.1,"anderstorp":124.4,"brandshatch":128,"avus":180.3,"buddh":164.5,"bremgarten":199.6,"buenosaires":140.6,"bugatti":131.3,"caesars":123.6,"dallas":146.6,"charade":266.2,"detroit":161,"dijon":105.8,"donington":127.4,"eastlondon":114.8,"estoril":140.4,"fuji":142.7,"indianapolis":129.9,"jacarepagua":147.3,"jarama":119.6,"jerez":148.4,"kyalami":112.1,"longbeach":130.9,"magnycours":145,"monsanto":144.6,"montjuic":122.6,"tremblant":145.5,"mosport":109.8,"nivelles":109.9,"pedralbes":169.1,"phoenix":149.6,"porto":206.9,"pescara":634.4,"riverside":150.1,"reims":189.9,"rouen":165.2,"sebring":228.9,"valencia":176.4,"watkinsglen":159.7,"yeongam":178.9,"zeltweg":92.7,"zolder":133.6,"hockenheimold":189.6,"spaold":322.4,"osterreichring":156.8,"akina":331.8,"nordschleife":566.2,"myogi":332.7,"akagi":411.1,"usui":583.5,"iroha":356.8,"hakone":220.2,"happo":261,"tsuchi":271.9,"tsubaki":310.2,"kotor":127.4,"sadamine":299.8,"neon":151.8,"rome":163.4,"hongdae":130.4,"gwangan":211.9,"geumgang":161.7,"practice":38.1,"drift":30.7,"seohae":455.6},
+ "mx5":{"bahrain":169.2,"jeddah":173.3,"melbourne":158.4,"suzuka":176.5,"shanghai":170.2,"miami":155.9,"monaco":123.8,"imola":149.3,"montreal":133.1,"catalunya":135.3,"spielberg":126.6,"silverstone":182.5,"hungaroring":143.4,"zandvoort":133.6,"spa":204.1,"monza":155.2,"baku":187.3,"singapore":167.5,"mexico":140.2,"austin":180.5,"interlagos":139.8,"vegas":172.9,"lusail":162,"yasmarina":159.8,"paulricard":173.1,"hockenheim":141.8,"sochi":186.3,"mugello":149.8,"nurburgring":160.4,"portimao":141.6,"istanbul":166.6,"madring":176.8,"sepang":179.8,"adelaide":123.4,"aida":113.6,"aintree":128.5,"aindiab":180.6,"anderstorp":117.4,"brandshatch":120.3,"avus":167,"buddh":154.1,"bremgarten":187.2,"buenosaires":133,"bugatti":122.6,"caesars":117,"dallas":137.6,"charade":250,"detroit":151,"dijon":100,"donington":120,"eastlondon":107.5,"estoril":132.1,"fuji":133.6,"indianapolis":122.4,"jacarepagua":138.8,"jarama":112.5,"jerez":139.9,"kyalami":105.1,"longbeach":123,"magnycours":135.9,"monsanto":134.6,"montjuic":115.4,"tremblant":137,"mosport":103.2,"nivelles":103.3,"pedralbes":156.9,"phoenix":140.4,"porto":193.2,"pescara":592.6,"riverside":140.8,"reims":176.2,"rouen":154.5,"sebring":213.3,"valencia":165.8,"watkinsglen":149.5,"yeongam":168.1,"zeltweg":86.6,"zolder":125.3,"hockenheimold":177.1,"spaold":301.3,"osterreichring":146.2,"akina":314.9,"nordschleife":531.7,"myogi":315.7,"akagi":390.9,"usui":552.4,"iroha":334.1,"hakone":210.2,"happo":247.4,"tsuchi":258,"tsubaki":292.9,"kotor":118.6,"sadamine":282.1,"neon":142.6,"rome":153.1,"hongdae":122.1,"gwangan":198.5,"geumgang":148.4,"practice":36.1,"drift":29.2,"seohae":422.9},
+ "s15":{"bahrain":163.7,"jeddah":167.6,"melbourne":153.4,"suzuka":172.9,"shanghai":165.4,"miami":151.2,"monaco":120.7,"imola":144.2,"montreal":128.6,"catalunya":131.8,"spielberg":122,"silverstone":177.6,"hungaroring":140,"zandvoort":130.6,"spa":198.5,"monza":149,"baku":180.7,"singapore":163.1,"mexico":135.9,"austin":175.6,"interlagos":136.6,"vegas":166.1,"lusail":157.7,"yasmarina":154.8,"paulricard":168,"hockenheim":137.4,"sochi":180.9,"mugello":145.8,"nurburgring":156,"portimao":138.3,"istanbul":161.7,"madring":172.6,"sepang":175.1,"adelaide":120,"aida":111.1,"aintree":124.2,"aindiab":173.4,"anderstorp":114.5,"brandshatch":117.1,"avus":157,"buddh":149.5,"bremgarten":181.4,"buenosaires":130.4,"bugatti":118.2,"caesars":114.8,"dallas":134.3,"charade":243.9,"detroit":146.8,"dijon":97.5,"donington":117,"eastlondon":104,"estoril":128.7,"fuji":129.7,"indianapolis":119.3,"jacarepagua":135.5,"jarama":110,"jerez":136.8,"kyalami":101.3,"longbeach":120.1,"magnycours":131.8,"monsanto":129.4,"montjuic":113.1,"tremblant":133.9,"mosport":100.4,"nivelles":100.5,"pedralbes":149.3,"phoenix":136.1,"porto":185.6,"pescara":566.7,"riverside":136.1,"reims":166.2,"rouen":149.6,"sebring":203.9,"valencia":162.1,"watkinsglen":144.5,"yeongam":163.2,"zeltweg":83.5,"zolder":121.8,"hockenheimold":169.6,"spaold":289.3,"osterreichring":140.6,"akina":310.5,"nordschleife":515.7,"myogi":313.9,"akagi":387.2,"usui":548.9,"iroha":327.6,"hakone":208.8,"happo":246.2,"tsuchi":255.7,"tsubaki":289.5,"kotor":115.2,"sadamine":278.1,"neon":138.8,"rome":148.9,"hongdae":118.2,"gwangan":191.7,"geumgang":136.8,"practice":35.5,"drift":29,"seohae":393.4},
+ "gryaris":{"bahrain":159.7,"jeddah":163.5,"melbourne":149.6,"suzuka":167.7,"shanghai":160.9,"miami":147.2,"monaco":116.9,"imola":140.3,"montreal":125,"catalunya":128.6,"spielberg":118.8,"silverstone":172.8,"hungaroring":136,"zandvoort":127,"spa":193.7,"monza":145.5,"baku":175.6,"singapore":158.6,"mexico":132.3,"austin":171.1,"interlagos":132.3,"vegas":162.1,"lusail":153.4,"yasmarina":151.1,"paulricard":163.7,"hockenheim":134,"sochi":175.3,"mugello":141.9,"nurburgring":152.1,"portimao":134.5,"istanbul":157.3,"madring":168,"sepang":169.4,"adelaide":116.9,"aida":108,"aintree":121,"aindiab":169.6,"anderstorp":111.4,"brandshatch":114.3,"avus":156.8,"buddh":145.6,"bremgarten":176.9,"buenosaires":126.8,"bugatti":115.4,"caesars":111.4,"dallas":130.3,"charade":237.2,"detroit":143,"dijon":94.7,"donington":114,"eastlondon":101.3,"estoril":125.4,"fuji":126.5,"indianapolis":116,"jacarepagua":131.7,"jarama":106.6,"jerez":133,"kyalami":99,"longbeach":116.6,"magnycours":128.7,"monsanto":126.5,"montjuic":110.1,"tremblant":130.3,"mosport":97.8,"nivelles":97.8,"pedralbes":146.7,"phoenix":132.9,"porto":181.7,"pescara":558,"riverside":133,"reims":164.4,"rouen":145.4,"sebring":199.7,"valencia":158,"watkinsglen":141.4,"yeongam":159.4,"zeltweg":81.4,"zolder":118.5,"hockenheimold":165.6,"spaold":283.4,"osterreichring":137.4,"akina":301.2,"nordschleife":502.5,"myogi":302,"akagi":374.4,"usui":526.6,"iroha":315.8,"hakone":202.2,"happo":236.4,"tsuchi":247.1,"tsubaki":279.6,"kotor":111.7,"sadamine":268.3,"neon":134.9,"rome":144.7,"hongdae":115.3,"gwangan":187.1,"geumgang":138.8,"practice":34.5,"drift":28.3,"seohae":401.3},
+ "evox":{"bahrain":161.3,"jeddah":165.1,"melbourne":151.1,"suzuka":169,"shanghai":162.5,"miami":148.6,"monaco":118.1,"imola":142,"montreal":126.7,"catalunya":129.6,"spielberg":120.3,"silverstone":174.4,"hungaroring":137.2,"zandvoort":127.9,"spa":195,"monza":147.4,"baku":177.9,"singapore":160.2,"mexico":133.5,"austin":172.5,"interlagos":133.5,"vegas":164.1,"lusail":154.6,"yasmarina":152.5,"paulricard":165.3,"hockenheim":135.3,"sochi":177.6,"mugello":143,"nurburgring":153.4,"portimao":135.3,"istanbul":159,"madring":169.2,"sepang":171.5,"adelaide":117.9,"aida":108.8,"aintree":122.3,"aindiab":171.4,"anderstorp":112.2,"brandshatch":115.1,"avus":156.1,"buddh":147.1,"bremgarten":178.5,"buenosaires":127.6,"bugatti":116.6,"caesars":112,"dallas":131.5,"charade":239,"detroit":144.1,"dijon":95.4,"donington":114.8,"eastlondon":102.4,"estoril":126.2,"fuji":127.4,"indianapolis":116.8,"jacarepagua":132.8,"jarama":107.5,"jerez":134,"kyalami":99.8,"longbeach":117.7,"magnycours":129.9,"monsanto":127.8,"montjuic":110.6,"tremblant":131.1,"mosport":98.5,"nivelles":98.6,"pedralbes":148.2,"phoenix":134,"porto":183.7,"pescara":560.4,"riverside":134.3,"reims":165.5,"rouen":146.6,"sebring":202.2,"valencia":158.9,"watkinsglen":142.7,"yeongam":160.7,"zeltweg":82.4,"zolder":119.8,"hockenheimold":167.8,"spaold":285.3,"osterreichring":138.9,"akina":302.9,"nordschleife":506.6,"myogi":303.5,"akagi":376.3,"usui":529.6,"iroha":318.6,"hakone":203,"happo":237.8,"tsuchi":248.3,"tsubaki":280.8,"kotor":112.7,"sadamine":269.8,"neon":136.3,"rome":145.8,"hongdae":116.4,"gwangan":188.7,"geumgang":137.2,"practice":34.6,"drift":28.3,"seohae":393.7},
+ "ioniq5n":{"bahrain":143.7,"jeddah":149.6,"melbourne":135.5,"suzuka":157.6,"shanghai":147.7,"miami":135.4,"monaco":106.8,"imola":127.2,"montreal":112,"catalunya":119.1,"spielberg":106.7,"silverstone":158.6,"hungaroring":125.8,"zandvoort":118.2,"spa":179,"monza":130.3,"baku":156.4,"singapore":144.6,"mexico":120.2,"austin":156.3,"interlagos":123.5,"vegas":144.9,"lusail":142,"yasmarina":136.9,"paulricard":149.2,"hockenheim":122,"sochi":158.5,"mugello":132,"nurburgring":139.6,"portimao":125,"istanbul":142.8,"madring":155.8,"sepang":154.8,"adelaide":106.6,"aida":100.7,"aintree":110.9,"aindiab":153,"anderstorp":104.2,"brandshatch":105.3,"avus":141.6,"buddh":132.4,"bremgarten":162.2,"buenosaires":119.8,"bugatti":104.4,"caesars":105.4,"dallas":119.8,"charade":220.9,"detroit":130.1,"dijon":89.4,"donington":106.6,"eastlondon":92.1,"estoril":116.9,"fuji":116.9,"indianapolis":108.4,"jacarepagua":123.3,"jarama":98.3,"jerez":123.8,"kyalami":91.4,"longbeach":108,"magnycours":117.9,"monsanto":114.7,"montjuic":103.6,"tremblant":121.3,"mosport":91.3,"nivelles":90.3,"pedralbes":129.1,"phoenix":119.5,"porto":164,"pescara":506.4,"riverside":122,"reims":145.3,"rouen":134.6,"sebring":178.4,"valencia":147.4,"watkinsglen":130.2,"yeongam":146.9,"zeltweg":73,"zolder":109,"hockenheimold":147.7,"spaold":261,"osterreichring":126.6,"akina":286,"nordschleife":469.8,"myogi":289.6,"akagi":359,"usui":504.6,"iroha":295.2,"hakone":195.3,"happo":227.1,"tsuchi":237.8,"tsubaki":265.3,"kotor":102.1,"sadamine":252.7,"neon":121.9,"rome":130.4,"hongdae":103.3,"gwangan":172.1,"geumgang":120.7,"practice":32.9,"drift":27.3,"seohae":358.3},
+ "gt3rs":{"bahrain":135.6,"jeddah":138.1,"melbourne":126.2,"suzuka":143.4,"shanghai":137.2,"miami":124.4,"monaco":100.1,"imola":118.4,"montreal":106.3,"catalunya":109.2,"spielberg":100.3,"silverstone":147.1,"hungaroring":116.4,"zandvoort":108.1,"spa":163.5,"monza":122,"baku":148.7,"singapore":135.3,"mexico":112.7,"austin":146,"interlagos":113.5,"vegas":136.3,"lusail":130.5,"yasmarina":128.2,"paulricard":138.7,"hockenheim":113.8,"sochi":148.5,"mugello":120.3,"nurburgring":129.4,"portimao":113.5,"istanbul":133.7,"madring":142.9,"sepang":144.7,"adelaide":99.6,"aida":92.2,"aintree":101.1,"aindiab":139.9,"anderstorp":94.7,"brandshatch":96.6,"avus":127.9,"buddh":123.3,"bremgarten":146.8,"buenosaires":108.4,"bugatti":97.1,"caesars":95.4,"dallas":111.3,"charade":201,"detroit":122,"dijon":79.6,"donington":96.5,"eastlondon":84.6,"estoril":106.8,"fuji":106.9,"indianapolis":98.4,"jacarepagua":111.1,"jarama":91.3,"jerez":113.4,"kyalami":83.1,"longbeach":100.6,"magnycours":109,"monsanto":104.7,"montjuic":92.8,"tremblant":110.9,"mosport":81.4,"nivelles":82.1,"pedralbes":122,"phoenix":113.3,"porto":151.8,"pescara":463,"riverside":112.1,"reims":134.7,"rouen":118.6,"sebring":167.4,"valencia":133.9,"watkinsglen":118.8,"yeongam":135.3,"zeltweg":68.3,"zolder":100.1,"hockenheimold":139.6,"spaold":230.4,"osterreichring":114.5,"akina":262,"nordschleife":420.9,"myogi":267.1,"akagi":327.6,"usui":465.4,"iroha":271.9,"hakone":178,"happo":209.8,"tsuchi":216.7,"tsubaki":243.5,"kotor":94.4,"sadamine":232.8,"neon":115.3,"rome":122.7,"hongdae":97.6,"gwangan":154.8,"geumgang":113.2,"practice":29.6,"drift":24.6,"seohae":333},
+ "720s":{"bahrain":126.9,"jeddah":129.9,"melbourne":118.5,"suzuka":138,"shanghai":129.9,"miami":117.9,"monaco":94.3,"imola":111,"montreal":98.6,"catalunya":104.2,"spielberg":93.5,"silverstone":139.3,"hungaroring":110.6,"zandvoort":103.6,"spa":156,"monza":113.3,"baku":137.5,"singapore":127.8,"mexico":106,"austin":138.2,"interlagos":108.4,"vegas":126.3,"lusail":124,"yasmarina":120.4,"paulricard":130.8,"hockenheim":107,"sochi":139.2,"mugello":114.9,"nurburgring":122.6,"portimao":109,"istanbul":125.5,"madring":136.4,"sepang":136.4,"adelaide":93.8,"aida":88.2,"aintree":95.7,"aindiab":131.3,"anderstorp":90.7,"brandshatch":91.9,"avus":116.1,"buddh":116,"bremgarten":139.9,"buenosaires":104.7,"bugatti":91,"caesars":92.2,"dallas":105.4,"charade":192.3,"detroit":115,"dijon":77.2,"donington":92.9,"eastlondon":80.1,"estoril":102.3,"fuji":101.8,"indianapolis":94.4,"jacarepagua":107.1,"jarama":86.5,"jerez":108.5,"kyalami":78.2,"longbeach":95.7,"magnycours":103.1,"monsanto":98.7,"montjuic":90.1,"tremblant":106.1,"mosport":78.6,"nivelles":78.4,"pedralbes":111.2,"phoenix":106.4,"porto":141.8,"pescara":428,"riverside":105.9,"reims":122.6,"rouen":114.6,"sebring":155,"valencia":128.9,"watkinsglen":113,"yeongam":128.8,"zeltweg":63.7,"zolder":95.1,"hockenheimold":128.8,"spaold":219.5,"osterreichring":108.9,"akina":253,"nordschleife":404.1,"myogi":258.5,"akagi":318,"usui":451.3,"iroha":260.3,"hakone":173.7,"happo":203.1,"tsuchi":210.9,"tsubaki":235.2,"kotor":89.6,"sadamine":223.7,"neon":108.3,"rome":114.8,"hongdae":91,"gwangan":147.4,"geumgang":96.2,"practice":28.8,"drift":24,"seohae":283.4},
+ "m4":{"bahrain":141.9,"jeddah":144.4,"melbourne":132.3,"suzuka":150.6,"shanghai":143.6,"miami":130.3,"monaco":104.4,"imola":123.7,"montreal":110.3,"catalunya":114.5,"spielberg":104.9,"silverstone":154,"hungaroring":121.3,"zandvoort":113.3,"spa":172.1,"monza":127.4,"baku":154.5,"singapore":141.7,"mexico":117.7,"austin":153.4,"interlagos":118.4,"vegas":141.7,"lusail":136.3,"yasmarina":134.1,"paulricard":145.2,"hockenheim":118.9,"sochi":155.3,"mugello":126.2,"nurburgring":135.4,"portimao":119.8,"istanbul":139.4,"madring":150.2,"sepang":150.6,"adelaide":104.1,"aida":96.5,"aintree":106.7,"aindiab":147.9,"anderstorp":99.3,"brandshatch":101.7,"avus":132,"buddh":129.1,"bremgarten":156.2,"buenosaires":113.8,"bugatti":101.3,"caesars":100.2,"dallas":116.4,"charade":211.6,"detroit":127.5,"dijon":84.5,"donington":102,"eastlondon":89.6,"estoril":111.8,"fuji":112.5,"indianapolis":103.5,"jacarepagua":117.6,"jarama":95.1,"jerez":119.1,"kyalami":86.8,"longbeach":105.4,"magnycours":114.5,"monsanto":110.8,"montjuic":98.8,"tremblant":116.3,"mosport":86.7,"nivelles":86.9,"pedralbes":126.4,"phoenix":119.4,"porto":158.8,"pescara":482.8,"riverside":117.5,"reims":139.9,"rouen":127.8,"sebring":174.2,"valencia":141.5,"watkinsglen":125.1,"yeongam":142.3,"zeltweg":71.5,"zolder":105.3,"hockenheimold":144.5,"spaold":246.5,"osterreichring":120.8,"akina":273.8,"nordschleife":444.9,"myogi":276.2,"akagi":341.5,"usui":481.9,"iroha":282.7,"hakone":185.9,"happo":216.8,"tsuchi":225.3,"tsubaki":253.5,"kotor":99.6,"sadamine":242.1,"neon":120.7,"rome":128.1,"hongdae":102,"gwangan":164,"geumgang":113.1,"practice":31,"drift":25.7,"seohae":332.1},
+ "rb19":{"bahrain":107.2,"jeddah":104.6,"melbourne":96.4,"suzuka":110.9,"shanghai":109.1,"miami":97.2,"monaco":81.1,"imola":89.7,"montreal":81.8,"catalunya":83.2,"spielberg":76.2,"silverstone":113.2,"hungaroring":90.1,"zandvoort":82.9,"spa":126.1,"monza":92.5,"baku":115.2,"singapore":108.1,"mexico":92.2,"austin":117.5,"interlagos":90,"vegas":104,"lusail":98.8,"yasmarina":99.9,"paulricard":106.8,"hockenheim":89.2,"sochi":113.8,"mugello":90.9,"nurburgring":99.9,"portimao":87.7,"istanbul":102.1,"madring":112.4,"sepang":113,"adelaide":77.4,"aida":70.8,"aintree":74.8,"aindiab":105.3,"anderstorp":71.7,"brandshatch":72,"avus":103.7,"buddh":94.1,"bremgarten":108.8,"buenosaires":83.9,"bugatti":74,"caesars":73.2,"dallas":87,"charade":154.9,"detroit":99.9,"dijon":59.5,"donington":73.5,"eastlondon":64.1,"estoril":82.8,"fuji":83.9,"indianapolis":77,"jacarepagua":82.6,"jarama":70.9,"jerez":87.1,"kyalami":62.6,"longbeach":87,"magnycours":85.7,"monsanto":78.2,"montjuic":72.1,"tremblant":85.2,"mosport":59.1,"nivelles":60.9,"pedralbes":92.5,"phoenix":97.9,"porto":112.9,"pescara":360.9,"riverside":83.6,"reims":107.3,"rouen":89.9,"sebring":126.4,"valencia":103.6,"watkinsglen":88,"yeongam":106.1,"zeltweg":51.2,"zolder":74.6,"hockenheimold":105.9,"spaold":178.8,"osterreichring":85,"akina":220,"nordschleife":317.3,"myogi":234.2,"akagi":274.1,"usui":413.1,"iroha":219.1,"hakone":158.3,"happo":187.7,"tsuchi":180.8,"tsubaki":205.5,"kotor":76.3,"sadamine":192.2,"neon":94.7,"rome":97.3,"hongdae":77.2,"gwangan":117.8,"geumgang":95.5,"practice":23.1,"drift":20.2,"seohae":291.1},
+ "fw45":{"bahrain":106.1,"jeddah":103.3,"melbourne":95.5,"suzuka":110.5,"shanghai":108.3,"miami":95.9,"monaco":80.6,"imola":88.8,"montreal":80.8,"catalunya":82.7,"spielberg":75.4,"silverstone":112.5,"hungaroring":89.7,"zandvoort":82.7,"spa":125,"monza":90.8,"baku":113.9,"singapore":107.4,"mexico":91.3,"austin":116.7,"interlagos":89.5,"vegas":102.5,"lusail":98.3,"yasmarina":98.9,"paulricard":105.8,"hockenheim":88.4,"sochi":112.9,"mugello":90.4,"nurburgring":99.3,"portimao":87.2,"istanbul":101.2,"madring":111.9,"sepang":112.3,"adelaide":76.9,"aida":70.6,"aintree":73.9,"aindiab":103.2,"anderstorp":71.4,"brandshatch":71.6,"avus":100.9,"buddh":93.4,"bremgarten":107.1,"buenosaires":83.8,"bugatti":72.9,"caesars":73.2,"dallas":86.7,"charade":154,"detroit":99.3,"dijon":59.1,"donington":73.2,"eastlondon":63.2,"estoril":82.4,"fuji":83.2,"indianapolis":76.4,"jacarepagua":82.1,"jarama":70.6,"jerez":86.8,"kyalami":61.8,"longbeach":86.4,"magnycours":84.9,"monsanto":76.7,"montjuic":71.7,"tremblant":84.9,"mosport":58.7,"nivelles":60.4,"pedralbes":90.6,"phoenix":97,"porto":111.2,"pescara":353.4,"riverside":82.7,"reims":104.1,"rouen":88,"sebring":124,"valencia":103.1,"watkinsglen":87.2,"yeongam":105.3,"zeltweg":50.5,"zolder":74.1,"hockenheimold":103.9,"spaold":174.2,"osterreichring":83.6,"akina":219.4,"nordschleife":314.1,"myogi":233.8,"akagi":273.9,"usui":412.5,"iroha":218.6,"hakone":157.8,"happo":187.2,"tsuchi":181,"tsubaki":205.5,"kotor":75.5,"sadamine":192.2,"neon":94.1,"rome":96.5,"hongdae":76.5,"gwangan":115.8,"geumgang":92.1,"practice":23.1,"drift":20.3,"seohae":281.7},
+ "mcl38":{"bahrain":108.1,"jeddah":105.2,"melbourne":97.1,"suzuka":110.7,"shanghai":109.6,"miami":98,"monaco":81.9,"imola":90.4,"montreal":82.6,"catalunya":83.2,"spielberg":76.7,"silverstone":113.7,"hungaroring":90.4,"zandvoort":82.9,"spa":126.6,"monza":93.5,"baku":116.4,"singapore":109,"mexico":93.1,"austin":118.2,"interlagos":90.4,"vegas":104.9,"lusail":98.8,"yasmarina":100.6,"paulricard":107.4,"hockenheim":89.8,"sochi":114.6,"mugello":90.7,"nurburgring":100.3,"portimao":88,"istanbul":102.7,"madring":112.8,"sepang":113.7,"adelaide":77.8,"aida":70.9,"aintree":75.3,"aindiab":106.5,"anderstorp":71.6,"brandshatch":72.1,"avus":105.5,"buddh":94.5,"bremgarten":109.5,"buenosaires":83.8,"bugatti":74.7,"caesars":73.1,"dallas":87.6,"charade":155.3,"detroit":100.9,"dijon":59.3,"donington":73.5,"eastlondon":64.6,"estoril":83,"fuji":84.3,"indianapolis":77.3,"jacarepagua":82.4,"jarama":71.2,"jerez":87.1,"kyalami":62.8,"longbeach":87.9,"magnycours":86.2,"monsanto":78.8,"montjuic":72.3,"tremblant":85.2,"mosport":59.1,"nivelles":60.9,"pedralbes":93.8,"phoenix":99.1,"porto":113.5,"pescara":364.5,"riverside":83.8,"reims":108.8,"rouen":90.9,"sebring":127.6,"valencia":103.8,"watkinsglen":88.2,"yeongam":106.4,"zeltweg":51.6,"zolder":74.7,"hockenheimold":106.9,"spaold":180.6,"osterreichring":85.4,"akina":221.1,"nordschleife":318,"myogi":235.9,"akagi":275,"usui":416.1,"iroha":219.8,"hakone":159.4,"happo":189.2,"tsuchi":181.1,"tsubaki":206.2,"kotor":76.9,"sadamine":192.7,"neon":95.5,"rome":98.3,"hongdae":78,"gwangan":118.7,"geumgang":97.6,"practice":22.9,"drift":20.2,"seohae":297.7},
+ "sf23":{"bahrain":107.5,"jeddah":105.4,"melbourne":96.9,"suzuka":111.7,"shanghai":109.6,"miami":97.7,"monaco":80.9,"imola":90.1,"montreal":82,"catalunya":83.9,"spielberg":76.7,"silverstone":113.8,"hungaroring":90.4,"zandvoort":83.5,"spa":127.1,"monza":93.2,"baku":115.5,"singapore":108.2,"mexico":92.4,"austin":117.8,"interlagos":90.2,"vegas":104.8,"lusail":99.6,"yasmarina":100.3,"paulricard":107.5,"hockenheim":89.5,"sochi":114.1,"mugello":91.8,"nurburgring":100.5,"portimao":88.3,"istanbul":102.5,"madring":112.8,"sepang":113.3,"adelaide":77.6,"aida":71.3,"aintree":75.7,"aindiab":106.9,"anderstorp":72.4,"brandshatch":72.7,"avus":105.9,"buddh":94.8,"bremgarten":110,"buenosaires":84.5,"bugatti":74.5,"caesars":73.7,"dallas":87,"charade":155.9,"detroit":99.7,"dijon":60.4,"donington":74.2,"eastlondon":64.7,"estoril":83.4,"fuji":84.6,"indianapolis":77.5,"jacarepagua":83.6,"jarama":71.2,"jerez":87.6,"kyalami":63.5,"longbeach":86.8,"magnycours":86.1,"monsanto":79.2,"montjuic":72.6,"tremblant":85.7,"mosport":60.1,"nivelles":61.6,"pedralbes":93.6,"phoenix":97.7,"porto":114.2,"pescara":365.5,"riverside":84.7,"reims":108.8,"rouen":91.2,"sebring":127.7,"valencia":104.3,"watkinsglen":89,"yeongam":106.9,"zeltweg":51.7,"zolder":75.2,"hockenheimold":106.9,"spaold":181.7,"osterreichring":86.3,"akina":219.8,"nordschleife":321.6,"myogi":232.7,"akagi":273.9,"usui":410.6,"iroha":219.2,"hakone":157.8,"happo":186.4,"tsuchi":180.6,"tsubaki":205,"kotor":76.6,"sadamine":191.9,"neon":94.5,"rome":97.2,"hongdae":77.1,"gwangan":119.4,"geumgang":97.2,"practice":23.2,"drift":20.2,"seohae":297}
 };
 export const LAPS_EVEN = {
- "ae86": {
-  "practice": 34.21,
-  "speed": 65.36,
-  "twist": 56.75,
-  "wave": 61.31,
-  "drift": 27.76,
-  "maple": 67.58,
-  "cedar": 68.29,
-  "dirt": 70.32,
-  "downtown": 113.04,
-  "neon": 87.15,
-  "oldtown": 60.99,
-  "harbor": 68.98
- },
- "mx5": {
-  "practice": 34.53,
-  "speed": 65.87,
-  "twist": 56.34,
-  "wave": 62.08,
-  "drift": 28.14,
-  "maple": 68.38,
-  "cedar": 67.9,
-  "dirt": 70.46,
-  "downtown": 111.46,
-  "neon": 87.2,
-  "oldtown": 60.29,
-  "harbor": 68.8
- },
- "s15": {
-  "practice": 34.3,
-  "speed": 64.98,
-  "twist": 56.93,
-  "wave": 61.38,
-  "drift": 28.13,
-  "maple": 68.37,
-  "cedar": 68.46,
-  "dirt": 70.43,
-  "downtown": 111.74,
-  "neon": 86.7,
-  "oldtown": 61.26,
-  "harbor": 68.93
- },
- "gryaris": {
-  "practice": 34.45,
-  "speed": 65.95,
-  "twist": 56.48,
-  "wave": 61.71,
-  "drift": 28.06,
-  "maple": 67.97,
-  "cedar": 66.98,
-  "dirt": 69.86,
-  "downtown": 112.9,
-  "neon": 87.68,
-  "oldtown": 60.77,
-  "harbor": 69.39
- },
- "evox": {
-  "practice": 34.59,
-  "speed": 65.9,
-  "twist": 56.37,
-  "wave": 62.74,
-  "drift": 28.27,
-  "maple": 68.72,
-  "cedar": 66.94,
-  "dirt": 69.36,
-  "downtown": 110.38,
-  "neon": 87.06,
-  "oldtown": 60.22,
-  "harbor": 69.12
- },
- "ioniq5n": {
-  "practice": 34.62,
-  "speed": 65.74,
-  "twist": 56.27,
-  "wave": 64.19,
-  "drift": 28.54,
-  "maple": 69.5,
-  "cedar": 66.99,
-  "dirt": 68.78,
-  "downtown": 107.2,
-  "neon": 86.16,
-  "oldtown": 60.64,
-  "harbor": 68.53
- },
- "gt3rs": {
-  "practice": 33.98,
-  "speed": 63.31,
-  "twist": 57.04,
-  "wave": 59.66,
-  "drift": 28,
-  "maple": 68.69,
-  "cedar": 68.85,
-  "dirt": 74.48,
-  "downtown": 110.29,
-  "neon": 83.97,
-  "oldtown": 61.89,
-  "harbor": 69.07
- },
- "720s": {
-  "practice": 34.03,
-  "speed": 64.03,
-  "twist": 56.56,
-  "wave": 61.41,
-  "drift": 28.14,
-  "maple": 68.93,
-  "cedar": 68.53,
-  "dirt": 73.34,
-  "downtown": 108.51,
-  "neon": 84.59,
-  "oldtown": 61.39,
-  "harbor": 68.74
- },
- "m4": {
-  "practice": 34.14,
-  "speed": 64.62,
-  "twist": 56.43,
-  "wave": 61.79,
-  "drift": 28.11,
-  "maple": 68.7,
-  "cedar": 68.51,
-  "dirt": 71.81,
-  "downtown": 109.47,
-  "neon": 85.5,
-  "oldtown": 61.18,
-  "harbor": 68.66
- }
+ "ae86":{"bahrain":154,"jeddah":157,"melbourne":143.6,"suzuka":159.9,"shanghai":154.6,"miami":141.2,"monaco":112.3,"imola":135,"montreal":120.5,"catalunya":122.6,"spielberg":114.5,"silverstone":165.1,"hungaroring":129.7,"zandvoort":120.9,"spa":184.9,"monza":140.4,"baku":169.7,"singapore":152.5,"mexico":127.4,"austin":164.3,"interlagos":126.5,"vegas":156.5,"lusail":146,"yasmarina":145.3,"paulricard":157,"hockenheim":128.6,"sochi":168.9,"mugello":135,"nurburgring":145.3,"portimao":128.2,"istanbul":150.8,"madring":160.7,"sepang":162.7,"adelaide":112,"aida":102.9,"aintree":116.1,"aindiab":163.6,"anderstorp":106,"brandshatch":109.1,"avus":154,"buddh":139.7,"bremgarten":169.6,"buenosaires":120.4,"bugatti":110.9,"caesars":105.6,"dallas":124.9,"charade":226.5,"detroit":137.6,"dijon":90.3,"donington":108.9,"eastlondon":97.4,"estoril":119.6,"fuji":121.2,"indianapolis":111,"jacarepagua":125.6,"jarama":101.8,"jerez":126.9,"kyalami":94.9,"longbeach":112.2,"magnycours":123.7,"monsanto":121.9,"montjuic":104.8,"tremblant":124.1,"mosport":93.1,"nivelles":93.5,"pedralbes":142.3,"phoenix":128.5,"porto":174.7,"pescara":541.4,"riverside":127.4,"reims":161,"rouen":139.7,"sebring":192.8,"valencia":150.8,"watkinsglen":135.2,"yeongam":152.9,"zeltweg":78.4,"zolder":113.4,"hockenheimold":159.6,"spaold":273.6,"osterreichring":132.1,"akina":287.7,"nordschleife":481.6,"myogi":287.6,"akagi":357.2,"usui":502,"iroha":301.4,"hakone":192.9,"happo":225.5,"tsuchi":235.2,"tsubaki":266.2,"kotor":107.3,"sadamine":255.3,"neon":129.8,"rome":139.1,"hongdae":111.1,"gwangan":179.9,"geumgang":138.5,"practice":32.4,"drift":26.6,"seohae":401.1},
+ "mx5":{"bahrain":153.6,"jeddah":157.1,"melbourne":143.7,"suzuka":160.6,"shanghai":154.6,"miami":141.2,"monaco":112.2,"imola":134.8,"montreal":120.3,"catalunya":123,"spielberg":114.4,"silverstone":165.7,"hungaroring":130.5,"zandvoort":121.5,"spa":185.6,"monza":140.2,"baku":169.1,"singapore":152.3,"mexico":127.1,"austin":164.4,"interlagos":126.9,"vegas":156.1,"lusail":147,"yasmarina":145.1,"paulricard":157.1,"hockenheim":128.7,"sochi":168.6,"mugello":135.8,"nurburgring":145.7,"portimao":128.7,"istanbul":150.9,"madring":160.9,"sepang":162.8,"adelaide":112.2,"aida":103.4,"aintree":116.3,"aindiab":163,"anderstorp":106.6,"brandshatch":109.5,"avus":150.8,"buddh":139.7,"bremgarten":169.8,"buenosaires":121.2,"bugatti":110.9,"caesars":106.4,"dallas":124.9,"charade":226.9,"detroit":137.3,"dijon":90.8,"donington":109.1,"eastlondon":97.4,"estoril":120.2,"fuji":121.3,"indianapolis":111.2,"jacarepagua":126,"jarama":102.1,"jerez":127.2,"kyalami":95,"longbeach":112.1,"magnycours":123.6,"monsanto":121.7,"montjuic":105.2,"tremblant":124.5,"mosport":93.6,"nivelles":93.7,"pedralbes":141.4,"phoenix":127.9,"porto":174.6,"pescara":536.8,"riverside":127.5,"reims":158.7,"rouen":139.2,"sebring":192.4,"valencia":151.1,"watkinsglen":135.4,"yeongam":153,"zeltweg":78.3,"zolder":113.6,"hockenheimold":159.7,"spaold":271.7,"osterreichring":132,"akina":288.6,"nordschleife":481.8,"myogi":288.9,"akagi":358.5,"usui":504.2,"iroha":302.2,"hakone":193.4,"happo":226.4,"tsuchi":236.4,"tsubaki":267,"kotor":107.2,"sadamine":256.2,"neon":129.6,"rome":138.9,"hongdae":110.6,"gwangan":179.5,"geumgang":134.1,"practice":32.9,"drift":26.8,"seohae":389},
+ "s15":{"bahrain":153.2,"jeddah":156.3,"melbourne":143.3,"suzuka":160.9,"shanghai":154.5,"miami":140.9,"monaco":112.7,"imola":134.3,"montreal":119.9,"catalunya":122.7,"spielberg":114,"silverstone":165.5,"hungaroring":130.6,"zandvoort":121.5,"spa":185.1,"monza":139.1,"baku":168.7,"singapore":152.3,"mexico":127.2,"austin":164.4,"interlagos":127,"vegas":155.1,"lusail":146.7,"yasmarina":144.6,"paulricard":156.6,"hockenheim":128.3,"sochi":168.7,"mugello":135.4,"nurburgring":145.5,"portimao":128.8,"istanbul":150.8,"madring":161.1,"sepang":163.2,"adelaide":112.1,"aida":103.4,"aintree":115.6,"aindiab":161.5,"anderstorp":106.4,"brandshatch":109.1,"avus":146.9,"buddh":139.4,"bremgarten":168.8,"buenosaires":121.4,"bugatti":110.2,"caesars":106.7,"dallas":125.1,"charade":227,"detroit":137.6,"dijon":90.6,"donington":109,"eastlondon":96.9,"estoril":120.1,"fuji":121.1,"indianapolis":111.1,"jacarepagua":125.8,"jarama":102.3,"jerez":127.3,"kyalami":94.3,"longbeach":112.6,"magnycours":123.2,"monsanto":120.5,"montjuic":105.5,"tremblant":124.5,"mosport":93.2,"nivelles":93.4,"pedralbes":139.7,"phoenix":128,"porto":173.1,"pescara":528.8,"riverside":126.7,"reims":155.7,"rouen":138.7,"sebring":190.3,"valencia":151.1,"watkinsglen":134.5,"yeongam":152.5,"zeltweg":77.8,"zolder":113.3,"hockenheimold":158.1,"spaold":269.1,"osterreichring":130.7,"akina":290.5,"nordschleife":479.2,"myogi":292.7,"akagi":361.4,"usui":511.1,"iroha":304.3,"hakone":195.6,"happo":229.8,"tsuchi":238.5,"tsubaki":269.5,"kotor":107.3,"sadamine":258.5,"neon":129.9,"rome":139.3,"hongdae":110.6,"gwangan":178.2,"geumgang":129,"practice":33.1,"drift":27.1,"seohae":370.7},
+ "gryaris":{"bahrain":154,"jeddah":156.9,"melbourne":143.7,"suzuka":160.3,"shanghai":154.8,"miami":141.1,"monaco":112.2,"imola":134.9,"montreal":120.3,"catalunya":122.9,"spielberg":114.5,"silverstone":165.5,"hungaroring":129.9,"zandvoort":121.2,"spa":185.3,"monza":140.2,"baku":169.4,"singapore":152.6,"mexico":127.3,"austin":164.6,"interlagos":126.6,"vegas":156.2,"lusail":146.3,"yasmarina":145.3,"paulricard":157.1,"hockenheim":128.7,"sochi":168.9,"mugello":135.4,"nurburgring":145.5,"portimao":128.4,"istanbul":150.8,"madring":161.1,"sepang":162.7,"adelaide":112.1,"aida":103.1,"aintree":116.2,"aindiab":163.6,"anderstorp":106.3,"brandshatch":109.4,"avus":153.7,"buddh":139.8,"bremgarten":169.7,"buenosaires":120.8,"bugatti":110.8,"caesars":106,"dallas":124.9,"charade":226.9,"detroit":137.6,"dijon":90.5,"donington":109.2,"eastlondon":97.5,"estoril":119.7,"fuji":121.3,"indianapolis":111.1,"jacarepagua":126,"jarama":101.9,"jerez":127.2,"kyalami":95,"longbeach":112.4,"magnycours":123.8,"monsanto":121.8,"montjuic":105.1,"tremblant":124.4,"mosport":93.4,"nivelles":93.6,"pedralbes":142,"phoenix":128.8,"porto":174.7,"pescara":540.7,"riverside":127.6,"reims":160.4,"rouen":139.7,"sebring":192.4,"valencia":151.2,"watkinsglen":135.4,"yeongam":153.2,"zeltweg":78.3,"zolder":113.7,"hockenheimold":159.2,"spaold":273.6,"osterreichring":132.1,"akina":288.3,"nordschleife":482.3,"myogi":287.4,"akagi":357.5,"usui":501.5,"iroha":301.2,"hakone":193.2,"happo":225.2,"tsuchi":235.3,"tsubaki":266.4,"kotor":107.3,"sadamine":255.4,"neon":130,"rome":138.9,"hongdae":111,"gwangan":180.1,"geumgang":137.6,"practice":32.6,"drift":26.7,"seohae":399.6},
+ "evox":{"bahrain":153.1,"jeddah":156.8,"melbourne":143.3,"suzuka":161.4,"shanghai":154.5,"miami":141.3,"monaco":112.2,"imola":134.5,"montreal":120,"catalunya":123.4,"spielberg":113.8,"silverstone":165.9,"hungaroring":130.5,"zandvoort":121.7,"spa":185.4,"monza":139.4,"baku":168.3,"singapore":152.2,"mexico":126.9,"austin":164.2,"interlagos":127.3,"vegas":155.1,"lusail":147,"yasmarina":144.8,"paulricard":157,"hockenheim":128.5,"sochi":168.3,"mugello":136.1,"nurburgring":145.8,"portimao":129,"istanbul":150.9,"madring":161.2,"sepang":162.9,"adelaide":112.1,"aida":103.7,"aintree":116.1,"aindiab":162.3,"anderstorp":106.8,"brandshatch":109.7,"avus":146.6,"buddh":139.6,"bremgarten":169.7,"buenosaires":121.8,"bugatti":110.4,"caesars":107,"dallas":125.2,"charade":227.6,"detroit":136.9,"dijon":91.1,"donington":109.3,"eastlondon":97.1,"estoril":120.2,"fuji":121.2,"indianapolis":111.4,"jacarepagua":126.7,"jarama":102.3,"jerez":127.9,"kyalami":94.6,"longbeach":112.1,"magnycours":123.3,"monsanto":121,"montjuic":105.7,"tremblant":124.9,"mosport":93.8,"nivelles":93.9,"pedralbes":139.5,"phoenix":127.2,"porto":173.8,"pescara":529.6,"riverside":127.4,"reims":155.6,"rouen":139.6,"sebring":191,"valencia":151.6,"watkinsglen":135.3,"yeongam":152.9,"zeltweg":78.1,"zolder":113.8,"hockenheimold":158.5,"spaold":270.7,"osterreichring":131.6,"akina":290.3,"nordschleife":481.7,"myogi":291.5,"akagi":361.4,"usui":507.8,"iroha":302.9,"hakone":195.5,"happo":228.4,"tsuchi":238.4,"tsubaki":268.6,"kotor":107,"sadamine":257.6,"neon":129.5,"rome":138.5,"hongdae":110.3,"gwangan":179,"geumgang":127.3,"practice":33.1,"drift":27.1,"seohae":368.2},
+ "ioniq5n":{"bahrain":150.2,"jeddah":155.4,"melbourne":141.3,"suzuka":163.4,"shanghai":153.7,"miami":140.7,"monaco":111.5,"imola":132.7,"montreal":117,"catalunya":123.7,"spielberg":111.5,"silverstone":165.2,"hungaroring":130.8,"zandvoort":122.8,"spa":186,"monza":135.8,"baku":163.6,"singapore":150.8,"mexico":125.5,"austin":163,"interlagos":128.3,"vegas":150.9,"lusail":147.6,"yasmarina":142.9,"paulricard":155.6,"hockenheim":127.2,"sochi":165.4,"mugello":137,"nurburgring":145.3,"portimao":130,"istanbul":149.1,"madring":162,"sepang":161.3,"adelaide":111.2,"aida":104.6,"aintree":115.3,"aindiab":159.2,"anderstorp":108.1,"brandshatch":109.6,"avus":144.5,"buddh":138,"bremgarten":169,"buenosaires":124.2,"bugatti":108.7,"caesars":109.2,"dallas":124.8,"charade":229.4,"detroit":135.8,"dijon":92.6,"donington":110.6,"eastlondon":96.1,"estoril":121.3,"fuji":121.4,"indianapolis":112.3,"jacarepagua":128,"jarama":102.3,"jerez":128.6,"kyalami":94.6,"longbeach":112.4,"magnycours":122.8,"monsanto":119.5,"montjuic":107.5,"tremblant":126.1,"mosport":94.7,"nivelles":93.9,"pedralbes":134.4,"phoenix":125.2,"porto":170.6,"pescara":523,"riverside":126.8,"reims":150,"rouen":139.9,"sebring":186,"valencia":153.2,"watkinsglen":135.4,"yeongam":152.8,"zeltweg":76.3,"zolder":113.4,"hockenheimold":153.8,"spaold":270.1,"osterreichring":131.4,"akina":296.1,"nordschleife":486.3,"myogi":299.8,"akagi":371.4,"usui":522.2,"iroha":306.6,"hakone":201.8,"happo":235,"tsuchi":245.5,"tsubaki":274.9,"kotor":106.6,"sadamine":262.3,"neon":127.4,"rome":136.4,"hongdae":108.1,"gwangan":178.6,"geumgang":122.7,"practice":34,"drift":28.2,"seohae":360.7},
+ "gt3rs":{"bahrain":152.2,"jeddah":155.6,"melbourne":142.2,"suzuka":162,"shanghai":154.4,"miami":140.6,"monaco":112.7,"imola":133.7,"montreal":119.8,"catalunya":123.3,"spielberg":112.8,"silverstone":166,"hungaroring":131.3,"zandvoort":122.2,"spa":184.6,"monza":137.5,"baku":167.3,"singapore":152.3,"mexico":126.8,"austin":164.1,"interlagos":128.3,"vegas":153.6,"lusail":147.3,"yasmarina":144.3,"paulricard":156.5,"hockenheim":128.2,"sochi":167.3,"mugello":136.1,"nurburgring":145.9,"portimao":128.7,"istanbul":150.8,"madring":161.2,"sepang":163.1,"adelaide":112.2,"aida":104.2,"aintree":114.3,"aindiab":158.2,"anderstorp":107,"brandshatch":109,"avus":144,"buddh":139,"bremgarten":166,"buenosaires":122.5,"bugatti":109.6,"caesars":107.9,"dallas":125.7,"charade":227.2,"detroit":137.2,"dijon":90.3,"donington":109,"eastlondon":95.5,"estoril":120.6,"fuji":120.6,"indianapolis":111.2,"jacarepagua":125.9,"jarama":103.1,"jerez":128.3,"kyalami":93.9,"longbeach":112.9,"magnycours":122.7,"monsanto":118.3,"montjuic":105,"tremblant":125.5,"mosport":92.4,"nivelles":93,"pedralbes":137.3,"phoenix":126.7,"porto":171.4,"pescara":521.6,"riverside":126.6,"reims":151.6,"rouen":134.7,"sebring":188.6,"valencia":151.2,"watkinsglen":134.2,"yeongam":152.2,"zeltweg":77.1,"zolder":113.2,"hockenheimold":157.2,"spaold":260.9,"osterreichring":129.5,"akina":294.2,"nordschleife":476.2,"myogi":300.8,"akagi":368.7,"usui":525,"iroha":307.8,"hakone":199.6,"happo":236,"tsuchi":244.1,"tsubaki":275,"kotor":106.3,"sadamine":263.1,"neon":129.6,"rome":138.3,"hongdae":109.9,"gwangan":175.5,"geumgang":126.2,"practice":33.5,"drift":27.8,"seohae":366.9},
+ "720s":{"bahrain":151.2,"jeddah":155,"melbourne":141.6,"suzuka":163,"shanghai":154.1,"miami":140.6,"monaco":112.2,"imola":132.7,"montreal":118.4,"catalunya":123.6,"spielberg":112,"silverstone":165.6,"hungaroring":131.1,"zandvoort":122.6,"spa":185.3,"monza":136.4,"baku":165.3,"singapore":151.8,"mexico":126.2,"austin":163.7,"interlagos":128.2,"vegas":151.8,"lusail":147.3,"yasmarina":143.6,"paulricard":156.1,"hockenheim":127.4,"sochi":166.4,"mugello":136.5,"nurburgring":145.7,"portimao":129.5,"istanbul":150,"madring":161.6,"sepang":162.4,"adelaide":111.8,"aida":104.5,"aintree":114.5,"aindiab":158.4,"anderstorp":107.5,"brandshatch":109.3,"avus":141,"buddh":138.5,"bremgarten":167.4,"buenosaires":123.5,"bugatti":108.8,"caesars":108.6,"dallas":125.5,"charade":228.3,"detroit":136.6,"dijon":91.4,"donington":109.9,"eastlondon":95.8,"estoril":121.1,"fuji":120.9,"indianapolis":111.9,"jacarepagua":127,"jarama":102.9,"jerez":128.6,"kyalami":93.6,"longbeach":112.7,"magnycours":122.6,"monsanto":118.6,"montjuic":106.4,"tremblant":125.9,"mosport":93.6,"nivelles":93.5,"pedralbes":134.9,"phoenix":126,"porto":170.5,"pescara":516.4,"riverside":126.6,"reims":149.2,"rouen":137.3,"sebring":186.6,"valencia":152.4,"watkinsglen":134.7,"yeongam":152.5,"zeltweg":76.7,"zolder":113.3,"hockenheimold":155.1,"spaold":264.1,"osterreichring":130.2,"akina":295.8,"nordschleife":480.1,"myogi":301.8,"akagi":371.3,"usui":526.8,"iroha":308.1,"hakone":201.6,"happo":236.7,"tsuchi":245.6,"tsubaki":275.9,"kotor":106.7,"sadamine":263.7,"neon":128.8,"rome":137.5,"hongdae":109,"gwangan":176.5,"geumgang":119.4,"practice":33.8,"drift":28.1,"seohae":346.4},
+ "m4":{"bahrain":152,"jeddah":155.4,"melbourne":142.3,"suzuka":162.2,"shanghai":154.2,"miami":140.5,"monaco":112.4,"imola":133.2,"montreal":118.6,"catalunya":123.4,"spielberg":112.5,"silverstone":165.7,"hungaroring":130.8,"zandvoort":122.2,"spa":185.6,"monza":137,"baku":165.9,"singapore":152.2,"mexico":126.6,"austin":164.4,"interlagos":127.7,"vegas":152.4,"lusail":147.1,"yasmarina":144.1,"paulricard":156.3,"hockenheim":127.9,"sochi":166.8,"mugello":136.2,"nurburgring":145.8,"portimao":129.3,"istanbul":150.2,"madring":161.8,"sepang":162.1,"adelaide":111.9,"aida":104.1,"aintree":115,"aindiab":159.1,"anderstorp":107.2,"brandshatch":109.5,"avus":139.9,"buddh":138.8,"bremgarten":168.3,"buenosaires":123,"bugatti":109,"caesars":108.1,"dallas":125.4,"charade":228.3,"detroit":137.2,"dijon":91.2,"donington":110,"eastlondon":96.3,"estoril":120.7,"fuji":121.1,"indianapolis":111.7,"jacarepagua":126.9,"jarama":102.5,"jerez":128.3,"kyalami":93.5,"longbeach":113,"magnycours":123.2,"monsanto":119.4,"montjuic":106.5,"tremblant":125.6,"mosport":93.7,"nivelles":93.6,"pedralbes":135.4,"phoenix":127.5,"porto":171,"pescara":515.4,"riverside":126.6,"reims":149.4,"rouen":138,"sebring":187.4,"valencia":152.5,"watkinsglen":134.9,"yeongam":152.8,"zeltweg":77,"zolder":113.4,"hockenheimold":155.4,"spaold":265.5,"osterreichring":130.3,"akina":294.6,"nordschleife":479.8,"myogi":298.3,"akagi":368.1,"usui":520.7,"iroha":305.8,"hakone":200.2,"happo":234.1,"tsuchi":242.9,"tsubaki":273.9,"kotor":107.2,"sadamine":261.8,"neon":129.4,"rome":138.1,"hongdae":109.7,"gwangan":177,"geumgang":117.6,"practice":33.6,"drift":27.8,"seohae":338.1}
 };

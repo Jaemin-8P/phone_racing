@@ -50,9 +50,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #thrFill { height: 100%; width: 0; background: var(--good); }
 #brkFill { height: 100%; width: 0; background: var(--bad); }
 
-#drift { position: absolute; top: 282px; white-space: nowrap; font-variant-numeric: tabular-nums; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
+#drift { position: absolute; top: 366px; white-space: nowrap; font-variant-numeric: tabular-nums; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
   letter-spacing: 0.08em; color: #ffd166; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
-#msg { position: absolute; top: 332px; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
+#msg { position: absolute; top: 412px; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 #fps { position: absolute; top: 60px; right: 18px; font-size: 11px; color: var(--dim); }
 #help { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--dim);
@@ -81,7 +81,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .badge[hidden] { display: none; }
 
 #minimap { position: absolute; top: 76px; right: 16px; background: var(--panel); border-radius: 12px; pointer-events: none; }
-#note { position: absolute; top: 246px; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
+#note { position: absolute; top: 334px; left: 50%; transform: translateX(-50%); font-size: 14px; background: var(--panel); padding: 6px 12px; border-radius: 10px; }
 #note:empty { display: none; }
 .hint { margin: -2px 0 10px 26px; font-size: 12px; line-height: 1.5; color: var(--dim); }
 .key { font-size: 11px; color: var(--dim); margin-left: 6px; }
@@ -92,18 +92,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .gLabel { font-size: 10px; color: var(--dim); margin-top: 2px; }
 
 #navi { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); pointer-events: none; border-radius: 16px; }
-#navi[hidden] { display: none; }
+#navi[hidden], #turns[hidden] { display: none; }
+#turns { position: absolute; top: 242px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: none; }
+.turn { width: 74px; padding: 5px 4px 6px; border-radius: 12px; text-align: center; background: rgba(12, 17, 27, 0.55); color: #cfd8e6; overflow: hidden; opacity: 0.72; transition: width 0.24s, opacity 0.24s, padding 0.24s, margin 0.24s, background 0.2s; white-space: nowrap; }
+.turn svg { width: 34px; height: 34px; display: block; margin: 0 auto 1px; transition: width 0.2s, height 0.2s; } .turn b { display: block; font-size: 13px; font-variant-numeric: tabular-nums; } .turn span { font-size: 10.5px; opacity: 0.8; }
+.turn.first { opacity: 0.95; background: rgba(12, 17, 27, 0.72); color: #fff; } .turn.now { width: 96px; background: rgba(20, 92, 190, 0.86); } .turn.now svg { width: 46px; height: 46px; } .turn.now b { font-size: 16px; }
+.turn[data-s="hard"] svg { color: #ff9b52; } .turn[data-s="mid"] svg { color: #ffe08a; } .turn.now[data-s] svg { color: #fff; } .turn.now[data-s="hard"] { background: rgba(196, 62, 40, 0.88); }
+.turn.gone { width: 0; padding-left: 0; padding-right: 0; margin-right: -6px; opacity: 0; }
 
 #where { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--dim); }
 
 /* ── 차고(맵·차 고르기) ── */
-#garage { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-columns: minmax(250px, 310px) 1fr minmax(250px, 320px); grid-template-rows: auto minmax(0, 1fr) auto;
+#garage { position: fixed; inset: 0; z-index: 10; display: grid; grid-template-columns: minmax(290px, 350px) 1fr minmax(250px, 320px); grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "top top top" "left stage right" "foot foot foot"; gap: 12px 18px; padding: 16px 20px; }
 #garage header { grid-area: top; display: flex; align-items: center; justify-content: space-between; }
 #garage h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 #garage nav { display: flex; gap: 8px; }
 #garage h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
-.gLeft { grid-area: left; } .gRight { grid-area: right; }
+.gLeft { grid-area: left; display: flex; flex-direction: column; min-height: 0; } .gRight { grid-area: right; }
 .gLeft, .gRight { overflow: auto; scrollbar-width: thin; padding-right: 2px; }
 #stage { grid-area: stage; text-align: center; touch-action: none; cursor: grab; min-width: 0; }
 #stage:active { cursor: grabbing; }
@@ -112,12 +118,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #mapTabs { display: flex; gap: 4px; background: rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 3px; }
 .tab { flex: 1; font: inherit; font-size: 14px; font-weight: 700; color: var(--dim); background: none; border: 0; border-radius: 8px; padding: 7px 0; cursor: pointer; }
 .tab.on { background: var(--accent); color: #062430; }
+#mapTabs .tab { font-size: 12.5px; padding: 7px 0; white-space: nowrap; }
+#mapTools { margin: 0 0 8px; } #mapTools[hidden] { display: none; }
+#mapFind { width: 100%; font: inherit; font-size: 13px; color: var(--text); background: #1d212a; border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; }
+#mapChips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.chipBtn { font: inherit; font-size: 11.5px; color: var(--dim); background: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; cursor: pointer; } .chipBtn.on { color: #062430; background: var(--accent); border-color: var(--accent); font-weight: 700; }
 #mapDesc { margin: 8px 2px; font-size: 12px; line-height: 1.5; color: var(--dim); }
-#mapList { display: grid; gap: 6px; }
+#mapList { display: grid; gap: 6px; align-content: start; overflow: auto; scrollbar-width: thin; min-height: 120px; } #mapList .none { font-size: 13px; color: var(--dim); }
 .mapCard { display: flex; gap: 10px; align-items: center; text-align: left; font: inherit; color: var(--text); background: rgba(255, 255, 255, 0.045); border: 1.5px solid transparent; border-radius: 12px; padding: 7px 10px; cursor: pointer; }
 .mapCard:hover { background: rgba(255, 255, 255, 0.09); }
 .mapCard.on { border-color: var(--accent); background: rgba(76, 201, 240, 0.12); }
-.mapCard svg { width: 66px; flex: none; color: #c9d1de; } .mapCard.on svg { color: var(--accent); }
+.mapCard i { font-style: normal; font-size: 11px; color: #8ea0b8; }
+#mapInfo { display: inline-flex; align-items: center; gap: 14px; text-align: left; margin-bottom: 10px; padding: 8px 16px 8px 10px; background: rgba(255, 255, 255, 0.05); border-radius: 14px; pointer-events: none; } #mapInfo svg { width: 74px; height: 50px; color: var(--accent); } #mapInfo b { display: block; font-size: 16px; } #mapInfo span { display: block; font-size: 12.5px; color: #d3d9e4; } #mapInfo small { font-size: 11px; color: var(--dim); }
+.mapCard svg { width: 62px; height: 46px; flex: none; color: #c9d1de; } .mapCard.on svg { color: var(--accent); }
 .mapCard b { font-size: 14px; } .mapCard small { margin-left: 6px; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .mapCard span { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--dim); word-break: keep-all; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -147,5 +160,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .goBox select { width: 138px; font: inherit; font-size: 12.5px; color: var(--text); background: #1d212a; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 #go { font: inherit; font-size: 20px; font-weight: 800; color: #062430; background: var(--accent); border: 0; border-radius: 12px; padding: 11px; cursor: pointer; margin-top: 3px; } #go:hover { filter: brightness(1.12); }
 #garage button:focus-visible, .btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+#result { pointer-events: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 380px; max-width: calc(100% - 32px); padding: 22px 26px; text-align: center; background: rgba(16, 18, 24, 0.9); }
+#result h2 { margin: 0; font-size: 20px; } #resTime { font-size: 46px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 6px 0 0; } #resBest { margin: 0 0 12px; color: #c9a7ff; font-size: 14px; }
+#resList div { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--dim); } #resList b { color: var(--text); font-variant-numeric: tabular-nums; }
+.resBtns { display: grid; gap: 8px; margin-top: 14px; } #result[hidden] { display: none; }
 #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0f1115; text-align: center; } #loading b { display: block; font-size: 30px; } #loading span { color: var(--dim); }
 @media (max-height: 760px) { #garage { padding: 12px 16px; gap: 8px 16px; } .mapCard { padding: 4px 9px; } .trait { padding: 5px 10px; } }

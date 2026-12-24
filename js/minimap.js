@@ -26,7 +26,7 @@ export class Minimap {
     const path = () => {
       g.beginPath();
       S.forEach((s, i) => { const [px, py] = this.map(s.x, s.y); if (i) g.lineTo(px, py); else g.moveTo(px, py); });
-      g.closePath();
+      if (!track.open) g.closePath();
     };
     g.lineJoin = 'round';
     g.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -36,12 +36,13 @@ export class Minimap {
     g.lineWidth = Math.max(2.5, track.half * 2 * this.k) * dpr;
     path(); g.stroke();
     // 출발선
-    const s0 = S[0];
+    const s0 = S[track.startI || 0];
     const [ax, ay] = this.map(s0.x + s0.nx * track.half, s0.y + s0.ny * track.half);
     const [bx, by] = this.map(s0.x - s0.nx * track.half, s0.y - s0.ny * track.half);
     g.strokeStyle = '#ffffff';
     g.lineWidth = 2.5 * dpr;
     g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+    if (track.open) { const f = S[track.finishI], [fx, fy] = this.map(f.x, f.y); g.fillStyle = '#ff5c6c'; g.beginPath(); g.arc(fx, fy, 5 * dpr, 0, 6.3); g.fill(); g.lineWidth = 1.5 * dpr; g.strokeStyle = '#fff'; g.stroke(); }     // 도착점
     this.bg = bg;
     this.ctx = canvas.getContext('2d');
   }

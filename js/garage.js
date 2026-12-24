@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CARS, CLASSES } from './data/cars.js';
-import { MAPS, MAP_CLASSES } from './data/maps.js';
+import { MAPS, MAP_CLASSES, WET } from './data/maps.js';
 import { SPEC, LAPS, LAPS_EVEN } from './data/stats.js';
 import { buildTrack } from './track.js';
 import { buildCar } from './carmodel.js';
@@ -33,6 +33,11 @@ const BARS = [
   ['방향 전환', (s) => -s.turn, (s) => `${s.turn.toFixed(2)}초`],
 ];
 
+// F1 서킷 거르기
+const YEAR = 2026, now = (m) => (m.yrs || '').includes(String(YEAR)), FILTER = { all: ['전부', () => true], now: ['지금 열리는 곳', now], old: ['예전 서킷', (m) => !now(m)], wet: ['비', (m) => WET[m.wx] >= 0.6], night: ['야간', (m) => m.time === 'night' || m.time === 'dusk'], street: ['시가지', (m) => m.edge === 'street'] };
+const years = (m) => (now(m) ? `${m.yrs.split('~')[0]}년부터` : m.yrs ? `${m.yrs}년` : '');
+const WX_NAME = { clear: '맑음', fair: '맑고 구름', cloudy: '구름 많음', overcast: '흐림', rainlight: '가랑비', rain: '비', storm: '소나기', haze: '뿌연 하늘', fog: '안개' }, TIME_NAME = { noon: '낮', golden: '늦은 오후', dusk: '해 질 녘', night: '밤' };
+
 export class Garage {
   // sel: { map, car }. on: { car(k), map(k), start(), option(k, v) }
   constructor(renderer, sel, settings, on) {
@@ -58,6 +63,8 @@ export class Garage {
     // 맵 분류 탭
     this.tab = MAPS[this.sel.map].cls;
     for (const [k, c] of Object.entries(MAP_CLASSES)) { const b = el('button', 'tab', c.name); b.dataset.k = k; b.onclick = () => { this.tab = k; this.drawMaps(); }; $('mapTabs').append(b); }
+    this.filter = 'all'; for (const [k, [name]] of Object.entries(FILTER)) { const b = el('button', 'chipBtn' + (k === 'all' ? ' on' : ''), name); b.onclick = () => { this.filter = k; document.querySelectorAll('.chipBtn').forEach((c) => c.classList.toggle('on', c === b)); this.drawMaps(); }; $('mapChips').append(b); }
+    $('mapFind').oninput = () => this.drawMaps();
     // 차 목록(부류별)
     for (const [cls, c] of Object.entries(CLASSES)) {
       const g = el('div', 'carGroup'); g.style.flexGrow = Object.values(CARS).filter((q) => q.cls === cls).length; g.append(el('div', 'gName', c.name)); const row = el('div', 'gRow');
@@ -77,38 +84,41 @@ export class Garage {
   show() { this.open = true; $('garage').hidden = false; $('hud').hidden = true; this.refresh(); }
   hide() { this.open = false; $('garage').hidden = true; $('hud').hidden = false; }
 
-  outline(key) {                                       // 맵 모양 그림(SVG)
-    if (!this.cache) this.cache = {};
-    if (!this.cache[key]) {
-      const t = buildTrack(MAPS[key]), S = t.samples; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const s of S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); }
-      const W = 76, H = 52, k = Math.min((W - 10) / (x1 - x0), (H - 10) / (y1 - y0)), ox = (W - (x1 - x0) * k) / 2, oy = (H - (y1 - y0) * k) / 2, P = (s) => `${(ox + (s.x - x0) * k).toFixed(1)},${(oy + (y1 - s.y) * k).toFixed(1)}`;
-      let z0 = 1e9, z1 = -1e9; for (const s of S) { z0 = Math.min(z0, s.z); z1 = Math.max(z1, s.z); }
-      this.cache[key] = { svg: `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><polygon points="${S.filter((_, i) => i % 4 === 0).map(P).join(' ')}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><circle cx="${P(S[0]).split(',')[0]}" cy="${P(S[0]).split(',')[1]}" r="3.2" fill="#ffd23f"/></svg>`, len: t.length, climb: z1 - z0 };
-    }
-    return this.cache[key];
+  // 맵 모양 그림(SVG): 자료에 있는 간단한 윤곽선. 연습장은 직접 계산한다
+  outline(key) {
+    const m = MAPS[key]; this.cache ||= {}; if (this.cache[key]) return this.cache[key];
+    let line = m.line, len = m.L, climb = m.climb || 0, open = m.cls === 'touge' || m.cls === 'highway';
+    if (!line) { const t = buildTrack(m), S = t.samples; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const s of S) { x0 = Math.min(x0, s.x); x1 = Math.max(x1, s.x); y0 = Math.min(y0, s.y); y1 = Math.max(y1, s.y); } const k = 90 / Math.max(x1 - x0, y1 - y0); line = S.filter((_, i) => i % 5 === 0).map((s) => `${((s.x - x0) * k).toFixed(0)},${((y1 - s.y) * k).toFixed(0)}`).join(' '); len = t.length; }
+    const P = line.split(' ').map((p) => p.split(',').map(Number)), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = Math.max(x1 - x0, 30) + 12, h = Math.max(y1 - y0, 24) + 12, e = P[P.length - 1];
+    const svg = `<svg viewBox="${((x0 + x1) / 2 - w / 2).toFixed(1)} ${((y0 + y1) / 2 - h / 2).toFixed(1)} ${w} ${h}" aria-hidden="true"><poly${open ? 'line' : 'gon'} points="${line}" fill="none" stroke="currentColor" stroke-width="${(Math.max(w, h * 1.4) * 0.034).toFixed(1)}" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${P[0][0]}" cy="${P[0][1]}" r="${(Math.max(w, h) * 0.045).toFixed(1)}" fill="#ffd23f"/>${open ? `<circle cx="${e[0]}" cy="${e[1]}" r="${(Math.max(w, h) * 0.045).toFixed(1)}" fill="#ff5c6c"/>` : ''}</svg>`;
+    return this.cache[key] = { svg, len, climb };
   }
 
   drawMaps() {
     document.querySelectorAll('#mapTabs .tab').forEach((b) => b.classList.toggle('on', b.dataset.k === this.tab));
     $('mapDesc').textContent = MAP_CLASSES[this.tab].desc;
-    const box = $('mapList'); box.textContent = '';
-    for (const [k, m] of Object.entries(MAPS)) {
-      if (m.cls !== this.tab) continue;
-      const o = this.outline(k), b = el('button', 'mapCard' + (k === this.sel.map ? ' on' : '')); b.innerHTML = o.svg;
-      const d = el('div'); d.append(el('b', '', m.name), el('small', '', `${(o.len / 1000).toFixed(1)}km${o.climb > 3 ? ` · 높이차 ${o.climb.toFixed(0)}m` : ''}`), el('span', '', m.tag)); b.append(d);
+    const f1 = this.tab === 'f1', q = f1 ? $('mapFind').value.trim().toLowerCase() : ''; $('mapTools').hidden = !f1;
+    const box = $('mapList'), keep = box.dataset.tab === this.tab ? box.scrollTop : 0; box.textContent = ''; box.dataset.tab = this.tab; let n = 0;
+    const list = Object.entries(MAPS).filter(([, m]) => m.cls === this.tab); if (f1) list.sort((a, b) => a[1].name.localeCompare(b[1].name, 'ko'));
+    for (const [k, m] of list) {
+      if (f1 && !FILTER[this.filter][1](m)) continue; if (q && !`${m.name} ${m.nat} ${k} ${m.yrs}`.toLowerCase().includes(q)) continue; n++;
+      const o = this.outline(k), b = el('button', 'mapCard' + (k === this.sel.map ? ' on' : '')); b.dataset.k = k; b.innerHTML = o.svg;
+      const d = el('div'); d.append(el('b', '', m.name), el('small', '', `${(o.len / 1000).toFixed(1)}km${o.climb > 3 ? ` · 높이차 ${o.climb.toFixed(0)}m` : ''}`), el('span', '', m.tag || `${m.nat} · ${years(m)}`)); if (m.wx) d.append(el('i', '', `${TIME_NAME[m.time] || ''} · ${WX_NAME[m.wx] || ''}`)); b.append(d);
       b.onclick = () => this.on.map(k); box.append(b);
     }
+    if (!n) box.append(el('p', 'none', '찾는 서킷이 없어요. 나라 이름이나 다른 글자로 찾아보세요.'));
+    box.scrollTop = keep; const on = box.querySelector('.on'); if (on && !keep) box.scrollTop = Math.max(0, on.offsetTop - box.offsetTop - 60);
   }
 
   refresh() {
     const k = this.sel.car, c = CARS[k], m = this.sel.map, s = SPEC[k];
-    if (MAPS[m].cls !== this.tab) this.tab = MAPS[m].cls;
-    this.drawMaps();
+    if (this.last !== m) { this.last = m; if (MAPS[m].cls !== this.tab) { this.tab = MAPS[m].cls; this.filter = 'all'; $('mapFind').value = ''; document.querySelectorAll('.chipBtn').forEach((c, i) => c.classList.toggle('on', i === 0)); } this.drawMaps(); }
+    { const q = MAPS[m], o = this.outline(m); $('mapInfo').innerHTML = o.svg; const d = el('div'); d.append(el('b', '', q.name), el('span', '', [q.nat, `${(o.len / 1000).toFixed(1)}km`, o.climb > 3 ? `높이차 ${o.climb.toFixed(0)}m` : '', q.cls === 'f1' ? years(q) : ''].filter(Boolean).join(' · ')), el('small', '', q.src === 'draw' ? '모양과 길이는 실제, 높낮이는 대략' : q.src === 'real' ? '실제 좌표와 높이' : '')); $('mapInfo').append(d); }
     // 이 맵에 강한 차
     const bx = $('mapBest'); bx.textContent = '';
     const chip = (key, text) => { const b = el('button', 'pick' + (key === k ? ' on' : ''), text); b.onclick = () => this.on.car(key); return b; };
     for (const q of bestCars(m)) bx.append(chip(q, CARS[q].short));
-    if (MAPS[m].cls === 'circuit') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
+    if (MAPS[m].cls === 'f1') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
     // 차 설명
     $('carName').textContent = c.name; $('carTag').textContent = c.tag;
     $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력 · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
@@ -120,7 +130,7 @@ export class Garage {
     for (const q of bestMaps(k)) { const b = el('button', 'pick' + (q === m ? ' on' : ''), MAPS[q].name); b.onclick = () => this.on.map(q); bm.append(b); }
     document.querySelectorAll('.carCard').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
     // 고른 조합 한 줄
-    const e = edge(k, m), rank = bestCars(m, 99, G).indexOf(k) + 1, far = MAPS[m].cls !== 'circuit' && c.cls === 'formula';
+    const e = edge(k, m), rank = bestCars(m, 99, G).indexOf(k) + 1, far = !['f1', 'free'].includes(MAPS[m].cls) && c.cls === 'formula';
     $('match').textContent = far ? '포뮬러는 서킷용이에요. 바닥이 낮아 이 맵에서는 제 실력이 안 나와요' : e == null ? '' : `${MAPS[m].name}에서 이 차: ${c.cls === 'formula' ? '포뮬러 ' : ''}${G.length}대 중 ${rank}위 (${c.cls === 'formula' ? '' : '성능을 맞췄을 때 '}평균보다 ${Math.abs(e).toFixed(1)}% ${e >= 0 ? '빠름' : '느림'})`;
     $('match').dataset.s = far ? 'bad' : rank <= 3 ? 'good' : rank > G.length - 2 ? 'bad' : '';
     $('modeRow').classList.toggle('off', c.cls === 'formula'); $('tireRow').classList.toggle('off', !!c.tireFixed); $('evenRow').classList.toggle('off', c.cls === 'formula');

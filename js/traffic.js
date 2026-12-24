@@ -1,0 +1,70 @@
+// 고속도로의 다른 차들: 차선을 지키고, 앞차에 맞춰 속도를 줄이고, 가끔 깜빡이를 켜고 차선을 바꾼다. 반대편 차들은 화면용
+import * as THREE from 'three';
+import { carGeo, PAINTS } from './world/cars.js';
+import { roadZ } from './world/kit.js';
+import { pushOut } from './physics/walls.js';
+
+const KINDS = ['sedan', 'suv', 'van', 'truck', 'bus'], clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export class Traffic {
+  constructor(root, track, { count = 30, night = false } = {}) {
+    this.t = track; this.on = true; this.list = []; this.near = []; this.passes = 0; this.hits = 0; const hw = track.samples[0].hw;
+    this.lanes = [0.75, 0.25, -0.25, -0.75].map((k) => k * hw); this.v0 = [108, 101, 93, 84];                 // 1차로(왼쪽)가 가장 빠르다, km/h
+    this.opp = [0.5, 1.5, 2.5, 3.5].map((k) => 0.35 + k * track.def.w / 4);                                     // 반대편 차로: 중앙분리대에서 떨어진 거리
+    this.s = 0; const n = count + 20; this.mesh = {}; this.root = root;
+    for (const k of KINDS) { const g = carGeo(k), m = new THREE.InstancedMesh(g.g, new THREE.MeshLambertMaterial({ vertexColors: true }), n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); m.count = 0; root.add(m); this.mesh[k] = m; }
+    this.blink = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.16, 0.2), new THREE.MeshBasicMaterial({ color: 0xff8a10 }), n * 4); this.blink.frustumCulled = false; this.blink.count = 0; root.add(this.blink);
+    this.tail = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.16, 0.44), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff1a10).multiplyScalar(night ? 2.2 : 1.5) }), n * 2); this.tail.frustumCulled = false; this.tail.count = 0; root.add(this.tail);
+    for (let i = 0; i < count; i++) this.list.push(this.make(false)); for (let i = 0; i < 20; i++) this.list.push(this.make(true));
+    this.time = 0; this.M = new THREE.Matrix4(); this.e = new THREE.Euler(0, 0, 0, 'YZX'); this.q = new THREE.Quaternion(); this.p = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.c = new THREE.Color();
+  }
+  make(opp) { return { opp, s: 0, lane: 0, lat: 0, want: 0, v: 25, v0: 25, kind: 'sedan', col: 0, blink: 0, hold: 0, stun: 0, yaw: 0, latV: 0, side: 0, brake: false, passed: false }; }
+  at(s) { const t = this.t, N = t.N, u = clamp(s / t.spacing, 0, N - 1.001), i = u | 0, f = u - i, a = t.samples[i], b = t.samples[i + 1]; return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, tx: a.tx, ty: a.ty, nx: a.nx, ny: a.ny, sl: a.sl, i }; }
+  // 플레이어 둘레 창 안에 차를 고르게 뿌린다
+  reset(s) {
+    this.s = s; this.passes = 0; this.hits = 0; this.near = [];
+    for (const c of this.list) { c.stun = 0; c.yaw = 0; c.latV = 0; c.blink = 0; if (c.opp) { this.dress(c, (Math.random() * 4) | 0); c.s = s - 300 + Math.random() * 1500; } else this.spawn(c, s + 130 + Math.random() * 900, true); }
+  }
+  dress(c, lane) { const r = Math.random(); c.lane = lane; c.kind = lane >= 2 && r < 0.42 ? (r < 0.30 ? 'truck' : 'bus') : r < 0.62 ? 'sedan' : r < 0.86 ? 'suv' : 'van'; c.col = PAINTS[(Math.random() * PAINTS.length) | 0]; if (c.kind === 'bus') c.col = [0xf0f0ee, 0xd8dce0, 0xe8d8b0][(Math.random() * 3) | 0]; if (c.kind === 'truck') c.col = [0xe8e8e4, 0x3a5a9a, 0x9a2f28, 0x2f6a4a][(Math.random() * 4) | 0]; c.v0 = (this.v0[lane] + (Math.random() - 0.5) * 14 - (c.kind === 'truck' ? 6 : 0)) / 3.6; c.v = c.v0; c.g = carGeo(c.kind); c.lat = c.want = this.lanes[lane]; c.hold = 3 + Math.random() * 12; c.stun = 0; c.yaw = 0; c.latV = 0; c.blink = 0; c.side = 0; }
+  spawn(c, s, init) { for (let t = 0; t < 8; t++) { this.dress(c, (Math.random() * 4) | 0); const q = s + (init ? (Math.random() - 0.5) * 120 : t * 18); if (!this.list.some((o) => o !== c && !o.opp && o.lane === c.lane && Math.abs(o.s - q) < 26)) { c.s = q; return; } } c.s = s + 160; }
+  update(dt, car, idx) {
+    const t = this.t, me = t.samples[idx], ps = idx * t.spacing + (car.x - me.x) * me.tx + (car.y - me.y) * me.ty, plat = (car.x - me.x) * me.nx + (car.y - me.y) * me.ny, pv = car.vx * me.tx + car.vy * me.ty, end = (t.N - 1) * t.spacing; this.s = ps; this.time += dt; this.near.length = 0; const cnt = {}; for (const k of KINDS) cnt[k] = 0; let nb = 0, nt = 0;
+    for (const m of Object.values(this.mesh)) m.visible = this.on; this.blink.visible = this.tail.visible = this.on; if (!this.on) return;
+    for (const c of this.list) {
+      if (c.opp) { c.s -= c.v * dt; if (c.s < ps - 420) c.s = ps + 1100 + Math.random() * 300; }
+      else {
+        // 앞차(또는 나)와의 거리에 맞춰 속도 조절
+        let gap = 1e9, lv = c.v0; for (const o of this.list) if (o !== c && !o.opp && Math.abs(o.lat - c.lat) < 2.1) { const g = o.s - c.s - (o.g.L + c.g.L) / 2; if (o.s > c.s && g < gap) { gap = g; lv = o.v; } }
+        if (Math.abs(plat - c.lat) < 1.9 && ps > c.s) { const g = ps - c.s - (c.g.L + 4.4) / 2; if (g < gap) { gap = g; lv = Math.max(0, pv); } }
+        const safe = 6 + c.v * 1.1; let a = c.stun > 0 ? -5 : clamp((c.v0 - c.v) * 0.7, -2, 1.6); if (gap < safe * 2) a = Math.min(a, clamp((lv - c.v) * 0.9 + (gap - safe) * 0.12, -8, 1.6)); c.brake = a < -1.2; c.v = Math.max(0, c.v + a * dt); c.s += c.v * dt;
+        // 차선 바꾸기: 앞이 느리거나 가끔. 옆 차선(나 포함)이 비었을 때만
+        c.hold -= dt; if (c.stun <= 0 && c.side === 0 && c.hold < 0) { c.hold = 5 + Math.random() * 14; if (gap < safe * 2.4 || Math.random() < 0.35) { const n = c.lane + (Math.random() < 0.5 ? -1 : 1); if (n >= 0 && n < 4 && !(n < 1 && c.kind === 'truck')) { const l = this.lanes[n]; if (!this.list.some((o) => o !== c && !o.opp && Math.abs(o.want - l) < 1 && Math.abs(o.s - c.s) < 24) && !(Math.abs(plat - l) < 3 && Math.abs(ps - c.s) < 34)) { c.side = Math.sign(l - c.lat); c.next = n; c.blink = 1.3; } } } }
+        if (c.side) { if (c.blink > 0.0) c.blink -= dt; else { c.want = this.lanes[c.next]; c.lane = c.next; } if (c.want !== c.lat || c.blink > 0) { const d = c.want - c.lat, st = Math.min(Math.abs(d), 1.25 * dt); if (c.blink <= 0) c.lat += Math.sign(d) * st; if (c.blink <= 0 && Math.abs(d) < 0.03) { c.side = 0; c.lat = c.want; } } }
+        else if (c.stun > 0) { c.stun -= dt; c.lat = clamp(c.lat + c.latV * dt, -t.samples[0].hw - 1.4, t.samples[0].hw - 0.9); c.latV *= Math.exp(-dt * 1.6); c.yaw *= Math.exp(-dt * 1.2); if (c.stun <= 0) { c.want = c.lat; c.lane = this.lanes.reduce((b, l, i) => (Math.abs(l - c.lat) < Math.abs(this.lanes[b] - c.lat) ? i : b), 0); c.next = c.lane; c.side = Math.sign(this.lanes[c.lane] - c.lat) || 1; } }
+        // 창 밖으로 나가면 앞이나 뒤에서 다시 나타난다
+        if (c.s < ps - 260 || c.s > ps + 1150 || c.s > end - 30) { const back = pv < 20 && Math.random() < 0.5; const q = back ? ps - 235 : ps + 780 + Math.random() * 320; if (q < end - 60 && q > 10) { this.spawn(c, q); if (back) c.v = c.v0; c.passed = false; } else c.s = -999; }
+        const d = c.s - ps; if (Math.abs(d) < 26 && c.s > 0) { this.near.push(c); if (!c.passed && d < -1 && pv - c.v > 8 && c.stun <= 0) { c.passed = true; const side = Math.abs(c.lat - plat) - c.g.W / 2 - 0.9; if (side < 0.85 && side > 0) { this.passes++; if (this.onPass) this.onPass(this.passes); } } }
+      }
+      if (c.s < 2 || c.s > end - 2) continue;
+      const q = this.at(c.s), lat = c.opp ? t.wallL[q.i] + 0.75 + this.opp[3 - c.lane] : c.lat, dir = c.opp ? -1 : 1, a = Math.atan2(q.ty * dir, q.tx * dir) + c.yaw + (c.side && c.blink <= 0 ? c.side * 0.035 : 0); c.x = q.x + q.nx * lat; c.y = q.y + q.ny * lat; c.psi = a; c.vx = q.tx * c.v * dir + (c.stun > 0 ? q.nx * c.latV : 0); c.vy = q.ty * c.v * dir + (c.stun > 0 ? q.ny * c.latV : 0);
+      this.e.set(0, a, Math.atan(q.sl * dir)); this.q.setFromEuler(this.e); this.p.set(c.x, q.z + 0.01, -c.y); this.M.compose(this.p, this.q, this.one); const m = this.mesh[c.kind], k = cnt[c.kind]++; m.setMatrixAt(k, this.M); m.setColorAt(k, this.c.set(c.col));
+      const put = (im, n, x, y, z) => { const v = this.tmp ||= new THREE.Vector3(); v.set(x, y, z).applyQuaternion(this.q).add(this.p); this.M2 ||= new THREE.Matrix4(); this.M2.compose(v, this.q, this.one); im.setMatrixAt(n, this.M2); };
+      const y = c.kind === 'truck' ? 0.95 : c.kind === 'bus' ? 1.1 : 0.80; if (c.brake && !c.opp) for (const s of [-1, 1]) put(this.tail, nt++, -c.g.L / 2 - 0.05, y, s * (c.g.W / 2 - 0.3));
+      const haz = c.stun > 0; if ((c.side || haz) && this.time * 2.8 % 1 < 0.55) for (const s of haz ? [-1, 1] : [-c.side]) { put(this.blink, nb++, -c.g.L / 2 - 0.06, y, s * (c.g.W / 2 - 0.1)); put(this.blink, nb++, c.g.L / 2 + 0.02, y - 0.1, s * (c.g.W / 2 - 0.1)); }
+    }
+    for (const k of KINDS) { const m = this.mesh[k]; m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } this.blink.count = nb; this.blink.instanceMatrix.needsUpdate = true; this.tail.count = nt; this.tail.instanceMatrix.needsUpdate = true;
+  }
+  // 내 차와 부딪혔는지(상자 대 상자: 한쪽 모서리가 다른 쪽 안에 들어왔는지). 돌려주는 값: 가장 센 충격(m/s)
+  collide(car) {
+    let hit = 0; if (!this.on) return 0; const p = car.p, hl = p.length / 2, hw = p.width / 2, cx = (car.a - car.b) / 2, ca = Math.cos(car.psi), sa = Math.sin(car.psi);
+    for (const c of this.near) {
+      if (c.x === undefined || (c.x - car.x) ** 2 + (c.y - car.y) ** 2 > (hl + c.g.L / 2 + 2) ** 2) continue; const cb = Math.cos(c.psi), sb = Math.sin(c.psi), L = c.g.L / 2, W = c.g.W / 2; let best = null;
+      for (const [bx, by] of [[cx + hl, hw], [cx + hl, -hw], [cx - hl, hw], [cx - hl, -hw], [cx, hw], [cx, -hw]]) { const rx = bx * ca - by * sa, ry = bx * sa + by * ca, dx = car.x + rx - c.x, dy = car.y + ry - c.y, u = dx * cb + dy * sb, v = -dx * sb + dy * cb, pu = L - Math.abs(u), pv = W - Math.abs(v); if (pu <= 0 || pv <= 0) continue; const s = pu < pv ? [Math.sign(u) * cb, Math.sign(u) * sb, pu] : [-Math.sign(v) * sb, Math.sign(v) * cb, pv]; if (!best || s[2] > best[4]) best = [rx, ry, s[0], s[1], s[2]]; }
+      if (!best) for (const [bx, by] of [[L, W], [L, -W], [-L, W], [-L, -W]]) { const qx = c.x + bx * cb - by * sb - car.x, qy = c.y + bx * sb + by * cb - car.y, u = qx * ca + qy * sa - cx, v = -qx * sa + qy * ca, pu = hl - Math.abs(u), pv = hw - Math.abs(v); if (pu <= 0 || pv <= 0) continue; const s = pu < pv ? [-Math.sign(u) * ca, -Math.sign(u) * sa, pu] : [Math.sign(v) * sa, -Math.sign(v) * ca, pv]; if (!best || s[2] > best[4]) best = [qx, qy, s[0], s[1], s[2]]; }
+      if (!best) continue; const k = pushOut(car, best[0], best[1], best[2], best[3], Math.min(best[4], 0.25), c.vx, c.vy, c.g.m); hit = Math.max(hit, k);
+      if (k > 0.05) { const q = this.t.samples[this.at(c.s).i], jx = -pushOut.jx / c.g.m, jy = -pushOut.jy / c.g.m; c.v = Math.max(0, c.v + jx * q.tx + jy * q.ty); c.latV += jx * q.nx + jy * q.ny; c.vx = q.tx * c.v + q.nx * c.latV; c.vy = q.ty * c.v + q.ny * c.latV; c.yaw = clamp(c.yaw + (jx * q.nx + jy * q.ny) * 0.05, -0.5, 0.5); if (k > 0.6) { if (c.stun <= 0) this.hits++; c.stun = 2.5 + Math.min(4, k); c.side = 0; c.blink = 0; } }
+    }
+    return hit;
+  }
+  dots() { return this.on ? this.list.filter((c) => !c.opp && c.x !== undefined && Math.abs(c.s - this.s) < 500 && c.s > 2).map((c) => ({ x: c.x, y: c.y, psi: c.psi, color: '#9fb0c4' })) : []; }
+  dispose() { for (const m of [...Object.values(this.mesh), this.blink, this.tail]) { this.root.remove(m); m.material.dispose(); m.dispose(); } }
+}

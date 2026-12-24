@@ -32,6 +32,8 @@ export class CarAudio {
     this.rumble = noise('lowpass', 180);
     this.wind = noise('bandpass', 700, 0.5);
     this.turbo = noise('bandpass', 4200, 9);
+    this.metal = noise('bandpass', 2600, 2.2);
+    this.rainN = noise('highpass', 1700, 0.4); this.rain(this.rainAmt || 0);
     this.setCar(this.kind);
   }
 
@@ -45,6 +47,12 @@ export class CarAudio {
     this.o3.g.gain.value = k.ev ? 0 : k.f1 ? 0.8 : k.cyl === 3 ? 0.25 : k.cyl >= 6 ? 0.55 : 0.2;
     this.o4.g.gain.value = k.ev ? 0.35 : 0;
   }
+
+  // 빗소리: 0 없음 ~ 1.2 소나기
+  rain(v) { this.rainAmt = v || 0; if (this.rainN) this.rainN.g.gain.value = this.rainAmt * 0.075; }
+
+  // 벽에 긁히는 쇳소리(0~1)
+  scrape(v) { if (this.metal) { this.metal.g.gain.setTargetAtTime(v * 0.16, this.ctx.currentTime, v > 0 ? 0.015 : 0.07); this.metal.f.frequency.setTargetAtTime(2300 + v * 1800, this.ctx.currentTime, 0.05); } }
 
   // 벽 충돌·착지: 세기(속도 변화 m/s)에 따라 '쿵' 소리
   hit(strength, soft = false) {

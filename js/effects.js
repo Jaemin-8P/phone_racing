@@ -3,7 +3,7 @@
 // - 타이어 연기: 많이 미끄러질수록(접지면이 빠르게 끌릴수록) 하얀 연기
 // - G 미터: 지금 차가 받는 힘(앞뒤·옆)을 점으로, 지금 타이어로 낼 수 있는 한계를 원으로(= 마찰원)
 import * as THREE from 'three';
-import { toV3 } from './world/kit.js';
+import { toV3, roadZ } from './world/kit.js';
 
 const MAX_SEG = 3000;
 
@@ -114,9 +114,9 @@ export class Smoke {
 export class RaceLine {
   constructor(scene, track, line) {
     const N = track.N, S = track.samples, pos = new Float32Array(N * 6), idx = new Uint32Array(N * 6), w = 0.24;
-    this.N = N; this.line = line; this.col = new Float32Array(N * 8);
+    this.N = N; this.line = line; this.t = track; this.col = new Float32Array(N * 8);
     for (let i = 0; i < N; i++) {
-      const nx = -Math.sin(line.h[i]) * w, ny = Math.cos(line.h[i]) * w, z = S[i].z + 0.045, j = (i + 1) % N;
+      const nx = -Math.sin(line.h[i]) * w, ny = Math.cos(line.h[i]) * w, z = roadZ(S[i], line.off[i]) + 0.045, j = track.ix(i + 1);
       pos.set([line.x[i] + nx, z, -(line.y[i] + ny), line.x[i] - nx, z, -(line.y[i] - ny)], i * 6);
       idx.set([i * 2, i * 2 + 1, j * 2, i * 2 + 1, j * 2 + 1, j * 2], i * 6);
     }
@@ -132,9 +132,9 @@ export class RaceLine {
   // mode: 'corner' 브레이크가 필요한 곳만 · 'full' 전부
   update(idx, v, plan, brake, mode) {
     const { N, col, line } = this; col.fill(0);
-    let d = 0; const far = Math.min(N - 2, Math.round(Math.max(60, v * 3.2) / 2));
+    let d = 0; const far = Math.min(N - 2, Math.round(Math.max(60, v * 3.2) / this.t.spacing));
     for (let n = 1; n < far; n++) {
-      const i = (idx + n) % N; d += line.len[(i - 1 + N) % N];
+      const i = this.t.ix(idx + n); if (this.t.open && idx + n >= N) break; d += line.len[this.t.ix(i - 1)];
       const need = (v * v - plan.v[i] * plan.v[i]) / (2 * brake * Math.max(2, d - 2)), r = Math.min(1, Math.max(0, need));
       const a = (mode === 'full' ? 0.5 + r * 0.35 : Math.min(0.85, r * 1.6)) * Math.min(1, n / 4) * Math.min(1, (far - n) / 10);
       const R = r < 0.5 ? r * 2 : 1, G = r < 0.5 ? 0.85 : 0.85 * (1 - (r - 0.5) * 1.9);
@@ -181,5 +181,25 @@ export class GMeter {
     this.peakTimer -= dt;
     if (g > this.peak || this.peakTimer <= 0) { this.peak = g; this.peakTimer = 3; }
     return this.peak;
+  }
+}
+
+// ── 불꽃: 벽에 긁히거나 부딪힐 때 튀는 쇳가루
+export class Sparks {
+  constructor(scene, n = 220) {
+    this.n = n; this.p = new Float32Array(n * 6); this.a = new Float32Array(n * 2); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.next = 0; this.live = false;
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('a', new THREE.BufferAttribute(this.a, 1).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float a; varying float v; void main() { v = a; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'varying float v; void main() { gl_FragColor = vec4( mix( vec3( 1.0, 0.35, 0.05 ), vec3( 1.0, 0.92, 0.7 ), v ) * 1.6, v ); }' }));
+    this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
+  }
+  // 닿은 자리(물리 좌표), 벽 방향(nx, ny), 차 속도, 세기(m/s)
+  emit(x, y, z, nx, ny, vx, vy, k) {
+    const n = Math.min(46, Math.round(2 + k * 5)); this.live = true;
+    for (let q = 0; q < n; q++) { const i = this.next; this.next = (i + 1) % this.n; const h = z + 0.25 + Math.random() * 0.45, s = 0.35 + Math.random() * 0.5, o = 0.5 + Math.random() * (1.5 + k * 0.5); this.life[i] = 0.25 + Math.random() * 0.45; this.v[i * 3] = vx * s + nx * o + (Math.random() - 0.5) * 3; this.v[i * 3 + 1] = 0.8 + Math.random() * (2 + k * 0.45); this.v[i * 3 + 2] = -(vy * s + ny * o) + (Math.random() - 0.5) * 3; this.p.set([x, h, -y, x, h, -y], i * 6); }
+  }
+  update(dt) {
+    if (!this.live) return; let any = false;
+    for (let i = 0; i < this.n; i++) { if (this.life[i] <= 0) { this.a[i * 2] = this.a[i * 2 + 1] = 0; continue; } any = true; this.life[i] -= dt; this.v[i * 3 + 1] -= 9.8 * dt; const o = i * 6, w = i * 3; for (let q = 0; q < 3; q++) { this.p[o + q] += this.v[w + q] * dt; this.p[o + 3 + q] = this.p[o + q] - this.v[w + q] * 0.028; } const f = Math.max(0, Math.min(1, this.life[i] * 3)); this.a[i * 2] = f; this.a[i * 2 + 1] = f * 0.15; }
+    this.live = any; this.mesh.visible = any; this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.a.needsUpdate = true;
   }
 }

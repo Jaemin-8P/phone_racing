@@ -1,17 +1,19 @@
-// 맵 만들기 공통 도구: 좌표 변환, 띠·벽 모양, 텍스처, 나무·물건 뿌리기
-// 물리 좌표 (x, y, 높이 z) → 화면 좌표 (x, z, -y)
+// 맵 만들기 공통 도구: 좌표 변환, 길을 따라가는 띠, 재질 고치기, 물건 뿌리기
+// 물리 좌표 (x 동쪽, y 북쪽, 높이 z) → 화면 좌표 (x, z, -y)
 import * as THREE from 'three';
 
 export const toV3 = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export const mix = (a, b, t) => a + (b - a) * t;
 
 export function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
+export const hash = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; };
 
-// 부드러운 잡음(언덕·얼룩용)
+// 부드러운 잡음(언덕·얼룩용) 0~1
 export function noise2(seed) {
   const h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1274126177); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
   return (x, y) => {
@@ -20,7 +22,7 @@ export function noise2(seed) {
   };
 }
 
-// ── 텍스처(모두 코드로 그린다. 그림 파일 없음)
+// ── 코드로 그리는 그림
 export function canvasTex(w, h, draw, { repeat, srgb = true, aniso = 8, mip = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -32,82 +34,69 @@ export function canvasTex(w, h, draw, { repeat, srgb = true, aniso = 8, mip = tr
   if (!mip) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   return t;
 }
-// 알갱이 무늬
-export function grain(g, w, h, base, spread, seed = 7, blotch = 0) {
-  const img = g.createImageData(w, h), r = rng(seed), n = noise2(seed);
-  for (let i = 0; i < w * h; i++) {
-    const x = i % w, y = (i / w) | 0;
-    // 큰 얼룩은 가장자리에서 이어지게 접어서 읽는다
-    const b = blotch ? ((n(x / w * 8, y / h * 8) * (1 - x / w) + n(x / w * 8 - 8, y / h * 8) * (x / w)) * (1 - y / h) + (n(x / w * 8, y / h * 8 - 8) * (1 - x / w) + n(x / w * 8 - 8, y / h * 8 - 8) * (x / w)) * (y / h) - 0.5) * blotch : 0;
-    const k = (r() - 0.5) * spread + b;
-    img.data[i * 4] = base[0] + k; img.data[i * 4 + 1] = base[1] + k; img.data[i * 4 + 2] = base[2] + k * 0.8; img.data[i * 4 + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-}
-export const grainTex = (size, base, spread, repeat, seed, blotch) => canvasTex(size, size, (g, w, h) => grain(g, w, h, base, spread, seed, blotch), { repeat: repeat ? [repeat, repeat] : undefined });
-
-// ── 길을 따라가는 띠. from·to: 중심에서 옆 거리(+ 왼쪽). 숫자 또는 i => 거리. lift: 길 높이 위로 얼마나
-//    opt: { color(i, c), include(i), uv: [가로 반복 m, 세로 반복 m], zA(i), zB(i), cols } zA/zB: 양 끝 높이를 따로 줄 때
-//    cols: 가로로 몇 칸으로 나눌지. 비탈진 코너에서 넓은 면이 삼각형 두 개로 꺾이면 그 위의 선이 파묻혀서, 길은 잘게 나눈다
-export function strip(track, from, to, lift, opt = {}) {
-  const { samples: S, N, spacing } = track;
-  const F0 = typeof from === 'function' ? from : () => from, T0 = typeof to === 'function' ? to : () => to, cols = opt.cols || 1;
-  let F = F0, T = T0;
-  const pos = [], col = [], uv = [], idx = [], c = new THREE.Color(1, 1, 1);
-  const row = (i, far) => {
-    const s = S[i], a = F(i), b = T(i), za = opt.zA ? opt.zA(i) : s.z + lift, zb = opt.zB ? opt.zB(i) : s.z + lift;
-    pos.push(s.x + s.nx * a, za, -(s.y + s.ny * a), s.x + s.nx * b, zb, -(s.y + s.ny * b));
-    if (opt.color) { opt.color(i, c); col.push(c.r, c.g, c.b, c.r, c.g, c.b); }
-    const v = far * spacing / (opt.uv ? opt.uv[1] : 4), ku = opt.uv ? opt.uv[0] : 4;
-    uv.push(a / ku, v, (opt.uvLen ? a + Math.sign(b - a || 1) * Math.hypot(b - a, zb - za) : b) / ku, v);
-  };
-  const flip = F0(0) > T0(0);
-  for (let q = 0; q < cols; q++) for (let i = 0; i < N; i++) {
-    if (cols > 1 && i === 0) { F = (k) => F0(k) + (T0(k) - F0(k)) * q / cols; T = (k) => F0(k) + (T0(k) - F0(k)) * (q + 1) / cols; }
-    const j = (i + 1) % N;
-    if (opt.include && (!opt.include(i) || !opt.include(j))) continue;
-    const k = pos.length / 3;
-    row(i, i); row(j, i + 1);
-    if (flip) idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); else idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-  }
-  return finish(pos, idx, uv, opt.color ? col : null);
+export const FONT = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif';
+export function textTex(w, h, lines, { bg = '#fff', fg = '#111', size = 0.5, border } = {}) {
+  return canvasTex(w, h, (g) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    if (border) { g.strokeStyle = border; g.lineWidth = h * 0.05; g.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h - h * 0.1); }
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    lines.forEach((t, i) => { g.font = `800 ${Math.round(h * size / lines.length)}px ${FONT}`; g.fillText(t, w / 2, h * (i + 0.5) / lines.length + h * 0.02, w * 0.92); });
+  });
 }
 
-// 띠끼리 정점을 나눠 갖지 않아서 각지게 보이는 걸 막으려고, 같은 자리 정점의 법선을 평균낸다
-export function finish(pos, idx, uv, col, smoothN = true) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  if (smoothN) {
-    const n = g.attributes.normal, map = new Map();
-    for (let i = 0; i < n.count; i++) { const k = `${Math.round(pos[i * 3] * 50)},${Math.round(pos[i * 3 + 1] * 50)},${Math.round(pos[i * 3 + 2] * 50)}`; if (!map.has(k)) map.set(k, []); map.get(k).push(i); }
-    for (const l of map.values()) if (l.length > 1) { let x = 0, y = 0, z = 0; for (const i of l) { x += n.getX(i); y += n.getY(i); z += n.getZ(i); } const L = Math.hypot(x, y, z) || 1; for (const i of l) if (n.getX(i) * x + n.getY(i) * y + n.getZ(i) * z > 0.55 * L) n.setXYZ(i, x / L, y / L, z / L); }
-  }
-  return g;
-}
+// ── 길 표면 높이: 중심에서 옆으로 lat(m, + 왼쪽) 떨어진 곳. 물리(groundAt)와 같은 규칙(뱅크는 길 끝 2m까지만)
+export const roadZ = (s, lat) => (s.bk ? s.z + s.bk * clamp(lat, -s.hw - 2, s.hw + 2) : s.z);
 
-// 길을 따라 세우는 단면. prof: [[바깥쪽으로 m, 높이 m], ...] 를 벽 안쪽 면(offFn)에서부터 그린다
-export function rail(track, side, offFn, prof, opt = {}) {
-  const { samples: S, N, spacing } = track;
-  const pos = [], uv = [], idx = [], col = [], c = new THREE.Color(1, 1, 1), M = prof.length;
-  const acc = [0]; for (let k = 1; k < M; k++) acc.push(acc[k - 1] + Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1]));
-  for (let i = 0; i < N; i++) {
-    const j = (i + 1) % N;
-    if (opt.include && (!opt.include(i) || !opt.include(j))) continue;
-    if (opt.color) opt.color(i, c);
-    for (let k = 0; k < M - 1; k++) {
-      const b = pos.length / 3;
-      for (const [q, far] of [[i, i], [j, i + 1]]) for (const m of [k, k + 1]) {
-        const s = S[q], P = opt.prof ? opt.prof(q) : prof, o = side * (offFn(q) + P[m][0]);
-        pos.push(s.x + s.nx * o, s.z + P[m][1], -(s.y + s.ny * o)); uv.push(far * spacing / (opt.uv ? opt.uv[0] : 4), acc[m] / (opt.uv ? opt.uv[1] : 1)); col.push(c.r, c.g, c.b);
+// ── 길을 따라가는 띠. cols: 왼쪽 → 오른쪽 순서의 기둥 [{ o: i=>옆 거리, h: i=>길 표면 위 높이, cut: 앞 기둥과 이어지지 않음, abs: h가 절대 높이 }]
+//    opt: { include(i), attrs: { 이름: [개수, (i, c, out, s) => {}] }, chunk: 한 덩어리 길이(m), uv: (i, c, s) => [u, v] }
+//    덩어리마다 따로 메시를 만들어 화면 밖은 그리지 않는다. 좌표는 덩어리 가운데 기준이라 26km 길에서도 떨리지 않는다
+export function ribbon(track, cols, opt = {}) {
+  const { samples: S, N, spacing, open, ix } = track, C = cols.length, R = open ? N : N + 1;
+  const P = new Float64Array(N * C * 3);
+  for (let c = 0; c < C; c++) { const k = cols[c]; for (let i = 0; i < N; i++) { const s = S[i], o = k.o(i), h = k.h ? k.h(i) : 0, q = (i * C + c) * 3; P[q] = s.x + s.nx * o; P[q + 1] = k.abs ? h : roadZ(s, o) + h; P[q + 2] = -(s.y + s.ny * o); } }
+  const CH = Math.max(8, Math.round((opt.chunk || 240) / spacing)), out = [], attrs = Object.entries(opt.attrs || {}), tmp = [0, 0, 0, 0];
+  const cl = cols.map((k, c) => (c === 0 || k.cut ? c : c - 1)), cr = cols.map((k, c) => (c === C - 1 || cols[c + 1].cut ? c : c + 1));
+  const inc = opt.include || (() => true);
+  for (let r0 = 0; r0 < R - 1; r0 += CH) {
+    const r1 = Math.min(R - 1, r0 + CH), rows = r1 - r0 + 1; let any = false;
+    const ok = new Uint8Array(rows - 1); for (let r = r0; r < r1; r++) if (inc(r % N) && inc(ix(r + 1))) { ok[r - r0] = 1; any = true; }
+    if (!any) continue;
+    const s0 = Math.floor(r0 * spacing / 480) * 480, mid = ((r0 + r1) >> 1) % N, ox = P[mid * C * 3], oy = P[mid * C * 3 + 1], oz = P[mid * C * 3 + 2];
+    const pos = new Float32Array(rows * C * 3), nor = new Float32Array(rows * C * 3), uv = new Float32Array(rows * C * 2), ex = attrs.map(([, [n]]) => new Float32Array(rows * C * n));
+    for (let r = r0; r <= r1; r++) {
+      const i = r % N, a = ix(i - 1), b = ix(i + 1);
+      for (let c = 0; c < C; c++) {
+        const v = (r - r0) * C + c, q = (i * C + c) * 3;
+        pos[v * 3] = P[q] - ox; pos[v * 3 + 1] = P[q + 1] - oy; pos[v * 3 + 2] = P[q + 2] - oz;
+        const L = (i * C + cl[c]) * 3, Q = (i * C + cr[c]) * 3, A = (a * C + c) * 3, B = (b * C + c) * 3;
+        const ux = P[Q] - P[L], uy = P[Q + 1] - P[L + 1], uz = P[Q + 2] - P[L + 2], wx = P[B] - P[A], wy = P[B + 1] - P[A + 1], wz = P[B + 2] - P[A + 2];
+        let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const l = Math.hypot(nx, ny, nz) || 1;
+        nor[v * 3] = nx / l; nor[v * 3 + 1] = ny / l; nor[v * 3 + 2] = nz / l;
+        const s = r * spacing - s0;
+        if (opt.uv) { const t = opt.uv(i, c, s); uv[v * 2] = t[0]; uv[v * 2 + 1] = t[1]; } else { uv[v * 2] = cols[c].o(i); uv[v * 2 + 1] = s; }
+        for (let k = 0; k < attrs.length; k++) { const [n, f] = attrs[k][1]; f(i, c, tmp, s); for (let m = 0; m < n; m++) ex[k][v * n + m] = tmp[m]; }
       }
-      if (side > 0) idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); else idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
     }
+    const idx = [];
+    for (let r = 0; r < rows - 1; r++) if (ok[r]) for (let c = 0; c < C - 1; c++) { if (cols[c + 1].cut) continue; const a = r * C + c, b = a + 1, d = a + C, e = d + 1; idx.push(a, b, d, b, e, d); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    attrs.forEach(([name, [n]], k) => g.setAttribute(name, new THREE.BufferAttribute(ex[k], n)));
+    g.setIndex(rows * C > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+    g.computeBoundingSphere();
+    out.push({ g, x: ox, y: oy, z: oz });
   }
-  return finish(pos, idx, uv, opt.color ? col : null, false);
+  return out;
+}
+// 띠를 화면에 올린다
+export function addRibbon(root, track, cols, mat, opt = {}) {
+  const list = [];
+  for (const { g, x, y, z } of ribbon(track, cols, opt)) {
+    const m = new THREE.Mesh(g, mat); m.position.set(x, y, z); m.updateMatrix(); m.matrixAutoUpdate = false;
+    m.castShadow = !!opt.cast; m.receiveShadow = opt.receive !== false; if (opt.order) m.renderOrder = opt.order; if (opt.layer) m.layers.enable(opt.layer);
+    root.add(m); list.push(m);
+  }
+  return list;
 }
 
 // ── 여러 모양을 색까지 합쳐 하나로: [[geometry, 색, 행렬], ...]
@@ -128,76 +117,75 @@ export function fuse(parts) {
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); out.setIndex(idx);
   return out;
 }
-export const at = (x, y, z, ry = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), new THREE.Vector3(sx, sy, sz));
+const Q0 = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), E0 = new THREE.Euler();
+export const at = (x, y, z, ry = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Q0.setFromAxisAngle(UP, ry), new THREE.Vector3(sx, sy, sz));
+export const atE = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Q0.setFromEuler(E0.set(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
 
 // 같은 물건 여러 개: 구역(cell m)별로 나눠서 화면 밖 구역은 안 그리게. items: [{ m: Matrix4, c: 색(선택) }]
-export function scatter(root, geo, mat, items, { cell = 140, cast = true, receive = false } = {}) {
-  const cells = new Map();
-  for (const it of items) { const e = it.m.elements, k = `${Math.floor(e[12] / cell)},${Math.floor(e[14] / cell)}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(it); }
-  const c = new THREE.Color();
-  for (const list of cells.values()) {
-    const im = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach((it, i) => { im.setMatrixAt(i, it.m); if (it.c != null) im.setColorAt(i, c.set(it.c)); });
-    im.castShadow = cast; im.receiveShadow = receive;
+// far: 이 거리보다 멀면 숨긴다(LOD). lod: [가까운 모양, 먼 모양, 바뀌는 거리]
+export function scatter(root, geo, mat, items, { cell = 140, cast = true, receive = false, far = 0, near = 0, lods, layer = 0 } = {}) {
+  const cells = new Map(), list = [];
+  for (const it of items) { const e = it.m.elements, k = Math.floor(e[12] / cell) * 100003 + Math.floor(e[14] / cell); let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(it); }
+  const c = new THREE.Color(), loc = new THREE.Matrix4();
+  for (const l of cells.values()) {
+    let x = 0, y = 0, z = 0; for (const it of l) { const e = it.m.elements; x += e[12]; y += e[13]; z += e[14]; } x /= l.length; y /= l.length; z /= l.length;
+    const im = new THREE.InstancedMesh(geo, mat, l.length);
+    im.position.set(x, y, z); im.updateMatrix(); im.matrixAutoUpdate = false;
+    l.forEach((it, i) => { loc.copy(it.m); loc.elements[12] -= x; loc.elements[13] -= y; loc.elements[14] -= z; im.setMatrixAt(i, loc); if (it.c != null) im.setColorAt(i, it.c.isColor ? it.c : c.set(it.c)); });
+    im.castShadow = cast; im.receiveShadow = receive; if (layer) im.layers.enable(layer);
     im.computeBoundingSphere();
-    root.add(im);
+    if (lods && (far || near)) lods.push({ m: im, x, z, r: cell * 0.71, near, far });
+    root.add(im); list.push(im);
   }
+  return list;
 }
 
-// ── 나무 모양
-export function conifer(tone = 0x2f5a34, trunk = 0x54402c) {
-  const p = [[new THREE.CylinderGeometry(0.16, 0.26, 3.2, 5).translate(0, 1.6, 0), trunk]];
-  const g = new THREE.Color(tone);
-  [[2.1, 3.6, 3.6], [1.65, 3.2, 5.7], [1.1, 2.8, 7.7]].forEach(([r, h, y], i) => p.push([new THREE.ConeGeometry(r, h, 7).rotateY(i * 0.5).translate(0, y, 0), g.clone().multiplyScalar(0.85 + i * 0.14)]));
-  return fuse(p);
-}
-export function cedar() {                              // 키 크고 곧은 삼나무: 아래는 줄기만
-  const p = [[new THREE.CylinderGeometry(0.22, 0.42, 11, 6).translate(0, 5.5, 0), 0x5d4636]];
-  [[2.0, 5.2, 8.5, 0x2b4a36], [1.6, 4.8, 11.6, 0x31553d], [1.0, 4.2, 14.6, 0x3a6146]].forEach(([r, h, y, c], i) => p.push([new THREE.ConeGeometry(r, h, 7).rotateY(i * 0.7).translate(0, y, 0), c]));
-  return fuse(p);
-}
-// lite: 멀리 있는 나무용(면 수 1/4)
-export function broadleaf(seed = 1, lite = false) {    // 둥근 활엽수: 덩어리 몇 개(색은 나무마다 다르게)
-  const r = rng(seed), p = [[new THREE.CylinderGeometry(0.14, 0.24, 3.2, lite ? 3 : 5).translate(0, 1.6, 0), 0x6b5640]], K = lite ? 3 : 4;
-  for (let k = 0; k < K; k++) {
-    const g = new THREE.IcosahedronGeometry((lite ? 1.6 : 1.3) + r() * 0.7, lite ? 0 : 1), P = g.attributes.position;
-    const n = noise2(seed * 10 + k);
-    if (!lite) { for (let i = 0; i < P.count; i++) { const f = 0.8 + n(P.getX(i) * 2 + 9, P.getY(i) * 2 + P.getZ(i) * 3 + 9) * 0.45; P.setXYZ(i, P.getX(i) * f, P.getY(i) * f * 0.85, P.getZ(i) * f); } g.computeVertexNormals(); }
-    const a = k / (K - 1) * Math.PI * 2;
-    p.push([g, new THREE.Color().setScalar(0.72 + r() * 0.28), at(k ? Math.cos(a) * 1.1 : 0, k ? 3.6 + r() * 0.9 : 4.9, k ? Math.sin(a) * 1.1 : 0)]);
-  }
-  return fuse(p);
-}
-export function coniferLite(tone = 0x2f5a34) { return fuse([[new THREE.ConeGeometry(2.0, 8.2, 5).translate(0, 5.6, 0), tone], [new THREE.CylinderGeometry(0.2, 0.25, 1.8, 3).translate(0, 0.8, 0), 0x54402c]]); }
-
-// ── 길 옆 자리 찾기: 모든 구간의 벽 바깥쪽인지(여유 gap m) 빠르게 확인
-export function clearance(track, cell = 16) {
-  const { samples: S, N } = track, grid = new Map();
-  for (let i = 0; i < N; i++) { const k = `${Math.floor(S[i].x / cell)},${Math.floor(S[i].y / cell)}`; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); }
-  // 가장 가까운 중심선 점과 그 거리(최대 max m까지만 찾음)
-  const near = (x, y, max = 64) => {
-    const cx = Math.floor(x / cell), cy = Math.floor(y / cell), R = Math.ceil(max / cell);
-    let best = -1, bd = max * max;
-    for (let r = 0; r <= R; r++) {
-      if (best >= 0 && (r - 1) * cell > Math.sqrt(bd)) break;
-      for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
-        if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue;
-        const l = grid.get(`${cx + a},${cy + b}`); if (!l) continue;
-        for (const i of l) { const d = (S[i].x - x) ** 2 + (S[i].y - y) ** 2; if (d < bd) { bd = d; best = i; } }
-      }
-    }
-    return { i: best, d: Math.sqrt(bd) };
+// ── 재질에 셰이더 조각 끼워 넣기(three.js 기본 재질의 빛·그림자·안개는 그대로 쓴다)
+//    o: { key, uniforms, vs(선언), vsMain(정점 계산 뒤), fs(선언), color, rough, normal, emissive, noFlip, wrap, noIbl }
+export function patch(mat, o) {
+  mat.customProgramCacheKey = () => 'pr-' + o.key;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, o.uniforms || {});
+    let v = sh.vertexShader, f = sh.fragmentShader;
+    v = v.replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${o.vs || ''}`);
+    v = v.replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vsBegin || ''}`);
+    v = v.replace('#include <fog_vertex>', `#include <fog_vertex>\n{ vec4 wq = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvW = ( modelMatrix * wq ).xyz; }\n${o.vsMain || ''}`);
+    f = f.replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${o.fs || ''}`);
+    if (o.color) f = f.replace('#include <map_fragment>', `#include <map_fragment>\n${o.color}`);
+    if (o.noVc) f = f.replace('#include <color_fragment>', '');
+    if (o.alpha) f = f.replace('#include <alphatest_fragment>', `${o.alpha}\n#include <alphatest_fragment>`);
+    if (o.rough) f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough}`);
+    if (o.noFlip) f = f.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
+    if (o.normal) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal}`);
+    if (o.emissive) f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.emissive}`);
+    if (o.noIbl) f = f.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n#if defined( RE_IndirectDiffuse )\niblIrradiance = vec3( 0.0 );\n#endif');
+    if (o.wrap) f = f.replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment.replace('saturate( dot( geometryNormal, directLight.direction ) )', `saturate( ( dot( geometryNormal, directLight.direction ) + ${o.wrap} ) / ( 1.0 + ${o.wrap} ) )`));
+    if (o.after) f = f.replace('#include <opaque_fragment>', `${o.after}\n#include <opaque_fragment>`);
+    sh.vertexShader = v; sh.fragmentShader = f; mat.userData.shader = sh;
   };
-  const free = (x, y, gap) => { const n = near(x, y, 70); if (n.i < 0) return true; const s = S[n.i], lat = (x - s.x) * s.nx + (y - s.y) * s.ny; return n.d > (lat > 0 ? track.wallL[n.i] : track.wallR[n.i]) + gap; };
-  return { near, free };
+  return mat;
 }
 
-// 표지판·현수막용 글자 그림
-export function textTex(w, h, lines, { bg = '#fff', fg = '#111', size = 0.5, border } = {}) {
-  return canvasTex(w, h, (g) => {
-    g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    if (border) { g.strokeStyle = border; g.lineWidth = h * 0.06; g.strokeRect(h * 0.05, h * 0.05, w - h * 0.1, h - h * 0.1); }
-    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-    lines.forEach((t, i) => { g.font = `800 ${Math.round(h * size / lines.length)}px "Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif`; g.fillText(t, w / 2, h * (i + 0.5) / lines.length + h * 0.02, w * 0.94); });
-  });
+// ── 안개: 멀수록 하늘 지평선 색으로 서서히(물리적으로 지수 함수). 톤 매핑 전에 섞어서 하늘 색과 정확히 맞춘다
+const C = THREE.ShaderChunk;
+if (!C.prFog) {
+  C.prFog = 1;
+  C.opaque_fragment += `
+#ifdef USE_FOG
+{
+	vec3 fogLin = fogColor;
+	#ifdef TONE_MAPPING
+	fogLin = mix( pow( fogColor * 0.9478672986 + vec3( 0.0521327014 ), vec3( 2.4 ) ), fogColor * 0.0773993808, vec3( lessThanEqual( fogColor, vec3( 0.04045 ) ) ) );
+	#endif
+	#ifdef FOG_EXP2
+	float fogK = 1.0 - exp( - fogDensity * max( 0.0, vFogDepth - 3.0 ) );
+	#else
+	float fogK = smoothstep( fogNear, fogFar, vFogDepth );
+	#endif
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogLin, fogK );
+	if ( isnan( dot( gl_FragColor.rgb, vec3( 1.0 ) ) ) || isinf( dot( gl_FragColor.rgb, vec3( 1.0 ) ) ) ) gl_FragColor.rgb = fogLin;      // 계산이 깨진 점(지평선의 삼각형 가장자리)은 안개 색으로
+}
+#endif
+gl_FragColor.rgb = clamp( gl_FragColor.rgb, vec3( 0.0 ), vec3( 60.0 ) );`;
+  C.fog_fragment = '';
 }

@@ -193,10 +193,11 @@ export class Car {
     let turnIn = wantEff * limit;
     if (assists.speedSteer && want !== 0 && this.dir > 0) {
       // 앞바퀴를 너무 꺾으면 옆으로 끌리기만 하고 느려진다. 앞바퀴가 '실제로 가는 방향'에서 최대 그립 각 근처까지만 더 꺾는다
-      // (기본 절반까지는 최대 그립 각의 0.9배, 끝까지 꺾으면 1.4배). 차가 돌기 시작하면 가는 방향도 같이 돌아서 더 꺾을 수 있게 된다.
+      // (최대 그립 각의 0.95배까지). 차가 돌기 시작하면 가는 방향도 같이 돌아서 더 꺾을 수 있게 된다.
+      // 22차까지는 끝까지 꺾으면 1.4배까지 허용해서, 빠를 때 Shift로 꺾으면 앞바퀴가 한계를 넘어 옆으로 끌렸다(23차에서 고침).
       // 아주 느릴 땐(시속 15km 아래) 끝까지 꺾인다.
       const inward = Math.max(0, Math.atan2(v + this.a * r, uu) * Math.sign(want));
-      const slipK = (assists.frontSlip ?? 0.9) + (assists.frontSlipMax ?? 0.5) * clamp((Math.abs(want) - 0.5) / 0.5, 0, 1);
+      const slipK = (assists.frontSlip ?? 0.95) + (assists.frontSlipMax ?? 0) * clamp((Math.abs(want) - 0.5) / 0.5, 0, 1);
       const cap = inward + pkA * slipK / (p.frontStiff ?? 1) + maxSteer * clamp(1 - (speed - 2) / 2.5, 0, 1);
       turnIn = clamp(turnIn, -cap, cap);
     }
@@ -566,13 +567,15 @@ export class Car {
   turnAssist(dt, want, u, v, speed, assists, pathK) {
     this.turnA = 0;
     if (speed < 3 || u <= 0 || this.dir < 0) return;
-    const side = Math.sign(want), beta = Math.atan2(v, Math.max(u, 1));
+    const beta = Math.atan2(v, Math.max(u, 1)), hold = this.driftLatched && Math.abs(want) < 0.12;       // 드리프트 중에 핸들을 잠깐 놓은 때
+    const side = hold ? Math.sign(-beta) : Math.sign(want);
     const road = Math.min(1, this.surfMu * this.looseMu) * clamp(this.nf, 0, 1);              // 미끄러운 길·공중에서는 약하게
     if (side !== 0 && this.r * side > 0) {
       const going = clamp(this.r * side / 0.15, 0, 1) * clamp((speed - 4) / 6, 0, 1) * road;    // 그쪽으로 돌기 시작한 만큼만
-      const hard = (this.p.turn ?? 0) * (assists.turnScale ?? 1) * clamp((Math.abs(want) - 0.5) / 0.5, 0, 1);
-      const slide = this.latchK * clamp((-beta * side - 0.12) / 0.15, 0, 1);                     // 코너 바깥으로 뒤가 흐르는 중
-      const drift = (assists.driftTurn ?? 0) * slide * (0.4 + 0.6 * Math.abs(want));
+      const hard = (this.p.turn ?? 0) * (assists.turnScale ?? 1) * clamp((Math.abs(want) - 0.35) / 0.65, 0, 1);     // 키보드 기본(절반)에서도 조금(23차)
+      const nose = clamp(-beta * side, 0, 1.3), slide = this.latchK * clamp((nose - 0.12) / 0.15, 0, 1);      // 차 머리가 가는 방향보다 안쪽으로 돌아간 각도(rad)
+      // 드리프트 중에는 차 머리가 꺾인 각도만큼 가는 길도 더 안쪽으로 휜다(23차): 20°면 1.25배, 35°면 1.6배, 65°면 2.1배(22차는 각도와 상관없이 1배)
+      const drift = (assists.driftTurn ?? 0) * slide * (hold ? 0.3 : 0.4 + 0.6 * Math.abs(want)) * (0.6 + 2.1 * nose - 0.65 * nose * nose);
       const a = (hard * (1 - slide) + drift) * going, turn = a / speed * side * dt;
       const c = Math.cos(turn), s = Math.sin(turn), vx = this.vx;
       this.vx = vx * c - this.vy * s; this.vy = vx * s + this.vy * c; this.psi += turn;

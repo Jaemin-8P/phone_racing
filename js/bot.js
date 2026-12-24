@@ -9,28 +9,28 @@ const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI)
 
 // 레이싱 라인: 길 안에서 가장 덜 꺾이는 길(코너 바깥 → 안쪽 → 바깥). off[i] = 중심선에서의 옆 거리
 export function racingLine(track, carWidth = 1.8, margin = 0.7) {
-  const { samples: S, N } = track;
-  const lim = Math.max(0.3, track.half - carWidth / 2 - margin);
+  const { samples: S, N, ix, open } = track;
+  const lim = Float64Array.from(S, (s) => Math.max(0.3, s.hw - carWidth / 2 - margin));
   let off = new Float64Array(N);
   const px = new Float64Array(N), py = new Float64Array(N);
   const put = (i) => { px[i] = S[i].x + S[i].nx * off[i]; py[i] = S[i].y + S[i].ny * off[i]; };
   for (let i = 0; i < N; i++) put(i);
   for (const st of [16, 8, 4, 2, 1]) {                                    // 큰 간격으로 먼저 잡고 점점 촘촘하게
-    const iters = st >= 4 ? 220 : 160;
-    for (let it = 0; it < iters; it++) for (let i = 0; i < N; i++) {
-      const a = (i - 2 * st + 2 * N) % N, b = (i - st + N) % N, c = (i + st) % N, d = (i + 2 * st) % N;
+    const iters = N > 6000 ? (st >= 4 ? 90 : 60) : st >= 4 ? 180 : 120;
+    for (let it = 0; it < iters; it++) for (let i = open ? 2 : 0; i < (open ? N - 2 : N); i++) {
+      const a = ix(i - 2 * st), b = ix(i - st), c = ix(i + st), d = ix(i + 2 * st);
       // 꺾임(2차 차이)을 가장 고르게 하는 위치 + 살짝 짧은 길 쪽으로
       const mx = (-px[a] + 4 * px[b] + 4 * px[c] - px[d]) / 6 * 0.93 + (px[b] + px[c]) / 2 * 0.07;
       const my = (-py[a] + 4 * py[b] + 4 * py[c] - py[d]) / 6 * 0.93 + (py[b] + py[c]) / 2 * 0.07;
       const o = (mx - S[i].x) * S[i].nx + (my - S[i].y) * S[i].ny;
-      off[i] += (clamp(o, -lim, lim) - off[i]) * 0.6;
+      off[i] += (clamp(o, -lim[i], lim[i]) - off[i]) * 0.6;
       put(i);
     }
   }
   const len = new Float64Array(N), k = new Float64Array(N), h = new Float64Array(N);
-  for (let i = 0; i < N; i++) { const j = (i + 1) % N; len[i] = Math.hypot(px[j] - px[i], py[j] - py[i]); }
-  for (let i = 0; i < N; i++) { const a = (i - 1 + N) % N, b = (i + 1) % N; h[i] = Math.atan2(py[b] - py[a], px[b] - px[a]); }
-  for (let i = 0; i < N; i++) { const a = (i - 2 + N) % N, b = (i + 2) % N; k[i] = wrap(h[b] - h[a]) / (len[a] + len[(i - 1 + N) % N] + len[i] + len[(i + 1) % N]); }
+  for (let i = 0; i < N; i++) { const j = ix(i + 1); len[i] = Math.max(0.05, Math.hypot(px[j] - px[i], py[j] - py[i])); }
+  for (let i = 0; i < N; i++) { const a = ix(i - 1), b = ix(i + 1); h[i] = Math.atan2(py[b] - py[a], px[b] - px[a]); }
+  for (let i = 0; i < N; i++) { const a = ix(i - 2), b = ix(i + 2); k[i] = wrap(h[b] - h[a]) / (len[a] + len[ix(i - 1)] + len[i] + len[ix(i + 1)]); }
   return { x: px, y: py, off, len, k, h };
 }
 
@@ -54,13 +54,13 @@ export function envelope(p) {
 
 // 라인을 따라 각 지점에서 낼 수 있는 최고 속도. use: 한계의 몇 %까지 쓸지(1 = 전부)
 export function speedPlan(track, line, env, p, use = 0.95) {
-  const { samples: S, N, half } = track;
+  const { samples: S, N, ix, open } = track;
   const v = new Float64Array(N), mu = new Float64Array(N), nf = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const sf = track.surfaceAt(i, line.x[i], line.y[i]);
     mu[i] = sf.mu * (sf.mu < 0.85 ? p.slick ?? 1 : 1) * (sf.rough ? 1 - sf.rough * clamp((0.13 - (p.clearance ?? 0.13)) / 0.06, 0, 1) * 0.35 : 1);
   }
-  const latAt = (i, vv) => env.lat(vv) * mu[i] * use * Math.max(0.35, 1 + S[i].kv * vv * vv / G);
+  const latAt = (i, vv) => (env.lat(vv) * mu[i] * use + G * Math.max(0, -S[i].bk * Math.sign(line.k[i])) * 0.9) * Math.max(0.35, 1 + S[i].kv * vv * vv / G);      // 안쪽으로 기운 길(뱅크)은 그만큼 더 버틴다
   for (let i = 0; i < N; i++) {
     const k = Math.max(1e-5, Math.abs(line.k[i]));
     let x = 30;
@@ -69,20 +69,23 @@ export function speedPlan(track, line, env, p, use = 0.95) {
   }
   for (let pass = 0; pass < 2; pass++) {
     for (let q = N * 2 - 1; q >= 0; q--) {                                    // 뒤에서부터: 다음 코너 전에 줄일 수 있는 만큼
-      const i = q % N, j = (i + 1) % N, vj = v[j];
+      const i = q % N, j = ix(i + 1), vj = v[j];
+      if (j === i) continue;
       const used = Math.min(1, vj * vj * Math.abs(line.k[i]) / latAt(i, vj));
       const b = (env.brk(vj) * mu[i] * use * Math.max(0.35, 1 + S[i].kv * vj * vj / G)) * Math.sqrt(Math.max(0.05, 1 - used * used)) + G * S[i].sl;
       v[i] = Math.min(v[i], Math.sqrt(vj * vj + 2 * Math.max(0.5, b) * line.len[i]));
     }
     for (let q = 0; q < N * 2; q++) {                                         // 앞에서부터: 가속할 수 있는 만큼
-      const i = q % N, j = (i + 1) % N, vi = v[i];
+      const i = q % N, j = ix(i + 1), vi = v[i];
+      if (j === i) continue;
+      if (open && i === 0) v[0] = Math.min(v[0], 4);
       const used = Math.min(1, vi * vi * Math.abs(line.k[i]) / latAt(i, vi));
       const tr = Math.min(env.acc(vi), env.lat(vi) * mu[i] * (p.driven === 'all' ? 1 : 0.62) * Math.sqrt(Math.max(0.05, 1 - used * used)));
       v[j] = Math.min(v[j], Math.sqrt(vi * vi + 2 * Math.max(0.05, tr - G * S[i].sl) * line.len[i]));
     }
   }
   let T = 0;
-  for (let i = 0; i < N; i++) T += line.len[i] / v[i];
+  for (let i = open ? track.startI : 0; i < (open ? track.finishI : N); i++) T += line.len[i] / v[i];
   return { v, time: T };
 }
 
@@ -100,14 +103,14 @@ export class Bot {
   drive(car, dt) {
     const { track, line, inp, p } = this, N = track.N;
     let best = this.i, bd = Infinity;
-    for (let n = -4; n <= 30; n++) { const j = (this.i + n + N) % N, d = (line.x[j] - car.x) ** 2 + (line.y[j] - car.y) ** 2; if (d < bd) { bd = d; best = j; } }
+    for (let n = -4; n <= 30; n++) { const j = track.ix(this.i + n), d = (line.x[j] - car.x) ** 2 + (line.y[j] - car.y) ** 2; if (d < bd) { bd = d; best = j; } }
     if (bd > 900) { best = track.nearest(car.x, car.y); }
     this.i = best;
     const v = Math.max(car.speed, 2);
     // 앞 어딘가의 라인 위 한 점을 보고 가는 방식(+ 지금 라인에서 벗어난 만큼 보정)
     const look = clamp(v * 0.34, 4.5, 26);
     let j = best, acc = 0;
-    while (acc < look) { acc += line.len[j]; j = (j + 1) % N; }
+    while (acc < look) { acc += Math.max(0.5, line.len[j]); j = track.ix(j + 1); if (track.open && j >= N - 1) break; }
     const tx = line.x[j] - car.x, ty = line.y[j] - car.y, L = Math.hypot(tx, ty);
     const dir = car.speed > 4 ? Math.atan2(car.vy, car.vx) : car.psi;
     const kReq = 2 * Math.sin(wrap(Math.atan2(ty, tx) - dir)) / L;
@@ -118,8 +121,9 @@ export class Bot {
     const want = clamp(-delta / lim, -1, 1);
     inp.steer += clamp(want - inp.steer, -9 * dt, 9 * dt);
     // 속도: 조금 앞의 목표 속도와 비교
-    const ahead = (best + Math.round(clamp(v * 0.10, 1, 6) / track.spacing * 1)) % N;
-    const e = Math.min(this.plan.v[best], this.plan.v[ahead]) - car.forward;
+    const ahead = track.ix(best + Math.round(clamp(v * 0.10, 1, 6) / track.spacing));
+    const done = track.open && best > track.finishI + 4 ? 0 : 1e9;                 // 도착선을 지나면 선다
+    const e = Math.min(this.plan.v[best], this.plan.v[ahead], done) - car.forward;
     const thr = e > 0 ? clamp(0.25 + e * 0.55, 0, 1) : clamp(0.25 + e * 0.5, 0, 0.25), brk = e < -0.6 ? clamp((-e - 0.6) * 0.45, 0, 1) : 0;
     inp.throttle += clamp((brk > 0.05 ? 0 : thr) - inp.throttle, -8 * dt, 6 * dt);
     inp.brake += clamp(brk - inp.brake, -10 * dt, 8 * dt);

@@ -1,109 +1,80 @@
-// 맵 화면 만들기: 하늘·빛 + 길(노면·선) + 테마(서킷·숲산·도시). 차 모양은 js/carmodel.js
+// 맵 화면 만들기: 하늘·빛 → 땅 → 길과 길가 → 시설 → 건물 → 나무 → 명물. 부분별 코드는 js/world/ 에 있다. 차 모양은 js/carmodel.js
 import * as THREE from 'three';
-import { toV3, strip, canvasTex, grain, rng, noise2 } from './world/kit.js';
-import { addMood } from './world/moods.js';
-import { buildCircuit } from './world/circuit.js';
-import { buildForest } from './world/forest.js';
-import { buildCity } from './world/city.js';
+import { toV3 } from './world/kit.js';
+import { addSky, Rain } from './world/sky.js';
+import { loadTextures, makeMats } from './world/mats.js';
+import { buildLand } from './world/land.js';
+import { buildRoadside } from './world/roadside.js';
+import { buildStadium, buildLamps, buildHalos } from './world/stadium.js';
+import { buildTown, Town } from './world/town.js';
+import { buildMarks } from './world/marks.js';
+import { buildPlants } from './world/plants.js';
+import { Mirror } from './world/mirror.js';
+import { loadCity, loadTerrain } from './data/geo.js';
+import { racingLine } from './bot.js';
 
 export { toV3 };
+const loadSat = (key) => new Promise((ok) => new THREE.TextureLoader().load(new URL(`../assets/geo/sat_${key}.jpg`, import.meta.url).href, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, () => ok(null)));
 
-// ── 노면 무늬. 가로 4m × 세로 4m 가 한 장
-const ROAD = {
-  asphalt: { base: [94, 92, 91], spread: 28, blotch: 12, rough: 0.94 },
-  oldroad: { base: [98, 96, 94], spread: 34, blotch: 34, rough: 0.96, cracks: 7 },
-  wet: { base: [44, 47, 50], spread: 16, blotch: 26, rough: 0.22, metal: 0.0, cracks: 4 },
-  concrete: { base: [150, 147, 140], spread: 20, blotch: 24, rough: 0.92, slab: true },
-  dirt: { base: [158, 124, 80], spread: 44, blotch: 60, rough: 1, ruts: true },
-  cobble: { base: [96, 88, 80], spread: 18, blotch: 10, rough: 0.85, stones: true },
-  leaves: { leaves: true, rough: 1 },
-};
-function roadTex(type) {
-  const R = ROAD[type] || ROAD.asphalt, S = 512;
-  return canvasTex(S, S, (g) => {
-    const r = rng(31);
-    if (R.leaves) {                                       // 낙엽: 투명한 바탕에 잎만
-      const pal = ['#c8501a', '#e08a22', '#a93a17', '#d9a62e', '#8a5a22'];
-      for (let k = 0; k < 1500; k++) { g.save(); g.translate(r() * S, r() * S); g.rotate(r() * 6.28); g.globalAlpha = 0.75 + r() * 0.25; g.fillStyle = pal[(r() * pal.length) | 0]; const s = 4 + r() * 7; g.beginPath(); g.ellipse(0, 0, s, s * 0.55, 0, 0, 6.28); g.fill(); g.restore(); }
-      return;
-    }
-    grain(g, S, S, R.base, R.spread, 7, R.blotch);
-    if (R.cracks) for (let k = 0; k < R.cracks; k++) { g.strokeStyle = 'rgba(30,28,26,0.55)'; g.lineWidth = 1 + r() * 1.6; let x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); for (let n = 0; n < 14; n++) { x += (r() - 0.5) * 60; y += r() * 40 - 8; g.lineTo(x, y); } g.stroke(); }
-    if (R.slab) { g.strokeStyle = 'rgba(70,68,64,0.8)'; g.lineWidth = 4; g.strokeRect(1, 1, S - 2, S - 2); }
-    if (R.stones) for (let y = 0; y < 16; y++) for (let x = -1; x < 16; x++) { const k = 116 + r() * 60; g.fillStyle = `rgb(${k},${k * 0.93 | 0},${k * 0.84 | 0})`; g.beginPath(); g.roundRect(x * 32 + (y % 2 ? 16 : 0) + 2, y * 32 + 2, 27, 27, 7); g.fill(); }
-  }, { aniso: 16 });
-}
-// 젖은 길: 물이 고인 곳은 거울처럼 매끈하게(하늘이 비친다)
-function puddles() {
-  const n = noise2(77), S = 256;
-  return canvasTex(S, S, (g) => { const im = g.createImageData(S, S); for (let i = 0; i < S * S; i++) { const x = i % S / S, y = ((i / S) | 0) / S, f = (a, b) => n(a * 5 + 30, b * 3 + 30), v = (f(x, y) * (1 - x) + f(x - 1, y) * x) * (1 - y) + (f(x, y - 1) * (1 - x) + f(x - 1, y - 1) * x) * y, k = v > 0.55 ? 14 : v > 0.47 ? 14 + (0.55 - v) * 1400 : 126; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = k; im.data[i * 4 + 3] = 255; } g.putImageData(im, 0, 0); }, { srgb: false });
-}
-function roadMat(type, extra = {}) {
-  const R = ROAD[type] || ROAD.asphalt;
-  if (type === 'wet') extra = { ...extra, roughness: 1, roughnessMap: puddles() };
-  return new THREE.MeshStandardMaterial({ map: roadTex(type), roughness: R.rough, metalness: R.metal || 0, transparent: !!R.leaves, alphaTest: R.leaves ? 0.35 : 0, ...extra });
-}
+// 맵에 필요한 파일을 미리 받아 둔다(차고에서 맵을 고르는 순간 부르면 출발이 빨라진다)
+export const preload = (def) => Promise.all([loadTextures(), def.ter ? loadTerrain(def.key) : null, def.osm ? loadCity(def.osm) : null]);
 
-export function buildWorld(scene, track, renderer) {
-  const { samples: S, N, half, def, spacing } = track;
-  const root = new THREE.Group();
+export async function buildWorld(scene, track, renderer, opt = {}) {
+  const def = track.def, root = new THREE.Group(), t0 = performance.now(), marks = [];
+  const [tex, ter, city, sat] = await Promise.all([loadTextures(), def.ter ? loadTerrain(def.key) : null, def.osm ? loadCity(def.osm) : null, def.ter ? loadSat(def.key) : null]);
+  const lap = (n) => marks.push([n, Math.round(performance.now() - t0)]); lap('파일');
   scene.add(root);
-  const mood = addMood(root, def.mood, renderer);
-  scene.environment = mood.env; scene.environmentIntensity = mood.M.env; scene.fog = mood.fog;
-  const night = !!mood.M.night;
-  const ctx = { night, renderer, lineMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }) };
-
-  // ── 길
-  const base = def.surface || 'asphalt';
-  const COLS = track.hilly ? 8 : 1;
-  const road = new THREE.Mesh(strip(track, -half, half, 0.02, { cols: COLS }), roadMat(base));
-  road.receiveShadow = true; root.add(road);
-  if (base === 'dirt') {                                  // 흙길: 바퀴가 지나간 두 줄은 더 다져져 어둡다
-    const rut = new THREE.MeshStandardMaterial({ map: road.material.map, color: 0xbfa98c, roughness: 1, transparent: true, opacity: 0.42, polygonOffset: true, polygonOffsetFactor: -1 });
-    for (const o of [-3.1, -1.7, 1.0, 2.3]) { const m = new THREE.Mesh(strip(track, (i) => o + Math.sin(i * 0.05) * 0.5, (i) => o + 0.55 + Math.sin(i * 0.05 + 0.4) * 0.5, 0.026), rut); m.receiveShadow = true; root.add(m); }
+  if (def.theme === 'cyber') { def.glowSky = [0x5a2a6a, 0.32]; def.envLights = [[8, 9, -5, .4, 10, 1.2, 0xff2d8a, 7], [-8, 8, 4, .4, 9, 1.2, 0x19e6ff, 7], [7, 13, 8, .4, 8, 3, 0x8a5bff, 5], [-7, 14, -9, .4, 7, 3, 0xffa030, 4], [0, 22, 0, 14, .4, 14, 0x503a80, 0.6]]; } else if (def.cls === 'city' || def.land === 'city') def.glowSky = [0xd09a68, 0.10];
+  const sky = addSky(root, scene, def, renderer, opt); lap('하늘');
+  if (sky.time !== 'night') { /* 낮에는 도시 불빛 번짐이 없다 */ }
+  track.rain = sky.wet;
+  const N = track.N, S = track.samples, hw = S[0].hw, uTime = { value: 0 }, lods = [], ctx = { root, scene, renderer, track, def, sky, tex, ter, city, sat, uTime, lods, halos: [], line: opt.line || (def.cls === 'f1' || def.cls === 'free' ? racingLine(track, 1.9) : null) };
+  // 밤 불빛: 서킷은 높은 조명탑, 도시는 가로등, 산길은 드문 가로등
+  const wm = S.reduce((a, s, i) => a + Math.max(track.wallL[i], track.wallR[i]), 0) / N, lampOn = sky.lamp;
+  if (lampOn > 0.05) {
+    if (def.cls === 'f1' || def.cls === 'free') { const off = Math.max(hw + 9, Math.min(26, wm + 2)); if (lampOn > 0.5) { ctx.masts = { sp: 48, off, h: 17 }; ctx.lamp = new THREE.Vector4(48, off, 17, 1.35 * lampOn); ctx.lampC = new THREE.Vector3(1.0, 0.95, 0.86); } }
+    else if (def.edge === 'city') { const cy = def.theme === 'cyber'; ctx.lamp = new THREE.Vector4(48, hw + 0.2, 8.2, (cy ? 0.55 : 1.0) * lampOn); ctx.lampC = cy ? new THREE.Vector3(0.72, 0.62, 1.0) : new THREE.Vector3(1.0, 0.72, 0.42); }
+    else if (def.edge === 'touge') { ctx.lamp = new THREE.Vector4(480, hw + 0.6, 6.4, 1.1 * lampOn); ctx.lampC = new THREE.Vector3(1.0, 0.86, 0.62); }
+    else { ctx.lamp = new THREE.Vector4(60, hw + 2.4, 11, 1.0 * lampOn); ctx.lampC = new THREE.Vector3(1.0, 0.80, 0.52); }
   }
-  for (const type of new Set((def.zones || []).map((z) => z.type))) {   // 낙엽·돌길 같은 구간
-    const m = new THREE.Mesh(strip(track, -half, half, type === 'leaves' ? 0.032 : 0.024, { cols: COLS, include: (i) => track.zone[i] && track.zone[i].type === type }), roadMat(type, { polygonOffset: true, polygonOffsetFactor: -1 }));
-    m.receiveShadow = true; root.add(m);
-  }
-  // 선
-  const paint = (a, b, hex, include, lift = 0.03) => root.add(new THREE.Mesh(strip(track, a, b, lift, { color: (i, c) => c.setHex(hex), include }), ctx.lineMat));
-  if (base !== 'dirt') {
-    const dry = (i) => !(track.zone[i] && track.zone[i].type === 'cobble');
-    if (def.kerb || def.key !== 'oldtown') for (const s of [1, -1]) paint(s * (half - 0.5), s * (half - 0.32), night ? 0xffffff : 0xf0f0ee, dry);
-    if (def.cls === 'forest') { paint(-0.18, -0.06, 0xe8b21c); paint(0.06, 0.18, 0xe8b21c); }
-    if (def.cls === 'city' && def.key !== 'oldtown') { paint(-0.07, 0.07, 0xf2f2f0, (i) => i % 5 < 3); if (def.width > 12) for (const o of [-half / 2 - 0.05, half / 2 - 0.05]) paint(o, o + 0.1, 0xe6e6e4, (i) => i % 6 < 2); }
-  }
-  // 출발선(체크무늬)
-  {
-    const t = canvasTex(160, 20, (g) => { for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? '#111' : '#fff'; g.fillRect(x * 10, y * 10, 10, 10); } }, { mip: true });
-    t.magFilter = THREE.NearestFilter;
-    const s0 = S[0], m = new THREE.Mesh(new THREE.PlaneGeometry(2, half * 2), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
-    t.center.set(0.5, 0.5); t.rotation = Math.PI / 2;
-    const g = new THREE.Group(); m.rotation.x = -Math.PI / 2; g.add(m); g.rotation.order = 'YZX';
-    g.position.copy(toV3(s0.x, s0.y, s0.z + 0.036)); g.rotation.y = Math.atan2(s0.ty, s0.tx); g.rotation.z = Math.atan(s0.sl); root.add(g);
-  }
-
-  const theme = { circuit: buildCircuit, forest: buildForest, city: buildCity, harbor: buildCity }[def.theme] || buildCircuit;
-  const info = theme(root, track, ctx) || {};
-
+  if (def.edge === 'city') ctx.lampPosts = { sp: 48, off: hw + 2.4, h: 8.2, col: def.theme === 'cyber' ? 0xb8a8ff : 0xffc68a, halo: 5 }; else if (def.edge === 'touge') ctx.lampPosts = { sp: 480, off: hw + 2.8, h: 6.4, col: 0xffe0b0, halo: 7 }; else if (def.edge === 'highway') ctx.lampPosts = { sp: 120, off: hw + 4.6, h: 11, col: 0xffd8a0, halo: 7, one: 0 };
+  ctx.streetGlow = def.theme === 'cyber' ? new THREE.Vector3(0.55, 0.22, 0.75).multiplyScalar(0.8 * lampOn) : new THREE.Vector3(1.0, 0.72, 0.42).multiplyScalar((def.edge === 'city' || def.edge === 'street' ? 0.42 : 0.12) * lampOn); ctx.treeGlow = lampOn > 0.3 && def.edge !== 'touge' ? ctx.streetGlow.clone().multiplyScalar(0.8) : null;
+  if (def.theme === 'cyber' && sky.wet > 0.2 && opt.mirror !== false) ctx.mirror = new Mirror(renderer, S[0].z);
+  const mats = ctx.mats = makeMats(ctx), glows = {}; ctx.glow = (c, k) => glows[c + '|' + k] ||= mats.keepExtra(new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) }));
+  // 길이 차지하는 폭(벽 밖 인도·반대편 차로까지)
+  const far = def.edge === 'city' ? 3.0 : def.edge === 'touge' ? 0.3 : 0.3; ctx.outL = Float32Array.from(track.wallL, (w) => w + (def.edge === 'highway' ? 0.75 + def.w + 2.4 + 1.4 : far)); ctx.outR = Float32Array.from(track.wallR, (w) => w + (def.edge === 'highway' ? 0.9 : far));
+  track.outL = Float32Array.from(track.wallL, (w) => w + (def.edge === 'highway' ? 0.75 + def.w + 2.4 + 0.3 : 0)); track.outR = Float32Array.from(track.wallR, (w) => w);
+  ctx.clear = { 1: new Float32Array(N), [-1]: new Float32Array(N) };
+  ctx.land = buildLand(ctx); lap('땅');
+  Object.assign(ctx, buildRoadside(ctx)); lap('길');
+  buildMarks(ctx, 'before');
+  ctx.stadium = buildStadium(ctx); lap('시설');
+  buildLamps(ctx);
+  buildTown(ctx); lap('건물');
+  if (def.edge === 'highway') ctx.townExtra = new Town(ctx, 700);
+  buildMarks(ctx, 'after'); lap('명물');
+  buildPlants(ctx); lap('나무');
+  buildHalos(ctx);
+  const rain = sky.rain > 0 ? new Rain(root, sky.rain, new THREE.Vector3(...sky.horC.clone().multiplyScalar(sky.night ? 6 : 1.25).toArray()).addScalar(sky.night ? 0.12 : 0.05)) : null;
+  root.traverse((o) => { if (o.isLight) o.layers.enable(1); });
+  let lx = 1e9, lz = 1e9, lk = 1;
+  const sun = sky.sun, sdir = sky.dir, sx = new THREE.Vector3(), sy = new THREE.Vector3(), c = new THREE.Vector3(), vel = new THREE.Vector3();
+  sx.crossVectors(new THREE.Vector3(0, 1, 0), sdir).normalize(); sy.crossVectors(sdir, sx);
   return {
-    root, sun: mood.sun, night, exposure: mood.M.exp, fog: mood.fog, heightAt: info.heightAt,
-    animate: info.animate || (() => {}),
-    // 그림자는 차 주변만 선명하게: 해가 차를 따라다닌다
-    follow(pos) { mood.sun.target.position.copy(pos); mood.sun.position.copy(pos).addScaledVector(mood.sunDir, 300); },
+    root, sun, night: sky.night || sky.lamp > 0.6, exposure: sky.exp, fog: scene.fog, sky, ctx, times: marks, wet: sky.wet, rainAmt: sky.rain,
+    animate(t, dt, cam, v) { uTime.value = t % 3600; for (const f of ctx.anim || []) f(t, dt, cam); if (rain && cam) rain.update(dt, cam.position, v || vel); if (cam && Math.hypot(cam.position.x - lx, cam.position.z - lz) > 6) { lx = cam.position.x; lz = cam.position.z; for (const l of lods) { const d = Math.hypot(l.x - lx, l.z - lz); l.m.visible = d >= l.near && d < (l.far || 1e9) * lk; } } if (ctx.waterMesh && cam) ctx.waterMesh.position.y = ctx.land.sea; },
+    // 그림자는 차 앞쪽 160m만 선명하게. 그림자 점 간격에 맞춰 옮겨서 가장자리가 떨리지 않게 한다
+    follow(pos, fx = 0, fz = 0) { const q = 160 / sun.shadow.mapSize.x; c.set(pos.x + fx * 48, pos.y, pos.z + fz * 48); const a = Math.round(c.dot(sx) / q) * q - c.dot(sx), b = Math.round(c.dot(sy) / q) * q - c.dot(sy); c.addScaledVector(sx, a).addScaledVector(sy, b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sdir, 420); },
+    // 자세함 1(기본) ~ 0.4: 느린 그래픽에서 나무·소품이 보이는 거리를 줄인다
+    detail(k) { lk = 0.35 + 0.65 * k; if (ctx.uD1) ctx.uD1.value = 60 + 105 * k; lx = 1e9; },
+    prerender(r, sc, cam) { if (ctx.mirror) ctx.mirror.render(r, sc, cam); },
     // 맵을 바꿀 때 메모리 비우기
     dispose() {
-      scene.remove(root);
-      root.traverse((o) => {
-        if (o.isInstancedMesh) o.dispose();
-        if (o.geometry) o.geometry.dispose();
-        if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) { for (const k of ['map', 'emissiveMap', 'alphaMap', 'roughnessMap']) if (m[k]) m[k].dispose(); m.dispose(); }
-        if (o.isDirectionalLight && o.shadow.map) o.shadow.map.dispose();
-      });
-      if (mood.rt) mood.rt.dispose();
+      scene.remove(root); const seen = new Set();
+      root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!seen.has(m)) { seen.add(m); for (const k of ['map', 'emissiveMap', 'alphaMap', 'roughnessMap']) if (m[k] && m[k] !== tex.trees) m[k].dispose(); m.dispose(); } });
+      mats.dispose(); sky.dispose(); if (sat) sat.dispose(); if (ctx.mirror) ctx.mirror.dispose();
       scene.environment = null; scene.fog = null;
     },
-    spacing,
+    spacing: track.spacing,
   };
 }
