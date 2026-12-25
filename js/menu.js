@@ -2,8 +2,9 @@
 import { CARS, CLASSES } from './data/cars.js';
 import { MAPS } from './data/maps.js';
 import { TAG } from './rivals.js';
-import { cleanName, cleanCode, MAX } from './room.js';
+import { cleanName, cleanCode, MAX, RULES } from './room.js';
 import { watchRooms } from './relay.js';
+import { STYLES, crew } from './bot.js';
 
 const $ = (id) => document.getElementById(id), el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 export const fmtLap = (t) => (t == null ? '-' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`);
@@ -22,6 +23,7 @@ export class Menu {
     $('roomCopy').addEventListener('click', () => { const u = new URL(location.href); u.search = `?room=${g.room.state.code}`; u.hash = ''; const t = $('roomCopy'), ok = () => { t.textContent = '복사했어요'; setTimeout(() => { t.textContent = '초대 링크 복사'; }, 2000); }; (navigator.clipboard ? navigator.clipboard.writeText(u.href) : Promise.reject()).then(ok, () => { window.prompt('이 주소를 친구에게 보내 주세요', u.href); }); });
     for (const n of [1, 2, 3, 5, 10, 20]) $('r-laps').append(new Option(`${n}바퀴`, n)); for (const [k, n] of CLS) $('r-cls').append(new Option(k === 'all' ? '아무 차나' : `${n}만`, k)); for (let i = 0; i < MAX; i++) $('r-bots').append(new Option(i ? `봇 ${i}대` : '봇 없음', i));
     const set = (id, k, f) => $(id).addEventListener('change', () => { g.room.set({ [k]: f($(id).value) }); $(id).blur(); }); set('r-laps', 'laps', Number); set('r-cls', 'cls', String); set('r-hits', 'hits', (v) => v === '1'); set('r-bots', 'bots', Number); set('r-level', 'level', Number); set('r-pub', 'pub', (v) => v === '1');
+    for (const [k, r] of Object.entries(RULES)) { const l = el('label', 'chk'), c = el('input'); c.type = 'checkbox'; c.value = k; l.title = r.note; l.append(c, r.name); $('r-rules').append(l); c.addEventListener('change', () => { S.rules = [...$('r-rules').querySelectorAll('input')].filter((q) => q.checked).map((q) => q.value); g.save(); g.room.set({ rules: S.rules }); c.blur(); }); }
     $('rankAll').addEventListener('click', () => this.openRank()); $('gRank').addEventListener('click', () => this.openRank()); for (const [k, n] of CLS) { const b = el('button', 'chipBtn', n); b.dataset.k = k; b.addEventListener('click', () => { this.cls = k; this.drawRank(); }); $('rankTabs').append(b); }
     $('recSave').addEventListener('click', () => this.saveRec()); $('recSkip').addEventListener('click', () => this.dropRec()); $('recName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.saveRec(); } if (e.key === 'Escape') this.dropRec(); });
     $('recName').addEventListener('focus', () => { this.typing = true; $('recBar').hidden = true; $('recHint').textContent = '게임을 잠깐 멈췄어요. Enter를 누르면 저장하고 이어서 달려요'; g.hold(true); }); $('recName').addEventListener('blur', () => { this.typing = false; g.hold(false); });
@@ -49,15 +51,16 @@ export class Menu {
   fail(e) { this.busy(''); $('mStatus').textContent = e.message; $('mStatus').className = 'bad'; }
   named() { if (this.g.settings.name) return true; $('mStatus').textContent = '이름을 먼저 적어 주세요'; $('mStatus').className = 'bad'; $('mName').focus(); return false; }
   info() { const S = this.g.settings; return { name: S.name, car: S.car, mode: S.mode }; }
-  async create() { if (this.wait || !this.named()) return; const S = this.g.settings; this.busy('방을 만드는 중…'); try { await this.g.room.create(this.info(), { map: S.map, wx: S.wx, time: S.time }); this.busy(''); this.g.panel(null); this.g.enter('multi'); } catch (e) { this.fail(e); } }
+  async create() { if (this.wait || !this.named()) return; const S = this.g.settings; this.busy('방을 만드는 중…'); try { await this.g.room.create(this.info(), { map: S.map, wx: S.wx, time: S.time, rules: S.rules.filter((k) => RULES[k]) }); this.busy(''); this.g.panel(null); this.g.enter('multi'); } catch (e) { this.fail(e); } }
   async join() { if (this.wait || !this.named()) return; const code = cleanCode($('mCode').value); if (code.length < 4) { $('mStatus').textContent = '네 글자 코드를 적어 주세요'; $('mStatus').className = 'bad'; $('mCode').focus(); return; } this.busy('방을 찾는 중…'); try { await this.g.room.join(code, this.info(), (t) => this.busy(t)); this.g.room.sendRanks(this.g.rank.dump()); this.busy(''); this.g.panel(null); this.g.enter('multi'); } catch (e) { this.fail(e); } }
 
   // ── 대기실
   lobby() {
     const s = this.g.room.state; if (!s) return; const host = this.g.room.isHost, me = this.g.room.me, box = $('roomList'); $('roomCode').textContent = s.code; box.textContent = ''; box.className = s.players.length > 4 ? 'many' : '';
     for (const p of s.players) { const li = el('li', p === me ? 'me' : ''), dot = el('i'); dot.style.background = TAG[p.color % TAG.length]; const n = el('span', '', p.name); n.append(el('small', '', CARS[p.car].short)); const net = el('b', p.via ? 'net far' : 'net', p.host || !p.ping ? '' : `${p.via ? '중계' : '직접'} ${p.ping}ms`), st = el('em', p.host ? 'host' : p.ready ? 'ok' : '', p.host ? '방장' : p.in && s.phase === 'race' ? '달리는 중' : p.ready ? '준비' : '고르는 중'); li.append(dot, n, net, st); if (!p.host) li.title = p.via ? '직접 연결이 막혀서 중계 서버를 거쳐요' : '컴퓨터끼리 직접 연결됐어요'; if (host && !p.host) { const x = el('button', 'x', '×'); x.title = '내보내기'; x.addEventListener('click', () => this.g.room.kick(p.id)); li.append(x); } box.append(li); }
-    if (s.bots) { const li = el('li', 'bot'); li.append(el('i'), el('span', '', `봇 ${s.bots}대`), el('b', 'net'), el('em', '', ['쉬움', '보통', '어려움'][s.level])); box.append(li); }
+    if (s.bots) { const li = el('li', 'bot'); li.append(el('i'), el('span', '', `봇 ${s.bots}대`), el('b', 'net'), el('em', '', ['쉬움', '보통', '어려움'][s.level])); const who = crew(MAPS[s.map], s.bots), d = el('div', 'crew'); for (const k of who) { const c = el('u', '', STYLES[k].name); c.title = STYLES[k].note; if (who.length < 4) c.append(el('small', '', STYLES[k].note)); d.append(c); } li.append(d); box.append(li); }
     for (const [id, v] of [['r-laps', s.laps], ['r-cls', s.cls], ['r-hits', s.hits ? '1' : '0'], ['r-bots', s.bots], ['r-level', s.level], ['r-pub', s.pub ? '1' : '0']]) { $(id).value = String(v); $(id).disabled = !host; } $('r-laps').parentElement.hidden = ['touge', 'highway'].includes(MAPS[s.map].cls); for (const o of $('r-bots').options) o.disabled = Number(o.value) > MAX - s.players.length; $('r-level').hidden = !s.bots;
+    const on = s.rules || []; for (const c of $('r-rules').querySelectorAll('input')) { c.checked = on.includes(c.value); c.disabled = !host; } $('ruleHint').textContent = ['벌칙은 기록에 5초씩 더해요', on.includes('off') ? '이탈은 3번까지 봐줘요' : ''].filter(Boolean).join('. '); $('ruleHint').hidden = !on.length;
     const go = $('go'), racing = s.phase === 'race', all = s.players.every((p) => p.ready); go.disabled = racing; go.textContent = racing ? '경기 중' : host ? '경기 시작' : me && me.ready ? '준비 취소' : '준비';
     $('roomHint').textContent = racing ? '경기가 끝나면 다음 경기에 같이 달려요' : host ? (s.players.length === 1 && !s.bots ? '친구에게 초대 링크를 보내거나, 봇을 넣고 먼저 달려 보세요' : all ? '모두 준비됐어요' : '아직 고르는 사람이 있어도 시작할 수 있어요') : '맵과 바퀴 수는 방장이 골라요. 차를 고르고 준비를 눌러 주세요';
   }

@@ -13,7 +13,7 @@ function lineStyle(def) {
   if (def.theme === 'old') return [];
   if (e === 'city') return w > 10.5 ? [...both(0.35, 0.15), [0, 0.14, 0.13, 0, 0, Y], [0, -0.14, 0.13, 0, 0, Y], [0.5, 0, 0.13, 3, 8, V], [-0.5, 0, 0.13, 3, 8, V]] : [...both(0.35, 0.15), [0, 0, 0.13, 3, 6, Y]];
   if (e === 'touge') return def.land === 'karst' ? [...both(0.25, 0.12), [0, 0, 0.13, 3, 9, V]] : [...both(0.28, 0.14), [0, 0, 0.15, 0, 0, OR]];
-  if (e === 'highway') return [[1, -0.45, 0.2, 0, 0, Y], [-1, 0.3, 0.2, 0, 0, V], [0.5, 0, 0.15, 10, 20, V], [0, 0, 0.15, 10, 20, V], [-0.5, 0, 0.15, 10, 20, V]];
+  if (e === 'highway') { const n = def.lanes || 4; return [[1, -0.45, 0.2, 0, 0, Y], [-1, 0.3, 0.2, 0, 0, V], ...Array.from({ length: n - 1 }, (_, i) => [1 - 2 * (i + 1) / n, 0, 0.15, 10, 20, V])]; }
   if (e === 'road') return def.key === 'aindiab' || def.key === 'pescara' ? [[0, 0, 0.12, 3, 9, V]] : def.key === 'nordschleife' ? both(0.22, 0.12) : [[0, 0, 0.12, 4, 10, V]];
   if (e === 'air') return both(0.6, 0.15);
   return both(0.16, 0.14);
@@ -155,7 +155,7 @@ export function buildRoadside(ctx) {
   if (e === 'highway') {
     const g = 0.75, w2 = def.w, a = (i) => track.wallL[i] + g, b = (i) => track.wallL[i] + g + w2 + 2.4;
     const cs = [1, 0.5, 0].map((k) => ({ o: (i) => a(i) + (b(i) - a(i)) * k, h: () => 0.012 })), hw2 = (w2 + 2.4) / 2;
-    R(cs, mats.road({ tint, old: oldK, tracks: 0.9, lines: [[1, -2.4, 0.2, 0, 0, V], [-1, 0.45, 0.2, 0, 0, Y], ...[1, 2, 3].map((q) => [-1, 0.35 + q * w2 / 4, 0.15, 10, 20, V])] }), { attrs: { aR: [4, (i, c, o, s) => { o[0] = hw2 * (1 - c); o[1] = hw2; o[2] = s; o[3] = 99; }] } });
+    R(cs, mats.road({ tint, old: oldK, tracks: 0.9, lines: [[1, -2.4, 0.2, 0, 0, V], [-1, 0.45, 0.2, 0, 0, Y], ...Array.from({ length: (def.lanes || 4) - 1 }, (_, q) => [-1, 0.35 + (q + 1) * w2 / (def.lanes || 4), 0.15, 10, 20, V])] }), { attrs: { aR: [4, (i, c, o, s) => { o[0] = hw2 * (1 - c); o[1] = hw2; o[2] = s; o[3] = 99; }] } });
     for (const s of [1, -1]) { const c = s > 0 ? [{ o: (i) => b(i) + 6, h: (i) => land.height(...PT(i, b(i) + 6)) - 0.2, abs: 1 }, { o: (i) => b(i) + 1.4, h: () => -0.12 }, { o: b, h: () => 0 }] : [{ o: (i) => -track.wallR[i] + 0.4, h: () => 0.0 }, { o: (i) => -track.wallR[i] - 1.4, h: () => -0.12 }, { o: (i) => -track.wallR[i] - 6, h: (i) => land.height(...PT(i, -track.wallR[i] - 6)) - 0.2, abs: 1 }]; R(c, grassM, { include: (i) => !land.deck[i], attrs: aRk((i, k) => c[k].o(i)) }); }
     // 중앙분리대(콘크리트 + 눈부심 방지판), 바깥 가드레일, 방음벽
     const med = [[0, -0.05], [0.10, 0.32], [0.20, 1.12], [0.20, 1.12, true], [0.50, 1.12], [0.50, 1.12, true], [0.62, 0.32], [0.72, -0.05]], cm = vert(1, med); R(cm, conc, { cast: true, uv: uvS(med), attrs: aRk((i, c) => cm[c].o(i)) });

@@ -3,8 +3,9 @@
 import { CARS } from './data/cars.js';
 import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
+import { STYLES, crew } from './bot.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 31, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 33, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
 const fair = (a, id) => { for (let i = NF; i < a.length; i += NF) if (a[i] !== -1 || a[i + 2] !== id) return false; return true; };
@@ -13,7 +14,9 @@ export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]
 export const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, a, b) : d);
 const NONE = new Float32Array(0), noDirect = () => typeof Peer === 'undefined' || window.PR_NODIRECT || new URLSearchParams(location.search).has('relay');      // 주소 끝에 ?relay를 붙이면 중계 서버만 쓴다(시험용)
-const DEF = { map: 'practice', laps: 3, wx: 'real', time: 'real', hits: true, cls: 'all', bots: 0, level: 1, pub: true };
+const DEF = { map: 'practice', laps: 3, wx: 'real', time: 'real', hits: true, cls: 'all', bots: 0, level: 1, pub: true, rules: [] };
+// 룰(33차): 방장이 대기실에서 고른다. 벌칙은 결승 기록에 더하는 초. 심판은 race.js의 Judge
+export const RULES = { off: { name: '트랙 이탈', note: '네 바퀴가 다 나가면 경고, 3번 넘으면 나갈 때마다 5초' }, back: { name: 'R 누르기', note: '길로 되돌아올 때마다 5초' }, ram: { name: '세게 박기', note: '박은 쪽에 5초, 아주 세게 박으면 10초' } };
 
 export class Room {
   // on: { room(state), go(cfg), light({ at, go }), res(list, end), state(id, 위치), hit(밀린 정도), gone(id), closed(글), note(글), ranks(목록) }
@@ -153,17 +156,17 @@ export class Room {
   setMe(o) { const m = this.me; if (!m) return; if (this.isHost) { Object.assign(m, o); m.ready = true; this.fit(); this.sync(); } else { const t = performance.now(), w = this.want; Object.assign(m, o); this.want = { t, o: { ...(w && t - w.t < 2500 ? w.o : null), ...o } }; this.host.send({ t: 'me', ...o }); this.on.room(this.state); } }
   // 손님이 고른 것은 방장의 답을 기다리지 않고 내 화면에 바로 보여 준다. 그사이 온 옛날 소식이 되돌려 놓지 않게 2.5초까지 붙잡는다
   hold() { const w = this.want, m = this.me; if (!w || !m) return; if (performance.now() - w.t > 2500 || Object.entries(w.o).every(([k, v]) => m[k] === v)) this.want = null; else Object.assign(m, w.o); }
-  set(o) { if (!this.isHost || !this.state) return; Object.assign(this.state, o); const S = this.state; if ('pub' in o) this.tell(); if (!has(MAPS, S.map)) S.map = 'practice'; S.bots = clamp(S.bots, 0, MAX - S.players.length); this.fit(); this.sync(); }
+  set(o) { if (!this.isHost || !this.state) return; Object.assign(this.state, o); const S = this.state; if ('pub' in o) this.tell(); if (!has(MAPS, S.map)) S.map = 'practice'; S.rules = Object.keys(RULES).filter((k) => S.rules.includes(k)); S.bots = clamp(S.bots, 0, MAX - S.players.length); this.fit(); this.sync(); }
   kick(id) { const c = this.conns.get(id); if (!c) return; c.send({ t: 'no', why: 'kick' }); setTimeout(() => c.close(), 200); }
 
   // ── 경기
   start() {
     const S = this.state; if (!this.isHost || S.phase !== 'lobby') return; const rank = (id) => { const i = this.lastOrder.indexOf(id); return i < 0 ? 50 + id : i; };
-    const cars = S.players.map((p) => ({ id: p.id, name: p.name, car: p.car, mode: p.mode, color: p.color })), used = cars.map((c) => c.color), pool = Object.keys(CARS).filter((k) => CARS[k].cls === (S.cls === 'all' ? CARS[this.me.car].cls : S.cls)), n = Math.min(S.bots, MAX - cars.length);
-    for (let i = 0; i < n; i++) { let color = 0; while (used.includes(color)) color++; used.push(color); cars.push({ id: 101 + i, name: `봇 ${i + 1}`, car: pool[(i + Math.floor(Math.random() * pool.length)) % pool.length], mode: 'grip', color, bot: true, use: [0.70, 0.80, 0.89][S.level] + (Math.random() - 0.5) * 0.06 }); }
+    const cars = S.players.map((p) => ({ id: p.id, name: p.name, car: p.car, mode: p.mode, color: p.color })), used = cars.map((c) => c.color), pool = Object.keys(CARS).filter((k) => CARS[k].cls === (S.cls === 'all' ? CARS[this.me.car].cls : S.cls)), n = Math.min(S.bots, MAX - cars.length), who = crew(MAPS[S.map], n), at = Math.floor(Math.random() * pool.length), rwd = pool.filter((k) => CARS[k].driven === 'rear'), pick = (w, i) => (w === 'drift' && rwd.length ? rwd[at % rwd.length] : pool[(i + at) % pool.length]);      // 드리프터는 뒷바퀴로 달리는 차
+    for (let i = 0; i < n; i++) { let color = 0; while (used.includes(color)) color++; used.push(color); cars.push({ id: 101 + i, name: `${STYLES[who[i]].name}`, style: who[i], car: pick(who[i], i), mode: who[i] === 'drift' ? 'drift' : 'grip', color, bot: true, use: [0.62, 0.71, 0.81][S.level] + (Math.random() - 0.5) * 0.05 }); }
     cars.sort((a, b) => rank(a.id) - rank(b.id)); const seen = new Set(); for (const c of [...cars].sort((a, b) => !!a.bot - !!b.bot)) { c.paint = seen.has(c.car); seen.add(c.car); }      // 같은 차를 고른 사람이 있으면 뒤 사람은 자기 색으로 칠한다(봇보다 사람이 먼저)
     S.phase = 'race'; S.n++; for (const p of S.players) p.in = true; this.loaded = new Set(); this.results = []; this.racers = new Set(cars.map((c) => c.id)); this.lit = false; this.since = performance.now(); this.firstFin = this.allIn = 0; this.ended = false;
-    const cfg = { n: S.n, map: S.map, laps: S.laps, wx: S.wx, time: S.time, hits: S.hits, cars }; this.pool.clear(); this.times.clear(); this.sync(); this.all({ t: 'go', cfg }); this.on.go(cfg);
+    const cfg = { n: S.n, map: S.map, laps: S.laps, wx: S.wx, time: S.time, hits: S.hits, rules: S.rules, cars }; this.pool.clear(); this.times.clear(); this.sync(); this.all({ t: 'go', cfg }); this.on.go(cfg);
   }
   ready() { if (this.isHost) { this.loaded.add(0); this.check(); } else this.host.send({ t: 'loaded' }); }
   // 모두 맵을 다 불러왔으면 신호를 보낸다(한 명이 너무 느리면 60초까지만 기다린다)
@@ -173,8 +176,8 @@ export class Room {
     const at = this.now() + 3.2, l = { t: 'light', at, go: at + 5 + 0.4 + Math.random() * 2.4 }; this.all(l); this.on.light(l);
   }
   finish(id, d) {
-    if (!this.isHost) { this.host.send({ t: 'fin', time: d.time, best: d.best }); return; } if (!this.results || this.results.some((r) => r.id === id) || !this.racers.has(id)) return;
-    this.results.push({ id, time: num(d.time, 1, 36000, null), best: num(d.best, 1, 36000, null) }); if (!this.firstFin) this.firstFin = performance.now(); this.score();
+    if (!this.isHost) { this.host.send({ t: 'fin', time: d.time, best: d.best, pen: d.pen }); return; } if (!this.results || this.results.some((r) => r.id === id) || !this.racers.has(id)) return;
+    this.results.push({ id, time: num(d.time, 1, 36000, null), best: num(d.best, 1, 36000, null), pen: num(d.pen, 0, 255, 0) }); if (!this.firstFin) this.firstFin = performance.now(); this.score();
   }
   out(id) { if (this.isHost && this.racers && this.racers.has(id) && this.state && this.state.phase === 'race' && !this.results.some((r) => r.id === id)) { this.racers.delete(id); const p = this.state.players.find((q) => q.id === id); if (p) p.in = false; this.all({ t: 'gone', id }); this.on.gone(id); this.score(); this.check(); if (this.state) this.sync(); } }
   quit() { if (this.isHost) { if (this.racers) for (const id of [...this.racers]) if (id > 100) this.out(id); this.out(0); } else if (this.host) this.host.send({ t: 'quit' }); }

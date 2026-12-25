@@ -8,6 +8,7 @@ import { liveryOf } from './livery.js';
 import { put, plates } from './carmodel.js';
 import { plateReady } from './brands.js';
 import { contact, shove } from './physics/walls.js';
+import { MOODS } from './bot.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
 const TA = 0.6, TL = 2.5, TT = 0.085, TW = 0.065, TJ = 0.09;                                       // 빨라지는 정도가 이어지는 시간. 받힌 뒤 앞뒤 속도·옆 속도·도는 빠르기가 잦아드는 시간(초, 이 게임 물리로 재 본 값)
@@ -23,7 +24,13 @@ function liveFor(car, p, B, paint) { const k = `${car}|${paint ?? ''}`; if (!liv
 function nameTag(name, color) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), F = '700 34px Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif'; g.font = F; const w = Math.ceil(g.measureText(name).width) + 46; c.width = w; c.height = 56; g.font = F;
   g.fillStyle = 'rgba(12,14,20,0.72)'; g.beginPath(); g.roundRect(0, 4, w, 48, 12); g.fill(); g.fillStyle = color; g.beginPath(); g.roundRect(10, 16, 10, 24, 5); g.fill(); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(name, 30, 29);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.scale.set(0.034 * w / 56, 0.034, 1); s.center.set(0.5, 0); s.renderOrder = 9; s.layers.set(2); return s;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.scale.set(0.041 * w / 56, 0.041, 1); s.center.set(0.5, 0); s.renderOrder = 9; s.layers.set(2); return s;
+}
+
+// 봇이 지금 하려는 일(33차). 이름표 위에 작은 글씨로. 글자마다 한 번만 그려서 나눠 쓴다
+const talks = new Map();
+function talkOf(i) {
+  if (!talks.has(i)) { const c = document.createElement('canvas'), g = c.getContext('2d'), F = '700 30px Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif'; g.font = F; const w = Math.ceil(g.measureText(MOODS[i]).width) + 12; c.width = w; c.height = 44; g.font = F; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 7; g.strokeStyle = 'rgba(10,12,18,0.8)'; g.strokeText(MOODS[i], 6, 23); g.fillStyle = i === 7 ? '#ffb4a8' : i === 5 ? '#ffd166' : '#d9f3ff'; g.fillText(MOODS[i], 6, 23); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; talks.set(i, { t, w }); } return talks.get(i);
 }
 
 export class Rival {
@@ -33,7 +40,7 @@ export class Rival {
     const M = this.M = carMaterials({ live, liveAll: F, color: paint ?? p.color, color2: p.color2, metal: B.metal || 0, tyre: [p.wheelRadius, p.tireWidth, F ? 1 : 0], tape: B.tape, caliper: B.caliper, helmet: B.helmet });
     this.group = new THREE.Group(); this.body = new THREE.Group(); const near = this.near = new THREE.Group(), far = this.far = new THREE.Group(); near.position.x = far.position.x = this.a; this.body.add(near, far); this.group.add(this.body); near.visible = false; const both = new THREE.Group(); both.position.x = this.a; this.body.add(both);
     this.wheels = [[this.a, -p.trackF / 2, p.tireWidth, 1], [this.a, p.trackF / 2, p.tireWidth, 1], [-this.b, -p.trackR / 2, p.tireWidthR ?? p.tireWidth, 0], [-this.b, p.trackR / 2, p.tireWidthR ?? p.tireWidth, 0]].map(([x, z, w, front]) => { const pivot = new THREE.Group(), side = new THREE.Group(), n = new THREE.Group(), f = new THREE.Group(), cal = new THREE.Group(); pivot.position.set(x, p.wheelRadius, z); side.scale.z = Math.sign(z) * w / p.tireWidth; pivot.add(side); side.add(n, f, cal); this.group.add(pivot); n.visible = cal.visible = false; return { pivot, n, f, cal, front }; });
-    this.tag = nameTag(name, color); root.add(this.group, this.tag); this.s = null; this.mix = { x: 0, y: 0, p: 0, vx: 0, vy: 0, w: 0, t: 0, k: 0.1 }; this.bits = []; this.pairs = new Map(); this.told = new Map(); this.mine = new Map(); this.roll = 0; this.idx = 0; this.o = { x: 0, y: 0, psi: 0, vx: 0, vy: 0, w: 0 }; this.l = { x: 0, y: 0, psi: 0, vx: 0, vy: 0, w: 0 }; this.x = this.y = this.psi = this.vx = this.vy = this.w = this.z = 0; this.up = new THREE.Vector3(0, 1, 0); this.lean = [0, 0]; this.shown = false; this.group.visible = this.tag.visible = false;
+    this.tag = nameTag(name, color); this.talk = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false })); this.talk.renderOrder = 9; this.talk.layers.set(2); this.talk.visible = false; this.mood = 0; root.add(this.group, this.tag, this.talk); this.s = null; this.mix = { x: 0, y: 0, p: 0, vx: 0, vy: 0, w: 0, t: 0, k: 0.1 }; this.bits = []; this.pairs = new Map(); this.told = new Map(); this.mine = new Map(); this.roll = 0; this.idx = 0; this.o = { x: 0, y: 0, psi: 0, vx: 0, vy: 0, w: 0 }; this.l = { x: 0, y: 0, psi: 0, vx: 0, vy: 0, w: 0 }; this.x = this.y = this.psi = this.vx = this.vy = this.w = this.z = 0; this.up = new THREE.Vector3(0, 1, 0); this.lean = [0, 0]; this.shown = false; this.group.visible = this.tag.visible = false;
     this.ready = Promise.all([carFile(car), carFile('driver'), live && live.ready, plateReady]).then(([f, d]) => {
       if (this.dead) return; const G = f.groups; put(near, G.body, M); put(near, G.badge, M, { cast: false }); put(near, G.cabin, M, { cast: false }); if (G.pillar) put(near, G.pillar, M); if (G.pod) put(near, G.pod, M); const P = plates(car, B, both);
       put(far, G.bodyL || G.body, { ...M, tail: M.tailIn }); for (const w of this.wheels) { put(w.n, G.wheel, M); put(w.cal, G.caliper, M); put(w.f, G.wheelL || G.wheel, M); }
@@ -89,8 +96,10 @@ export class Rival {
   // 충돌 계산에 쓰는 상자(차체 가운데). ahead: 화면에 보이는 때보다 몇 초 뒤의 자리인지
   box(ahead = 0) { const c = this.bx ||= { g: this.g }; c.psi = this.psi + this.w * ahead; c.x = this.x + this.vx * ahead + this.cx * Math.cos(c.psi); c.y = this.y + this.vy * ahead + this.cx * Math.sin(c.psi); c.vx = this.vx; c.vy = this.vy; return c; }
   solid(ahead) { const c = this.by ||= { m: this.g.m, I: this.I }; c.x = this.x + this.vx * ahead; c.y = this.y + this.vy * ahead; c.vx = this.vx; c.vy = this.vy; c.w = this.w; return c; }
+  // 지금 하려는 일(봇, bot.js의 MOODS 번호)
+  think(i) { if (i === this.mood) return; this.mood = i; if (!i || !MOODS[i]) return; const q = talkOf(i); this.talk.material.map = q.t; this.talk.material.needsUpdate = true; this.talk.scale.set(0.042 * q.w / 44, 0.042, 1); this.talk.center.set(0.5, -1.0); }
   lod(near) { if (this.isNear === near) return; this.isNear = near; this.near.visible = near; this.far.visible = !near; for (const w of this.wheels) { w.n.visible = w.cal.visible = near; w.f.visible = !near; } }
-  dispose() { this.dead = true; this.group.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map.dispose(); this.tag.material.dispose(); for (const k in this.M) this.M[k].dispose(); if (this.plates) { this.plates[0].material.dispose(); for (const m of this.plates) m.geometry.dispose(); } }
+  dispose() { this.dead = true; this.group.removeFromParent(); this.tag.removeFromParent(); this.talk.removeFromParent(); this.talk.material.dispose(); this.tag.material.map.dispose(); this.tag.material.dispose(); for (const k in this.M) this.M[k].dispose(); if (this.plates) { this.plates[0].material.dispose(); for (const m of this.plates) m.geometry.dispose(); } }
 }
 const TMP = new THREE.Vector3(), TF = new THREE.Vector3(), TZ = new THREE.Vector3(), TX = new THREE.Vector3(), MB = new THREE.Matrix4();
 
@@ -101,14 +110,14 @@ export class Rivals {
   get list() { return [...this.map.values()]; }
   push(id, s, now) { const r = this.map.get(id); if (r) r.push(s, now); }
   update(now, dt, camera) {
-    this.now = now; const L = this.list; for (const r of L) { r.update(now, dt, this.track, this.night); r.d = r.shown ? camera.position.distanceTo(r.group.position) : 1e9; r.tag.material.opacity = clamp(1.3 - r.d / 420, 0.35, 1) * (r.d < 4 ? 0 : 1); }
+    this.now = now; const L = this.list; for (const r of L) { r.update(now, dt, this.track, this.night); r.d = r.shown ? camera.position.distanceTo(r.group.position) : 1e9; r.tag.material.opacity = clamp(1.3 - r.d / 420, 0.35, 1) * (r.d < 4 ? 0 : 1); r.talk.visible = this.chat !== false && r.shown && r.mood > 0 && r.d > 5 && r.d < 95; if (r.talk.visible) r.talk.position.copy(r.tag.position); }
     L.sort((a, b) => a.d - b.d).forEach((r, i) => r.lod(i < 2 && r.d < (r.isNear ? NEAR + 3 : NEAR)));
   }
   // 이 컴퓨터에서 달리는 차(내 차 또는 봇)가 다른 차들과 부딪혔는지. id, slot: 이 차의 번호와 출발 칸, ahead: 이번 화면에서 몇 초 나아간 때인지. 부딪히면 양쪽 다 그 자리에서 밀린다
   collide(car, id, slot, ahead) {
     let hit = 0; if (!this.on) return 0;
     for (const r of this.map.values()) {
-      if (r.id === id || !r.shown || r.s.flags & FLAG.ghost || (r.x - car.x) ** 2 + (r.y - car.y) ** 2 > 81) continue; const k = contact(car, r.box(ahead)); if (!k) continue; const v = shove(car, r.solid(ahead), k), D = shove.d, c = r.local; if (v > 0.15) { car.jolt = this.now + ahead; if (c) c.jolt = car.jolt; }
+      if (r.id === id || !r.shown || r.s.flags & FLAG.ghost || (r.x - car.x) ** 2 + (r.y - car.y) ** 2 > 81) continue; const k = contact(car, r.box(ahead)); if (!k) continue; const u = [car.vx, car.vy, r.vx, r.vy], v = shove(car, r.solid(ahead), k), D = shove.d, c = r.local; if (v > 0.4 && this.onHit) this.onHit(id, car, r, k, u, v); if (v > 0.15) { car.jolt = this.now + ahead; if (c) c.jolt = car.jolt; }
       if (c) { c.x += D.x; c.y += D.y; c.vx += D.vx; c.vy += D.vy; c.r += D.w; r.x += D.x; r.y += D.y; r.vx += D.vx; r.vy += D.vy; r.w += D.w; }      // 방장 컴퓨터에서 달리는 봇은 진짜로 민다
       else { const t = this.now + ahead; r.kick(id, slot, t, D); if (v > 0.02) { const m = r.mine.get(id) || { t: -1e9, v: 0 }; m.v = (t - m.t > 0.5 ? 0 : m.v) + v; m.t = t; r.mine.set(id, m); this.hot = true; } }      // mine: 내가 스스로 느낀 충격(상대가 알려 준 것과 겹쳐 받지 않게)
       if (v > hit) hit = v;

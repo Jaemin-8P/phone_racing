@@ -41,6 +41,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <div class="rTop"><b id="rPos">1</b><span id="rOf">/1</span><em id="rLap"></em></div>
     <ol id="rList"></ol>
     <div class="rTime"><span>이번 <b id="rNow">-</b></span><span>최고 <b id="rBest">-</b></span></div>
+    <span class="tow">앞차 바람막이 · 공기 저항 <b id="rTow"></b></span>
   </div>
 
   <div id="topRight">
@@ -86,6 +87,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
   <div id="note"></div>
   <div id="lights" hidden aria-label="출발 신호"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="big" aria-live="polite"></div>
+  <div id="judge" aria-live="polite"></div>
   <div id="recBox" class="panel" hidden>
     <div class="recTop"><span id="recHead">새 기록</span><b id="recText"></b></div>
     <div class="recRow"><input id="recName" maxlength="10" placeholder="랭킹에 올릴 이름" aria-label="랭킹에 올릴 이름" autocomplete="off"><button id="recSave" class="btn go">저장</button><button id="recSkip" class="btn">안 올리기</button></div>
@@ -179,8 +181,10 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
       <label>바퀴 <select id="r-laps"></select></label>
       <label>차 종류 <select id="r-cls"></select></label>
       <label>부딪힘 <select id="r-hits"><option value="1">부딪혀요</option><option value="0">통과해요</option></select></label>
-      <label>방 공개 <select id="r-pub"><option value="1">목록에 보여요</option><option value="0">코드로만</option></select></label>
-      <label>봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></span></label>
+      <label>공개 <select id="r-pub"><option value="1">목록에 보여요</option><option value="0">코드로만</option></select></label>
+      <label class="wide">봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></span></label>
+      <div class="rules"><span>룰</span><div id="r-rules"></div></div>
+      <p id="ruleHint" hidden></p>
     </div>
     <div class="lbFoot"><p id="roomHint"></p><button id="rankAll" class="link">맵 랭킹</button></div>
   </section>
@@ -289,6 +293,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <label class="range">전체 맵 크기: 작게 <input type="range" id="set-mapScale" min="0.7" max="1.8" step="0.05"> 크게</label>
     <label><input type="checkbox" id="set-showG"> G 미터 (차가 받는 힘)</label>
     <label><input type="checkbox" id="set-showTires"> 타이어 색 (초록 여유 · 노랑 한계 · 빨강 미끄러짐)</label>
+    <label><input type="checkbox" id="set-aiTalk"> 봇이 지금 하려는 일 (이름표 위 작은 글씨)</label>
     <label><input type="checkbox" id="set-cleanHud"> 차 안 시점에서는 G 미터·타이어를 숨기고 내비를 작게</label>
     <h3>시야</h3>
     <label class="range">차 밖 시야각 <input type="range" id="set-fov" min="55" max="100" step="1"> <span id="fovVal" class="key"></span></label>

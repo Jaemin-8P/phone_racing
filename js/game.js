@@ -35,7 +35,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '' };
+const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', aiTalk: true, rules: [] };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -65,7 +65,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 20000); camera.layers.enable(2);      // 2번 층: 다른 사람 머리 위 이름표(거울에는 안 비친다)
 const smoke = new Smoke(scene);       // 타이어 연기·흙먼지
 const skids = new SkidMarks(scene);   // 미끄러진 자국
-const sparks = new Sparks(scene);     // 벽에 부딪힐 때 불꽃
+const sparks = new Sparks(scene);     // 벽이나 다른 차에 부딪힐 때 불꽃
 const gmeter = new GMeter($('gmeter'));
 const post = new Post(renderer);      // 밤 불빛 번짐
 addEventListener('resize', () => {
@@ -286,7 +286,7 @@ function onSetting(k) {
   sync(); showInfo();
 }
 function bindSettings() {
-  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'aiTalk', 'fovAuto']) {
     const el = $('set-' + k);
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
@@ -563,11 +563,11 @@ async function start(cfg = null) {
   if (gone()) { starting = false; $('loading').hidden = true; return; }
   {
     scene.add(view.group);
-    view.setLights(world.night, false);
+    view.setLights(world.night, false); smoke.dim = world.night ? 0.22 : 1;
     if (world.night && !headlight) { headlight = new THREE.SpotLight(0xfff0d8, HEAD, 170, 0.60, 0.8, 1.0); headlight.position.set(params.length * 0.45, 0.85, 0); headlight.target.position.set(20, -1.15, 0); view.group.add(headlight, headlight.target); }
     if (headlight) headlight.visible = world.night;
     applySetup(); applyGraphics(); showInfo(); loadBest();
-    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); } }); }
+    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); }, spark: (x, y, z, nx, ny, vx, vy, k) => sparks.emit(x, y, z, nx, ny, vx, vy, k, true), chat: () => settings.aiTalk }); }
     lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)'; $('btnLap').hidden = !!race; $('btnGarage').textContent = race ? '경기 그만두기 (G)' : '맵·차 고르기 (G)'; $('train').hidden = flow !== 'train'; document.body.classList.toggle('training', flow === 'train'); document.body.classList.toggle('racing', !!race); spot = null; trainBar(); hudSize();
     playing = true; pace.start(); toStart(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
     if (lineOn()) needBot();
@@ -647,6 +647,7 @@ function frame(now) {
   while (acc >= STEP && n < 120) {
     const wasAir = car.air;
     car.step(STEP, inp, assists, surf, ground);
+    if (drift && (n & 15) === 15) track.follow(track.nearest(car.x, car.y, trackIdx), car, followBuf);      // 화면이 끊기는 컴퓨터에서도 드리프트 길잡이는 0.016초마다 새로 본다
     if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) { resetToTrack(goodIdx); acc = 0; break; }
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
@@ -704,7 +705,8 @@ function frame(now) {
       else if (wet && !w.front && car.speed > 12) smoke.emit(k, wx, wy, wz, Math.min(0.5, car.speed / 70) + tire * 0.4, dt, car.vx, car.vy, 0xcfdade);
       else smoke.emit(k, wx, wy, wz, dust ? 0 : tire, dt, car.vx, car.vy);
     });
-    smoke.update(dt); sparks.update(dt);
+    if (race) race.slides((k, x, y, z, hx, hy, v, w, r) => { skids.add(k, x, y, z, hx, hy, track.rain > 0.5 ? 0 : v * 0.7, w || 0.2); smoke.emit(k, x, y, z, v * 0.6, dt, r.vx, r.vy, track.rain > 0.5 ? 0xcfdade : 0xffffff); });      // 상대 차의 드리프트
+    smoke.update(dt); sparks.update(dt, car.vx, car.vy);
     const load = params.ClA ? 1 + 0.6 * params.ClA * car.speed * car.speed / (car.mass * 9.81) : 1;     // 다운포스만큼 한계 원이 커진다
     const peak = gmeter.draw(-(car.ayF + car.turnA) / 9.81, car.axF / 9.81, params.tire.mu * 0.87 * load * track.surfaceAt(trackIdx, car.x, car.y).mu, dt, gScale);
     $('gPeak').textContent = `최대 ${peak.toFixed(2)}G`;
@@ -738,7 +740,7 @@ function frame(now) {
     $('assistDrift').classList.toggle('active', car.driftLatched);
     $('assistDrift').textContent = car.driftLatched ? 'DRIFT' : 'DRIFT 잠금';
     const ang = car.speed > 4 ? Math.abs(Math.atan2(car.lateral, car.forward)) * 57.3 : 0;      // 차 머리가 가는 방향에서 돌아간 각도
-    $('drift').hidden = !car.drifting || ang < 10;
+    $('drift').hidden = !car.drifting || ang < 10 || (race && !car.driftLatched && race.time - (car.jolt ?? -9) < 1.8);      // 남에게 박혀서 돈 것은 드리프트가 아니다
     $('drift').textContent = `DRIFT ${Math.round(ang)}°`;
     const far = Math.abs(track.lateral(trackIdx, car.x, car.y)) > track.samples[trackIdx].hw + 40;
     $('msg').textContent = far ? 'R 키를 누르면 트랙으로 돌아가요' : '';

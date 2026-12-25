@@ -146,7 +146,8 @@ export class Garage {
     this.turn.rotation.y = this.yaw;
     const w = innerWidth, h = innerHeight, b = $(this.home ? 'homeStage' : 'stage').getBoundingClientRect();
     // 가운데 빈 칸에 차가 오도록 화면을 비켜서 비춘다
-    const cx = (b.left + b.width / 2) / w * 2 - 1, cy = 1 - (b.top + b.height * 0.60) / h * 2, fit = Math.min(b.width / 760, b.height / 330);
+    // 큰 날개가 있는 차가 위쪽 글씨를 가리지 않게, 글씨가 끝나는 곳 아래에 차를 놓는다(자리가 모자라면 조금 작게, 32차)
+    const tb = this.home ? 0 : $('match').getBoundingClientRect().bottom + 4, fit = Math.min(b.width / 760, b.height / 330, this.home ? 9 : Math.max(0.45, (b.bottom - tb) / 315)), mid = Math.max(b.top + b.height * 0.60, tb ? tb + 182 * fit : 0), cx = (b.left + b.width / 2) / w * 2 - 1, cy = 1 - mid / h * 2;
     this.cam.aspect = w / h; this.cam.fov = 30; if (this.home) this.cam.position.set(0, 1.55, 8.4 / Math.min(1, b.width / h / 0.95)); else this.cam.position.set(0, 2.5, 10.3 * (h / 720) / Math.max(0.45, fit)); this.cam.lookAt(0, 0.62, 0); this.cam.updateProjectionMatrix();
     this.cam.projectionMatrix.elements[8] = -cx; this.cam.projectionMatrix.elements[9] = -cy; this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
     this.r.render(this.scene, this.cam);

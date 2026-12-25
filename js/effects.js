@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { toV3, roadZ } from './world/kit.js';
 
-const MAX_SEG = 3000;
+const MAX_SEG = 4500;
 
 export class SkidMarks {
   constructor(scene) {
@@ -61,7 +61,7 @@ export class SkidMarks {
 }
 
 export class Smoke {
-  constructor(scene, count = 140) {
+  constructor(scene, count = 170) {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'), grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
     grad.addColorStop(0, 'rgba(235,235,235,0.9)'); grad.addColorStop(1, 'rgba(235,235,235,0)');
@@ -74,20 +74,20 @@ export class Smoke {
       scene.add(s);
       this.parts.push({ s, life: 0, max: 1, vx: 0, vy: 0, vz: 0 });
     }
-    this.i = 0;
+    this.i = 0; this.dim = 1;                                        // dim: 둘레의 밝기. 밤에는 연기도 어둡게(안 그러면 하얗게 빛나 보인다)
     this.acc = [0, 0, 0, 0];
   }
 
   // 바퀴 k에서 세기(0~1)만큼 연기. dt 동안 생길 양을 쌓았다가 뿜는다. tint: 색(타이어 연기 흰색 · 흙먼지 갈색 · 물보라)
   emit(k, x, y, z, strength, dt, carVx, carVy, tint = 0xffffff) {
     if (strength <= 0) { this.acc[k] = 0; return; }
-    this.acc[k] += strength * 28 * dt;          // 초당 최대 28개
+    this.acc[k] = (this.acc[k] || 0) + strength * 28 * dt;          // 초당 최대 28개
     while (this.acc[k] >= 1) {
       this.acc[k] -= 1;
       const p = this.parts[this.i];
       this.i = (this.i + 1) % this.parts.length;
       p.s.position.copy(toV3(x + (Math.random() - 0.5) * 0.3, y + (Math.random() - 0.5) * 0.3, z + 0.25));
-      p.s.material.color.setHex(tint);
+      p.s.material.color.setHex(tint).multiplyScalar(this.dim);
       const v = toV3(carVx * 0.25 + (Math.random() - 0.5), carVy * 0.25 + (Math.random() - 0.5), 0);
       p.vx = v.x; p.vz = v.z; p.vy = 0.6 + Math.random() * 0.5;
       p.life = 0; p.max = 1.2 + Math.random() * 0.8; p.a0 = 0.18 + strength * 0.3;
@@ -184,22 +184,37 @@ export class GMeter {
   }
 }
 
-// ── 불꽃: 벽에 긁히거나 부딪힐 때 튀는 쇳가루
+// ── 불꽃: 벽이나 다른 차에 긁히거나 부딪힐 때 튀는 쇳가루. 선(LineSegments)은 어디서나 1픽셀이라 낮에는 안 보여서, 화면을 보는 얇은 띠로 그린다
 export class Sparks {
-  constructor(scene, n = 220) {
-    this.n = n; this.p = new Float32Array(n * 6); this.a = new Float32Array(n * 2); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.next = 0; this.live = false;
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('a', new THREE.BufferAttribute(this.a, 1).setUsage(THREE.DynamicDrawUsage));
-    this.mesh = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'attribute float a; varying float v; void main() { v = a; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }', fragmentShader: 'varying float v; void main() { gl_FragColor = vec4( mix( vec3( 1.0, 0.35, 0.05 ), vec3( 1.0, 0.92, 0.7 ), v ) * 1.6, v ); }' }));
+  constructor(scene, n = 300) {
+    this.n = n; this.x = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.next = 0; this.live = false;
+    this.p = new Float32Array(n * 12); this.b = new Float32Array(n * 12); this.c = new Float32Array(n * 12); const ix = [];
+    for (let i = 0; i < n; i++) { this.c.set([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], i * 12); ix.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2); }
+    const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', this.p], ['b', this.b], ['c', this.c]]) g.setAttribute(k, new THREE.BufferAttribute(a, 3).setUsage(THREE.DynamicDrawUsage)); g.setIndex(ix);
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { res: { value: new THREE.Vector2(1, 1) } },
+      // c: 띠의 어느 쪽(-1, 1), 머리(0)와 꼬리(1), 밝기
+      vertexShader: 'attribute vec3 b, c; uniform vec2 res; varying vec3 k; void main() { vec4 p = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ), q = projectionMatrix * modelViewMatrix * vec4( b, 1.0 ); k = c; if ( p.w < 0.2 || q.w < 0.2 || c.z <= 0.0 ) { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); return; } vec2 d = ( p.xy / p.w - q.xy / q.w ) * res; float l = length( d ); d = l > 0.01 ? d / l : vec2( 0.0, 1.0 ); float w = max( 1.2, 0.028 * res.y * projectionMatrix[1][1] * 0.5 / p.w ); vec4 o = c.y > 0.5 ? q : p; o.xy += ( vec2( -d.y, d.x ) * c.x * w * ( 1.0 - 0.6 * c.y ) + d * w * ( 1.0 - c.y ) ) * 2.0 / res * o.w; gl_Position = o; }',
+      fragmentShader: 'varying vec3 k; void main() { float e = 1.0 - k.x * k.x, h = 1.0 - k.y; gl_FragColor = vec4( mix( vec3( 1.0, 0.42, 0.06 ), vec3( 1.0, 0.94, 0.72 ), e * h * k.z ) * 1.2, k.z * smoothstep( 0.0, 0.45, e ) * ( 0.12 + 0.88 * h ) ); }' });
+    this.mesh = new THREE.Mesh(g, m); this.mesh.onBeforeRender = (r) => { const t = r.getRenderTarget(); if (t) m.uniforms.res.value.set(t.width, t.height); else r.getDrawingBufferSize(m.uniforms.res.value); m.uniformsNeedUpdate = true; };
     this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
   }
-  // 닿은 자리(물리 좌표), 벽 방향(nx, ny), 차 속도, 세기(m/s)
-  emit(x, y, z, nx, ny, vx, vy, k) {
-    const n = Math.min(46, Math.round(2 + k * 5)); this.live = true;
-    for (let q = 0; q < n; q++) { const i = this.next; this.next = (i + 1) % this.n; const h = z + 0.25 + Math.random() * 0.45, s = 0.35 + Math.random() * 0.5, o = 0.5 + Math.random() * (1.5 + k * 0.5); this.life[i] = 0.25 + Math.random() * 0.45; this.v[i * 3] = vx * s + nx * o + (Math.random() - 0.5) * 3; this.v[i * 3 + 1] = 0.8 + Math.random() * (2 + k * 0.45); this.v[i * 3 + 2] = -(vy * s + ny * o) + (Math.random() - 0.5) * 3; this.p.set([x, h, -y, x, h, -y], i * 6); }
+  // 닿은 자리(물리 좌표), 벽 방향(nx, ny), 차 속도, 세기(m/s). both: 차와 차 사이라 양옆 틈으로 튄다(내 차 쪽으로 보내면 차체에 가려서 안 보인다)
+  emit(x, y, z, nx, ny, vx, vy, k, both = false) {
+    const n = Math.min(80, Math.round(3 + k * 7)), R = Math.random, up = 1.2 + Math.min(k, 14) * 0.12; this.live = true;
+    for (let q = 0; q < n; q++) {
+      const i = this.next, w = i * 3; this.next = (i + 1) % this.n; const s = 0.35 + R() * 0.5, o = both ? (R() - 0.5) * (1.5 + k * 0.2) : 0.3 + R() * (1 + k * 0.35), t = (R() * 2 - 1) * (both ? 2 + k * 0.6 : 1.5 + k * 0.25);
+      this.life[i] = 0.3 + R() * 0.55; this.v[w] = vx * s + nx * o - ny * t; this.v[w + 1] = up + R() * (2.6 + Math.min(k, 14) * 0.32); this.v[w + 2] = -(vy * s + ny * o + nx * t); this.x[w] = x; this.x[w + 1] = z + 0.3 + R() * 0.45; this.x[w + 2] = -y;
+    }
   }
-  update(dt) {
-    if (!this.live) return; let any = false;
-    for (let i = 0; i < this.n; i++) { if (this.life[i] <= 0) { this.a[i * 2] = this.a[i * 2 + 1] = 0; continue; } any = true; this.life[i] -= dt; this.v[i * 3 + 1] -= 9.8 * dt; const o = i * 6, w = i * 3; for (let q = 0; q < 3; q++) { this.p[o + q] += this.v[w + q] * dt; this.p[o + 3 + q] = this.p[o + q] - this.v[w + q] * 0.028; } const f = Math.max(0, Math.min(1, this.life[i] * 3)); this.a[i * 2] = f; this.a[i * 2 + 1] = f * 0.15; }
-    this.live = any; this.mesh.visible = any; this.mesh.geometry.attributes.position.needsUpdate = true; this.mesh.geometry.attributes.a.needsUpdate = true;
+  // vx, vy: 카메라가 따라가는 차의 속도. 화면에서 실제로 지나가는 쪽으로 꼬리가 늘어진다
+  update(dt, vx = 0, vy = 0) {
+    if (!this.live) return; let any = false; const { x, v, p, b, c } = this;
+    for (let i = 0; i < this.n; i++) {
+      const w = i * 3, o = i * 12; if (this.life[i] <= 0) { if (c[o + 2]) c[o + 2] = c[o + 5] = c[o + 8] = c[o + 11] = 0; continue; }
+      any = true; this.life[i] -= dt; v[w + 1] -= 9.8 * dt; x[w] += v[w] * dt; x[w + 1] += v[w + 1] * dt; x[w + 2] += v[w + 2] * dt;
+      const f = Math.max(0, Math.min(1, this.life[i] * 4)), hx = x[w] - (v[w] - vx * 0.8) * 0.03, hy = x[w + 1] - v[w + 1] * 0.03, hz = x[w + 2] - (v[w + 2] + vy * 0.8) * 0.03;
+      for (let q = 0; q < 12; q += 3) { p[o + q] = x[w]; p[o + q + 1] = x[w + 1]; p[o + q + 2] = x[w + 2]; b[o + q] = hx; b[o + q + 1] = hy; b[o + q + 2] = hz; c[o + q + 2] = f; }
+    }
+    this.live = any; this.mesh.visible = any; const g = this.mesh.geometry.attributes; g.position.needsUpdate = g.b.needsUpdate = g.c.needsUpdate = true;
   }
 }

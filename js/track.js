@@ -204,17 +204,63 @@ function longer(pts, def, ds) {
   return [...P, ...pts, ...Q];
 }
 
-// 같은 높이로 나란히 달리는 두 구간이 겹치면 양쪽으로 조금씩 벌린다(27차: 바쿠의 바닷가 길). 벌리는 양은 길을 따라 부드럽게 이어진다
-function apart(pts, ds, open, k) {
-  const n = pts.length, C = 30, GAP = 2.7, far = Math.round(70 / ds), H = Math.round(26 / ds), wrap = (i) => (open ? Math.min(n - 1, Math.max(0, i)) : ((i % n) + n) % n), soft = (v) => { const o = new Float64Array(n); let a = 0; for (let j = -H; j <= H; j++) a += v[wrap(j)]; for (let i = 0; i < n; i++) { o[i] = a / (2 * H + 1); a += v[wrap(i + H + 1)] - v[wrap(i - H)]; } return o; };
-  for (let it = 0; it < 12; it++) {
-    const g = new Map(), X = new Float64Array(n), Y = new Float64Array(n); let any = false; pts.forEach((p, i) => { const q = Math.floor(p[0] / C) * 65537 + Math.floor(p[1] / C), l = g.get(q); if (l) l.push(i); else g.set(q, [i]); });
+// 나란히 달리는 두 구간이 겹치면 양쪽으로 조금씩 벌린다(27차: 바쿠의 바닷가 길). 벌리는 양은 길을 따라 부드럽게 이어진다
+// 산길(touge)은 높이가 달라도 벌린다: 위아래 단 사이에 가드레일과 비탈이 들어갈 자리가 있어야 한다(32차)
+function apart(pts, ds, open, touge) {
+  const n = pts.length, C = 34, far = Math.round((touge ? 88 : 70) / ds), H = Math.round(26 / ds), { at, soft } = along(n, open), gapOf = (dz) => (dz > 26 ? -1 : touge ? 3.4 + Math.min(1.6, dz * 0.14) : dz > 4 ? 3.2 + Math.min(1.6, dz * 0.12) : 2.7), dist = (a, b) => { const d = Math.abs(a - b); return open ? d : Math.min(d, n - d); };
+  const cross = [], R = 130 / ds, over = (i, j) => cross.some(([a, b]) => (dist(i, a) < R && dist(j, b) < R) || (dist(i, b) < R && dist(j, a) < R));      // 위아래로 엇갈려 지나가는 입체 교차로는 그대로 둔다
+  const scan = (each, find) => {
+    const g = new Map(); pts.forEach((p, i) => { const q = Math.floor(p[0] / C) * 65537 + Math.floor(p[1] / C), l = g.get(q); if (l) l.push(i); else g.set(q, [i]); });
     for (let i = 0; i < n; i++) {
-      const p = pts[i], a = Math.floor(p[0] / C), b = Math.floor(p[1] / C); let m = GAP, u = 0, v = 0; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) for (const j of g.get((a + e) * 65537 + b + f) || []) { let dj = Math.abs(j - i); if (!open) dj = Math.min(dj, n - dj); const q = pts[j]; if (dj < far || Math.abs(q[2] - p[2]) > 4) continue; const D = Math.hypot(p[0] - q[0], p[1] - q[1]) || 0.01, r = D - (p[3] + q[3]) * k; if (r < m) { m = r; u = (p[0] - q[0]) / D; v = (p[1] - q[1]) / D; } }
-      if (m < GAP) { any = true; X[i] = u * (GAP - m) * 0.62; Y[i] = v * (GAP - m) * 0.62; }
+      const p = pts[i], a = Math.floor(p[0] / C), b = Math.floor(p[1] / C); let m = 0, bj = -1, bD = 0;
+      for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) for (const j of g.get((a + e) * 65537 + b + f) || []) { let dj = Math.abs(j - i); if (!open) dj = Math.min(dj, n - dj); if (dj < far) continue; const q = pts[j], dz = Math.abs(q[2] - p[2]), gap = gapOf(dz); if (gap < 0) continue; const D = Math.hypot(p[0] - q[0], p[1] - q[1]) || 0.01, r = gap + p[3] + q[3] - D; if (r > m && !(dz > 3 && cross.length && over(i, j))) { m = r; bj = j; bD = D; } if (find && !touge && D < 4 && dz > 3 && !over(i, j)) cross.push([i, j]); }
+      if (bj >= 0) each(i, bj, m, bD);
     }
-    if (!any) break; const sx = soft(soft(X)), sy = soft(soft(Y)); for (let i = 0; i < n; i++) { pts[i][0] += sx[i]; pts[i][1] += sy[i]; }
+  };
+  scan(() => {}, true);
+  for (let it = 0; it < 16; it++) {
+    const X = new Float64Array(n), Y = new Float64Array(n); let any = false;
+    scan((i, j, m, D) => { any = true; X[i] = (pts[i][0] - pts[j][0]) / D * m * 0.62; Y[i] = (pts[i][1] - pts[j][1]) / D * m * 0.62; });
+    if (!any) break; const sx = soft(soft(X, H), H), sy = soft(soft(Y, H), H); for (let i = 0; i < n; i++) { pts[i][0] += sx[i]; pts[i][1] += sy[i]; }
   }
+  // 그래도 모자란 곳은 그 자리만 폭을 줄인다
+  for (let it = 0; it < 6; it++) {
+    const cut = new Float64Array(n); let any = false; scan((i, j, m) => { if (m > 0.15) { any = true; cut[i] = Math.max(cut[i], m * 0.55); } }); if (!any) break;
+    const w = Math.round(8 / ds), c2 = new Float64Array(n); for (let i = 0; i < n; i++) { let m = 0; for (let k = -w; k <= w; k++) m = Math.max(m, cut[at(i + k)]); c2[i] = m; } const c3 = soft(c2, w); for (let i = 0; i < n; i++) pts[i][3] = Math.max(pts[i][4] * 0.8, pts[i][3] - c3[i]);
+  }
+}
+// 길을 따라 이어진 숫자들을 다루는 도구: at 번호 맞추기, soft 앞뒤 h칸 평균
+const along = (n, open) => { const at = open ? (i) => Math.min(n - 1, Math.max(0, i)) : (i) => ((i % n) + n) % n; return { at, soft: (v, h) => { const o = new Float64Array(n); let a = 0; for (let j = -h; j <= h; j++) a += v[at(j)]; for (let i = 0; i < n; i++) { o[i] = a / (2 * h + 1); a += v[at(i + h + 1)] - v[at(i - h)]; } return o; } }; };
+
+// 폭 넓히기(32차): 앞차를 옆으로 지나갈 수 있게 모든 길을 실제보다 넓게 만든다. 얼마나인지는 data/maps.js의 ROOM
+//  k 배율, lo·hi 가장 좁은·넓은 폭, more U턴에서 더 넓히는 폭, inner U턴 안쪽에 남기는 반경(m)
+// U턴은 폭만 넓히면 안쪽이 접히므로, 길 자체를 바깥으로 둥글게 밀어서 반경과 폭이 같이 커지게 한다. 차가 가로로 서서 돌아 나갈 자리가 생긴다
+function roomy(pts, def, ds, open) {
+  const n = pts.length, { at, soft } = along(n, open), { k, lo, hi, more, inner } = def.room, touge = def.edge === 'touge', W = Math.max(1, Math.round(16 / ds)), H = Math.max(1, Math.round(13 / ds)), h2 = Math.max(1, Math.round(4 / ds)), old = new Float64Array(n);
+  for (let i = 0; i < n; i++) { pts[i][4] = pts[i][3]; pts[i][3] = Math.min(Math.max(hi / 2, pts[i][3]), Math.max(lo / 2, pts[i][3] * k)); }
+  for (let i = 1; i < n; i++) old[i] = old[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const bend = () => { const c = new Float64Array(n); for (let i = 0; i < n; i++) { const a = pts[at(i - h2)], b = pts[i], d = pts[at(i + h2)], x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = d[0] - b[0], y2 = d[1] - b[1], l = Math.hypot(x1, y1) + Math.hypot(x2, y2); c[i] = l > 0.1 ? 2 * Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2) / l : 0; } return c; };
+  const c0 = soft(bend(), W), hp = Float64Array.from(c0, (v) => { const t = Math.min(1, Math.max(0, (Math.abs(v) - 0.026) / 0.030)); return t * t * (3 - 2 * t); }), wide = soft(soft(hp, H), Math.round(H * 0.7));
+  let top = 0; for (const v of wide) top = Math.max(top, v); for (let i = 0; i < n; i++) pts[i][3] += more / 2 * Math.min(1, wide[i] * 1.25);
+  const pull = def.room.reach ?? 7, sum = new Float64Array(n);
+  for (let it = 0; it < 10; it++) {                                        // 반경이 모자란 곳을 바깥으로 조금씩
+    const c = bend(), d = new Float64Array(n); let any = false;
+    for (let i = 0; i < n; i++) { const R = 1 / Math.max(1e-4, Math.abs(c[i])), need = pts[i][3] + inner - R; if (need > 0.25 && Math.abs(sum[i]) < pull) { any = true; d[i] = -Math.sign(c[i]) * Math.min(need, 2.4) * 0.8; } }
+    if (!any) break; const m = new Float64Array(n), w = Math.round(6 / ds); for (let i = 0; i < n; i++) { let b = 0; for (let q = -w; q <= w; q++) { const v = d[at(i + q)]; if (Math.abs(v) > Math.abs(b)) b = v; } m[i] = b; }
+    const s = soft(soft(m, H), H), nx = new Float64Array(n), ny = new Float64Array(n); for (let i = 0; i < n; i++) { const a = pts[at(i - 1)], b = pts[at(i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1; nx[i] = -ty / l; ny[i] = tx / l; }
+    const f = (i) => (open ? Math.min(1, i * ds / 40, (n - 1 - i) * ds / 40) : 1); for (let i = 0; i < n; i++) { pts[i][0] += nx[i] * s[i] * f(i); pts[i][1] += ny[i] * s[i] * f(i); sum[i] += s[i]; }
+  }
+  apart(pts, ds, open, touge);
+  for (let i = 0; i < n; i++) pts[i][5] = wide[i];
+  // 길어진 만큼 점을 다시 고르게 놓는다. 맵에 0~1로 적힌 자리(물, 명물, 터널)는 새 길이에 맞춰 옮긴다
+  const len = [0]; for (let i = 1; i <= (open ? n - 1 : n); i++) { const a = pts[i - 1], b = pts[i % n]; len.push(len[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  const L = len[len.length - 1], N = Math.round(L / ds), out = []; for (let i = 0, j = 0; i < N + (open ? 1 : 0); i++) { const s = L * i / N; while (j < len.length - 2 && len[j + 1] < s) j++; const a = pts[j], b = pts[(j + 1) % n], t = Math.min(1, Math.max(0, (s - len[j]) / Math.max(1e-6, len[j + 1] - len[j]))); out.push([0, 1, 2, 3, 4, 5].map((q) => a[q] + (b[q] - a[q]) * t)); }
+  // 아주 급하게 꺾인 곳은 안쪽 가장자리가 접히지 않을 만큼만 넓힌다
+  { const M = out.length, G = along(M, open), lim = new Float64Array(M), hh = Math.max(1, Math.round(4 / ds)); for (let i = 0; i < M; i++) { let r = 1e9; for (const q of [hh, 1]) { const a = out[G.at(i - q)], b = out[i], c = out[G.at(i + q)], x1 = b[0] - a[0], y1 = b[1] - a[1], x2 = c[0] - b[0], y2 = c[1] - b[1], l = Math.hypot(x1, y1) + Math.hypot(x2, y2), v = l > 0.1 ? Math.abs(2 * Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2) / l) : 0; r = Math.min(r, 1 / Math.max(1e-4, v)); } lim[i] = Math.min(0, Math.max(out[i][4], r * 0.8 - 0.3) - out[i][3]); }
+    const w = Math.round(6 / ds), lo2 = new Float64Array(M); for (let i = 0; i < M; i++) { let v = 0; for (let q = -w; q <= w; q++) v = Math.min(v, lim[G.at(i + q)]); lo2[i] = v; } const cut = G.soft(lo2, w); for (let i = 0; i < M; i++) out[i][3] += cut[i]; }
+  const m = len.length - 1, fr = (u) => { const q = Math.floor(u), v = (u - q) * m, a = Math.min(m - 1, Math.floor(v)); return q + (len[a] + (len[a + 1] - len[a]) * (v - a)) / L; }, two = (l) => l && l.map(([a, b, ...r]) => [fr(a), fr(b), ...r]);
+  if (def.water) def.water = def.water.map(([t, s, u, v, d]) => [t, s, fr(u), fr(v), d]); if (def.marks) def.marks = def.marks.map(([q, u, ...r]) => [q, fr(u), ...r]); if (def.sky) def.sky = [def.sky[0], fr(def.sky[1]), ...def.sky.slice(2)]; if (def.tunnel) def.tunnel = two(def.tunnel); if (def.bank) def.bank = two(def.bank);
+  return out;
 }
 
 export function buildTrack(def, geo, spacing) {
@@ -226,14 +272,15 @@ export function buildTrack(def, geo, spacing) {
   const k = def.scale || 1;
   let pts = real ? pathFromGeo(geo, spacing) : def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
   if (real && !geo.closed && (def.lead || def.tail)) pts = longer(pts, def, spacing);
-  const open = real && !geo.closed, N = pts.length, half = (def.width ?? def.w ?? 12) / 2;
-  if (real && def.edge !== 'touge') apart(pts, spacing, open, def.wide || 1);
+  const open = real && !geo.closed, half = (def.width ?? def.w ?? 12) / 2;
+  if (real && def.room) pts = roomy(pts, def, spacing, open);
+  const N = pts.length;
   const ix = open ? (i) => (i < 0 ? 0 : i >= N ? N - 1 : i) : (i) => ((i % N) + N) % N;      // 열린 길은 끝에서 멈추고, 닫힌 길은 돌아간다
 
   // 접선·법선·곡률
   const samples = pts.map((p, i) => {
     const a = pts[ix(i - 1)], b = pts[ix(i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1;
-    return { x: p[0], y: p[1], tx: tx / l, ty: ty / l, nx: -ty / l, ny: tx / l, s: i * spacing, curv: 0, z: 0, sl: 0, kv: 0, bk: 0, hw: p[3] ? p[3] * (def.wide || 1) : half };
+    return { x: p[0], y: p[1], tx: tx / l, ty: ty / l, nx: -ty / l, ny: tx / l, s: i * spacing, curv: 0, z: 0, sl: 0, kv: 0, bk: 0, hw: p[3] || half, hp: p[5] || 0 };
   });
   const cw = def.poly || real ? 2 : 3;
   for (let i = 0; i < N; i++) {
@@ -252,6 +299,11 @@ export function buildTrack(def, geo, spacing) {
       for (let i = 0; i < N; i++) { let d = Math.abs(i - c); d = Math.min(d, N - d); if (d < hw) z[i] += b.h * 0.5 * (1 + Math.cos(Math.PI * d / hw)); }
     }
     z = smooth(z, 1);
+    // 넓어진 U턴은 덜 가파르게(32차): 안쪽 가장자리는 도는 길이가 짧아서 같은 높이를 오르면 훨씬 가파르다. 덜어낸 높이는 앞뒤 곧은 길에 나눠 준다
+    if (real && samples.some((s) => s.hp > 0.05)) {
+      const cut = new Float64Array(N), free = Float64Array.from(samples, (s) => 1 - Math.min(1, s.hp * 1.2) * 0.95), B = Math.round(70 / spacing), bl = (v) => smooth(smooth(v, B), B), den = bl(free); for (let i = 0; i < N; i++) { const d = open && i === N - 1 ? 0 : z[ix(i + 1)] - z[i]; cut[i] = d * 0.45 * Math.min(1, samples[i].hp * 1.2); }
+      const back = bl(Float64Array.from(cut, (v, i) => v / den[i])); let a = 0, tot = 0; const dz = new Float64Array(N); for (let i = 0; i < N; i++) { dz[i] = back[i] * free[i] - cut[i]; tot += dz[i]; } const o = new Float64Array(N); for (let i = 0; i < N; i++) { o[i] = z[i] + a - tot * i / N; a += dz[i]; } z = smooth(o, 2);
+    }
     for (let i = 0; i < N; i++) samples[i].z = z[i];
     for (let i = 0; i < N; i++) samples[i].sl = (z[ix(i + 1)] - z[ix(i - 1)]) / ((open ? ix(i + 1) - ix(i - 1) : 2) * spacing);
     for (let i = 0; i < N; i++) samples[i].kv = (samples[ix(i + 1)].sl - samples[ix(i - 1)].sl) / (2 * spacing);
@@ -300,7 +352,10 @@ export function buildTrack(def, geo, spacing) {
     follow(i, car, out) {
       const s = samples[i], v = Math.max(car.speed, 4), Ld = Math.min(24, Math.max(7, v * 0.5)), j = open ? Math.min(N - 1, i + Math.round(Ld / spacing)) : ix(i + Math.round(Ld / spacing)), q = samples[j], lat = this.lateral(i, car.x, car.y), b = this.bend(i, Ld * 1.6);
       const off = Math.sign(b) * Math.min(1.1, q.hw * 0.28) * Math.min(1, Math.abs(b) / 0.01), dx = q.x + q.nx * off - car.x, dy = q.y + q.ny * off - car.y, h = car.speed > 2 ? Math.atan2(car.vy, car.vx) : car.psi, L = Math.max(3, Math.hypot(dx, dy)), a = Math.atan2(dy, dx) - h;
-      out.k = 2 * Math.sin(a) / L; out.e = Math.atan2(s.tx * Math.sin(h) - s.ty * Math.cos(h), s.tx * Math.cos(h) + s.ty * Math.sin(h)); out.roomL = this.wallL[i] - lat; out.roomR = this.wallR[i] + lat; return out;
+      { const o2 = Math.sign(b) * Math.max(Math.abs(off), Math.min(1, Math.abs(b) / 0.02) * (q.hw - 3.2)), x2 = q.x + q.nx * o2 - car.x, y2 = q.y + q.ny * o2 - car.y; out.kIn = 2 * Math.sin(Math.atan2(y2, x2) - h) / Math.max(3, Math.hypot(x2, y2)); }      // kIn: 안쪽 라인을 탈 때(핸들을 끝까지 꺾었을 때)
+      out.k = 2 * Math.sin(a) / L; out.e = Math.atan2(s.tx * Math.sin(h) - s.ty * Math.cos(h), s.tx * Math.cos(h) + s.ty * Math.sin(h)); out.roomL = this.wallL[i] - lat; out.roomR = this.wallR[i] + lat;
+      { let L9 = 1e9, R9 = 1e9; for (let d = 0; d <= 20; d += 4) { const n = open ? Math.min(N - 1, i + Math.round(d / spacing)) : ix(i + Math.round(d / spacing)); const e = samples[n].hw + 1.5; L9 = Math.min(L9, this.wallL[n], e); R9 = Math.min(R9, this.wallR[n], e); } out.nearL = L9 - lat; out.nearR = R9 + lat; }      // 앞 20m에서 가장 좁은 곳의 벽까지(U턴 끝에서 길이 다시 좁아진다). 벽이 먼 서킷에서는 길 끝에서 1.5m까지
+      return out;
     },
     lateral(i, x, y) {
       const s = samples[i];
@@ -379,7 +434,7 @@ function buildEdges(S, N, ds, def, ix, open) {
       const q = S[j], dj = gapI(i, j), d = Math.hypot(q.x - x, q.y - y);
       if (touge) { if (dj > skip && Math.abs(q.z - s.z) <= 4 && d < q.hw + gap) return true; continue; }
       if (dj * ds > off * 3 + 40 || s.tx * q.tx + s.ty * q.ty < -0.17) { if (d < q.hw + gap || d - q.hw < off - s.hw + 1.3) return true; }
-      else if (dj > skip && d < q.hw + gap) return true;
+      else if (d < (dj > skip ? q.hw + gap : Math.min(q.hw + gap, off - 0.5))) return true;      // 32차: 조금 앞뒤의 길이라도 벽이 그 길가에 닿으면 막힌 것으로 본다
     }
     return false;
   };

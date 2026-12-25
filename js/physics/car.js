@@ -57,7 +57,7 @@ export class Car {
 
   reset(x, y, psi) {
     this.x = x; this.y = y; this.psi = psi;
-    this.vx = 0; this.vy = 0; this.r = 0;
+    this.vx = 0; this.vy = 0; this.r = 0; this.tow = 0;
     this.axF = 0; this.ayF = 0;          // 서스펜션 지연을 거친 가속도(하중 이동용)
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
@@ -65,7 +65,7 @@ export class Car {
     this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.letGoTimer = 0; this.vHold = null; this.holdOver = 0;
     this.delta = 0; this.counter = 0; this.wantF = 0; this.handsOffT = 0; this.hbRecent = 0; this.liftT = 0; this.escPrev = 0; this.escRate = 0;
     this.latchK = 0; this.turnA = 0;                      // 드리프트 세팅이 들어온 정도(0~1), 회전 보조로 더해진 옆 가속도(m/s²)
-    this.nose = 0; this.noseT = 0; this.latchAge = 0; this.flatT = 0; this.endT = 0; this.hbHold = 0; this.exitT = 9; this.linking = false;   // 드리프트 각도 조절(22차): nose = 차 머리가 가는 방향에서 왼쪽으로 돌아간 각(rad)
+    this.nose = 0; this.noseT = 0; this.latchAge = 0; this.flatT = 0; this.endT = 0; this.hbHold = 0; this.exitT = 9; this.linking = false; this.bendT = 0; this.bendS = 0;   // 드리프트 각도 조절(22차): nose = 차 머리가 가는 방향에서 왼쪽으로 돌아간 각(rad)
     this.wall = { t: 0, since: 9, goal: 0, nx: 0, ny: 0, sg: 1 };    // 벽에 박아 튕긴 직후(walls.js가 채운다)
     this.clutchSlip = true;
     this.soft = 1; this.looseMu = 1; this.surfMu = 1; this.nf = 1;         // 노면 무른 정도·약한 노면 배율(지난 스텝 평균), 누르는 힘 배율
@@ -209,7 +209,7 @@ export class Car {
     // ── 공력
     const q = 0.5 * RHO * u * u;
     const down = q * p.ClA;
-    const drag = -0.5 * RHO * p.CdA * u * Math.abs(u);
+    const drag = -0.5 * RHO * p.CdA * (1 - (this.tow || 0)) * u * Math.abs(u);      // tow: 앞차 바로 뒤라서 줄어든 공기 저항(슬립스트림, 32차)
 
     // ── 하중(누르는 힘): 정적 하중 + 앞뒤/좌우 하중 이동 + 다운포스
     const W = m * G * nf, L = p.wheelbase;
@@ -262,7 +262,7 @@ export class Car {
       // 악셀을 떼지 않고 핸들만 끝까지 꺾은 것도 제외(21차): Shift로 크게 돌 뿐인데 드리프트로 넘어가지 않게. 악셀을 뗐다 다시 밟아야 '일부러'로 본다
       const kick = this.liftT > 0 && speed > 8 && speed < (assists.kickMax ?? 28) && (inp.brake || 0) < 0.1 && Math.abs(want) > (assists.kickIntent ?? 0.7) && thR > pkA * (assists.driftLatch ?? 1.4);
       const hb = (inp.handbrake || 0) > 0.3;
-      if (hb || kick) { if (!this.driftLatched) this.latchAge = 0; this.driftLatched = true; this.flatT = 0; this.endT = 0; }
+      if (hb || kick) { if (!this.driftLatched) { this.latchAge = 0; this.bendT = 0; } this.driftLatched = true; this.flatT = 0; this.endT = 0; }
       else if (this.driftLatched) {
         // 드리프트가 끝나는 때(22차): 차 각도가 9° 아래로 펴졌는데 이어 갈 뜻이 없으면 그 자리에서 바로 끝내고 평소 핸들로 돌아간다.
         // 이어 갈 뜻 = 앞길이 지금 꺾는 쪽으로 굽어 있거나(bend, 게임이 알려 준다: S자 코너) 핸들을 끝까지(Shift) 꺾고 있음.
@@ -588,13 +588,22 @@ export class Car {
       // ② 드리프트를 막 걸었을 때 0.9초 동안 더 세게(처음 0.5초에 거의 똑바로 미끄러지던 것) ③ 앞길을 따라가기에 모자라면 그만큼 더 ④ 안쪽 벽으로 파고들고 있으면 덜
       drift *= ((assists.driftUp ?? 1.15) + (assists.driftFast ?? 0.75) * clamp((speed - 14) / 16, 0, 1)) * (1 + (assists.driftBite ?? 0.7) * clamp(1 - this.latchAge / 0.9, 0, 1));
       const f = assists.follow;
-      if (f && slide > 0 && !hold) {
-        const need = speed * speed * f.k * side * (0.8 + 0.4 * Math.abs(want)), have = pathK * side / speed + drift * going;
+      if (f && slide > 0) {                                                                    // 핸들을 놓고 차가 펴지는 동안에도 붙잡는다. 안 그러면 돌아간 차 머리 쪽으로 끌려가 출구 안쪽 벽에 닿는다
+        const need = hold ? -1e9 : speed * speed * f.k * side * (0.8 + 0.4 * Math.abs(want)), have = pathK * side / speed + drift * going;
         if (need > have) drift += Math.min(need - have, assists.driftMore ?? 16) * slide;
+        // 32차: 큰 각도(Shift)로 미끄러지면 반경 5m로 말려 들어가 U턴 안쪽 벽을 박았다. 차 머리의 각도는 그대로 두고, 가는 길만 길이 굽은 만큼으로 붙잡는다. 많이 꺾을수록 더 안쪽 라인을 탄다
+        // 곧은 길이나, 사이드를 계속 당길 때(제자리 돌기)는 자유롭게 둔다
+        const deep = clamp((Math.abs(want) - 0.55) / 0.4, 0, 1), kT = Math.max(-1 / 60, (f.k + ((f.kIn ?? f.k) - f.k) * deep) * side), long = this.hbHold > 0.7, by = clamp((assists.bend ?? 0) * side * 150 - 0.6, 0, 1);
+        // 안쪽 벽까지 남은 자리(돌아간 앞 모서리 기준, 앞 20m에서 가장 좁은 곳). 자리가 있고 길보다 안쪽을 보고 가지 않을 때만 더 파고들 수 있고, 1.3m보다 가까우면 바깥으로 풀어 준다
+        const near = (side > 0 ? f.nearL : f.nearR) - this.p.length * 0.5 * Math.sin(Math.min(nose, 1.2)) - this.p.width * 0.5 * Math.cos(Math.min(nose, 1.2)) - 0.25;
+        const most = speed * speed * kT * (kT > 0 ? 1.15 : 1) + 2.5 * clamp((near - 0.3) / 1.5, 0, 1) * clamp(1 - f.e * side / 0.25, 0, 1) - clamp(1.3 - near, 0, 1.5) * 5;
+        // 코너가 끝난 뒤에도 핸들을 놓을 때까지 2.4초는 붙잡는다. 조금 늦게 놓아도 출구에서 안쪽 벽으로 말려 들어가지 않는다
+        this.bendT = long ? 0 : by > 0.5 ? 2.4 : this.bendS !== side ? 0 : Math.max(0, this.bendT - dt); this.bendS = side; const bendy = long ? 0 : Math.max(by, clamp(this.bendT / 0.6, 0, 1));
+        if (have > most && bendy > 0) drift -= Math.min(have - most, 45) * slide * bendy;
         const inward = speed * Math.sin(f.e * side), room = (side > 0 ? f.roomL : f.roomR) - this.p.length * 0.5 * Math.sin(nose) - this.p.width * 0.5 * Math.cos(nose) - 0.25;      // 안쪽 벽까지 남은 거리(돌아간 앞 모서리 기준)와 그쪽으로 가는 속도
         if (inward > 0.5) {
-          const tt = Math.max(0, room) / inward; drift *= clamp((tt - 0.15) / 0.45, 0.15, 1);
-          if (tt < 0.65 && Math.abs(want) < 0.8) drift -= (assists.driftKeep ?? 22) * (1 - tt / 0.65) * slide * Math.min(1, inward / 3);      // Shift가 아니면 안쪽 벽에 닿기 직전에 길을 따라 풀어 준다
+          const tt = Math.max(0, room) / inward; if (drift > 0) drift *= clamp((tt - 0.15) / 0.45, 0.15, 1);
+          if (tt < 0.65 && this.hbHold <= 0.7) drift -= (assists.driftKeep ?? 22) * (1 - tt / 0.65) * slide * Math.min(1, inward / 3);      // 안쪽 벽에 닿기 직전에 길을 따라 풀어 준다(32차부터 Shift로 꺾었을 때도)
         }
       }
       const a = (hard * (1 - slide) + drift) * going, turn = a / speed * side * dt;
