@@ -151,7 +151,6 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
   <section id="stage" aria-label="차 돌려보기">
     <div id="mapInfo"></div>
     <h2 id="carName"></h2>
-    <p id="carTeam" hidden><i aria-hidden="true"></i><b></b></p>
     <p id="carTag"></p>
     <p id="carMeta"></p>
     <p id="match"></p>
@@ -180,6 +179,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
       <label>바퀴 <select id="r-laps"></select></label>
       <label>차 종류 <select id="r-cls"></select></label>
       <label>부딪힘 <select id="r-hits"><option value="1">부딪혀요</option><option value="0">통과해요</option></select></label>
+      <label>방 공개 <select id="r-pub"><option value="1">목록에 보여요</option><option value="0">코드로만</option></select></label>
       <label>봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></span></label>
     </div>
     <div class="lbFoot"><p id="roomHint"></p><button id="rankAll" class="link">맵 랭킹</button></div>
@@ -199,12 +199,14 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
 <div id="multi" class="modal" hidden>
   <div class="card">
     <h2>멀티플레이</h2>
-    <p class="lead">각자 자기 노트북에서 이 게임을 열고 같은 방에 모여요. 최대 8명까지 돼요.</p>
+    <p class="lead">각자 자기 노트북에서 이 게임을 열고 같은 방에 모여요. 와이파이가 달라도 되고, 최대 8명까지 돼요.</p>
     <label class="field">내 이름 <input id="mName" maxlength="10" placeholder="방에 보일 이름" autocomplete="off"></label>
     <div class="two">
       <section><h3>방을 여는 사람</h3><button id="mCreate" class="btn primary">방 만들기</button><p>코드와 초대 링크가 나와요. 단톡방에 보내면 돼요.</p></section>
       <section><h3>코드를 받은 사람</h3><div class="codeRow"><input id="mCode" maxlength="4" placeholder="코드" aria-label="방 코드" autocomplete="off" spellcheck="false"><button id="mJoin" class="btn primary">들어가기</button></div><p>링크를 눌러서 왔다면 코드가 이미 적혀 있어요.</p></section>
     </div>
+    <h3>지금 열린 방</h3>
+    <div id="mRooms"></div>
     <p id="mStatus" role="status"></p>
     <button class="btn" data-close>닫기</button>
   </div>

@@ -10,7 +10,7 @@ import { plateReady } from './brands.js';
 import { hitBox, pushOut } from './physics/walls.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
-const NEAR = 17;                                                                       // 이 거리(m) 안에서 가장 가까운 두 대만 자세한 모양
+const TA = 0.6, NEAR = 17;                                                                       // 이 거리(m) 안에서 가장 가까운 두 대만 자세한 모양
 export const TAG = ['#4cc9f0', '#ff6b6b', '#ffd166', '#7bd88f', '#c77dff', '#ff9f43', '#f78fb3', '#e8edf5'];      // 사람마다 다른 색(이름표·미니맵·순위표)
 export const FLAG = { brake: 1, reverse: 2, air: 4, ghost: 8, done: 16 };
 
@@ -39,13 +39,18 @@ export class Rival {
       const dr = new THREE.Group(); dr.position.set(-(B.eye[0] - B.xF), B.eye[1], B.eye[2]); near.add(dr); put(dr, d.groups.helmet, M); if (!F) put(dr, d.groups.torso, M); if (F) { const h = dr.clone(); far.add(h); } this.plates = P;
     }).catch((e) => console.error(e));
   }
-  // 받은 상태: { t(경기 시계, 초), x, y, z, psi, vx, vy, r, steer, flags }. 새 값이 오면 지금 보이던 자리와의 차이를 잠깐에 걸쳐 지운다(순간이동 방지)
+  // 받은 상태: { t(경기 시계, 초), x, y, z, psi, vx, vy, r(도는 빠르기), at(빨라지는 정도), steer, flags }. 새 값이 오면 지금 보이던 자리와의 차이를 잠깐에 걸쳐 지운다(순간이동 방지)
   push(s, now) {
     if (this.s && s.t <= this.s.t) return; const had = !!this.s; if (had) this.est(now); const { x, y, psi } = this.o, k = had ? Math.exp(-(now - this.te) / 0.13) : 0, px = x + this.e[0] * k, py = y + this.e[1] * k, pp = psi + this.e[2] * k;
     this.s = s; if (!had) { this.te = now; return; } this.est(now); let ex = px - this.o.x, ey = py - this.o.y, ep = wrap(pp - this.o.psi); if (Math.hypot(ex, ey) > 9) ex = ey = ep = 0; this.e = [ex, ey, ep]; this.te = now;
   }
-  // 지금(now) 있을 자리: 마지막으로 받은 속도와 도는 빠르기로 이어 간다. 소식이 0.45초 넘게 끊기면 그 자리에 선다
-  est(now) { const s = this.s, dt = clamp(now - s.t, -0.15, 0.45), a = s.r * dt, c = Math.cos(a / 2), n = Math.sin(a / 2), o = this.o; o.x = s.x + (s.vx * c - s.vy * n) * dt; o.y = s.y + (s.vx * n + s.vy * c) * dt; o.psi = s.psi + a; const c2 = Math.cos(a), n2 = Math.sin(a), live = now - s.t < 0.6 ? 1 : 0; o.vx = (s.vx * c2 - s.vy * n2) * live; o.vy = (s.vx * n2 + s.vy * c2) * live; return o; }
+  // 지금(now) 있을 자리: 마지막으로 받은 속도·빨라지는 정도·도는 빠르기로 이어 간다. 빨라지는 정도는 TA초에 걸쳐 잦아드는 것으로 본다. 소식이 0.75초 넘게 끊기면 그 자리에 선다
+  est(now) {
+    const s = this.s, o = this.o, v = Math.hypot(s.vx, s.vy), A = s.at || 0; let dt = clamp(now - s.t, -0.15, 0.75); const a = s.r * dt, go = v > 0.4, back = s.flags & FLAG.reverse ? -1 : 1, ux = go ? s.vx / v : Math.cos(s.psi) * back, uy = go ? s.vy / v : Math.sin(s.psi) * back;
+    if (A < 0 && v < -A * TA) dt = Math.min(dt, -TA * Math.log(1 + v / (A * TA)));       // 서 버린 뒤에 뒤로 가지 않게
+    const e = TA * (1 - Math.exp(-dt / TA)), d = v * dt + A * TA * (dt - e), w = Math.max(0, v + A * e) * (now - s.t < 0.9 ? 1 : 0), c = Math.cos(a / 2), n = Math.sin(a / 2), c2 = Math.cos(a), n2 = Math.sin(a);
+    o.x = s.x + (ux * c - uy * n) * d; o.y = s.y + (ux * n + uy * c) * d; o.psi = s.psi + a; o.vx = (ux * c2 - uy * n2) * w; o.vy = (ux * n2 + uy * c2) * w; return o;
+  }
   update(now, dt, track, night) {
     const s = this.s; this.shown = !!s && (!s.t || now - s.t < 4);                       // 4초 넘게 소식이 없으면(나갔거나 대기실로 돌아감) 감춘다
     this.group.visible = this.tag.visible = this.shown; if (!s) return; const o = this.est(now), k = Math.exp(-(now - this.te) / 0.13); const vx0 = this.vx, vy0 = this.vy; this.x = o.x + this.e[0] * k; this.y = o.y + this.e[1] * k; this.psi = o.psi + this.e[2] * k; this.vx = o.vx; this.vy = o.vy;

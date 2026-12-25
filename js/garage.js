@@ -1,5 +1,4 @@
 // 차고: 달리기 전에 맵과 차를 고르는 화면. 가운데 차는 진짜 3D(돌려볼 수 있음), 능력치는 봇이 잰 값(js/data/stats.js)
-import { BR } from './data/brands.js';
 import * as THREE from 'three';
 import { CARS, CLASSES } from './data/cars.js';
 import { MAPS, MAP_CLASSES, WET } from './data/maps.js';
@@ -127,7 +126,6 @@ export class Garage {
     if (MAPS[m].cls === 'f1') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
     // 차 설명
     $('carName').textContent = c.name; $('carTag').textContent = c.tag;
-    { const t = $('carTeam'), i = t.firstElementChild; t.hidden = !c.team; if (c.team) { const [x, y, w] = BR[c.team[1]], k = 40 / w; i.style.backgroundSize = `${2048 * k}px auto`; i.style.backgroundPosition = `${-x * k}px ${-y * k}px`; t.lastElementChild.textContent = c.team[0]; } }
     $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력 · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
     const G = groupOf(k), bars = $('bars'); bars.textContent = '';
     for (const [name, f, txt] of BARS) { const v = G.map((q) => f(SPEC[q])), lo = Math.min(...v), hi = Math.max(...v), t = hi > lo ? (f(s) - lo) / (hi - lo) : 1; const r = el('div', 'bar'); r.append(el('span', '', name)); const i = el('i'); i.append(el('u')); i.firstChild.style.width = `${18 + t * 82}%`; r.append(i, el('em', '', txt(s))); bars.append(r); }
