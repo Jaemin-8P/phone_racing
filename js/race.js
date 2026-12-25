@@ -1,6 +1,6 @@
 // 멀티플레이 경기 진행(28차): 출발선에 줄 서기 → 빨간불 다섯 개 → 꺼지면 출발 → 순위 → 결과. 봇 상대도 여기서 달린다
 import { Car } from './physics/car.js';
-import { collideWalls, hitBox } from './physics/walls.js';
+import { collideWalls } from './physics/walls.js';
 import { GRIP_ASSIST } from './physics/measure.js';
 import { CARS, applyTire } from './data/cars.js';
 import { Bot, envelope } from './bot.js';
@@ -31,14 +31,14 @@ class Way {
 class BotCar {
   constructor(info, track, line, envs, skill) { const p = applyTire({ ...CARS[info.car], tire: { ...CARS[info.car].tire } }, 'semi'); this.id = info.id; this.car = new Car(p); this.bot = new Bot(track, p, { use: skill, line, env: envs[info.car] ||= envelope(p) }); this.track = track; this.idx = 0; this.acc = 0; this.wait = 0.18 + Math.random() * 0.4; this.done = false; this.want = 0; this.lapT = null; this.best = null; }
   place(s) { this.car.reset(s.x, s.y, s.psi); this.car.z = s.z; this.idx = s.i; this.bot.i = s.i; this.way = new Way(this.track, s.i); this.stuck = 0; }
-  step(dt, others, race) {
+  step(dt, others, race, slot) {
     const { car, bot, track } = this; if (!Number.isFinite(car.x + car.y + car.psi)) this.place(gridSlot(track, 0, 1)); this.idx = track.nearest(car.x, car.y, this.idx);
     // 비켜 가기: 앞에 느린 차가 있으면 자리가 넓은 쪽으로, 나란히 달리면 옆 간격을 지킨다
     const s = track.samples[this.idx], lat = track.lateral(this.idx, car.x, car.y), v = car.speed; let want = 0; const base = bot.line.off[bot.i];
     for (const o of others) { const dx = o.x - car.x, dy = o.y - car.y, al = dx * s.tx + dy * s.ty, la = dx * s.nx + dy * s.ny + lat, dl = la - lat; if (al < -4.5 || al > 7 + v * 0.55 || Math.abs(dl) > 2.6) continue; if (al > 5 && Math.hypot(o.vx, o.vy) > v + 1) continue; const side = Math.abs(al) < 5 ? (dl > 0 ? -1 : 1) : la > 0 ? -1 : 1; want = clamp(la + side * 2.45, -s.hw + 1.2, s.hw - 1.2) - base; if (!want) want = 0.01; break; }
     bot.shift += clamp(want - bot.shift, -3.2 * dt, 3.2 * dt) * (want ? 1 : 0.5); let inp = bot.drive(car, dt); if (this.done) inp = { throttle: v < 14 ? inp.throttle * 0.4 : 0, brake: v > 20 ? 0.35 : track.open ? 0.6 : 0, steer: inp.steer, handbrake: 0 };
     const surf = (i, x, y) => track.surfaceAt(this.idx, x, y), ground = track.hilly ? (x, y, o) => track.groundAt(this.idx, x, y, o) : undefined; this.acc += dt; let n = 0;
-    while (this.acc >= STEP && n < 120) { car.step(STEP, inp, GRIP_ASSIST, surf, ground); collideWalls(car, track, this.idx); collideWalls.c.on = false; if (race.hits && !this.done) for (const o of others) if (!o.ghost) hitBox(car, o, 0.12); this.acc -= STEP; n++; } if (n >= 120) this.acc = 0;
+    while (this.acc >= STEP && n < 120) { car.step(STEP, inp, GRIP_ASSIST, surf, ground); collideWalls(car, track, this.idx); collideWalls.c.on = false; if (race.hits && !this.done) race.rivals.collide(car, this.id, slot, n * STEP); this.acc -= STEP; n++; } if (n >= 120) this.acc = 0;
     this.stuck = v < 1.5 && !this.done ? this.stuck + dt : 0; if (this.stuck > 4) { const L = bot.line, i = this.idx, w = this.way; car.reset(L.x[i], L.y[i], L.h[i]); car.z = track.samples[i].z; this.stuck = 0; this.way = w; }      // 끼어서 못 움직이면 길 위로
     this.inp = inp;
   }
@@ -48,11 +48,11 @@ export class Race {
   // g: { params(), lead()(물리에 아직 안 들어간 시간, 초), bot(), bestLine(), note(글, 초), beep(번호), lap(초), finish(), root(장면), renderer, camera }
   constructor(room, cfg, track, world, g) {
     Object.assign(this, { room, cfg, track, world, g }); this.id = room.id; this.hits = cfg.hits; this.total = track.open ? 1 : cfg.laps; this.phase = 'wait'; this.t0 = this.go = Infinity; this.rivals = new Rivals(g.root, track, world.night); this.rivals.on = cfg.hits;
-    this.cars = new Map(cfg.cars.map((c, slot) => [c.id, { ...c, slot, color: TAG[c.color % TAG.length], prog: -1e9, hist: [], fin: undefined }])); this.mine = this.cars.get(this.id); this.seq = 0; this.sendT = 0; this.uiT = 0; this.jump = false; this.react = null; this.lapT = null; this.last = this.best = null; this.done = false; this.ghostT = 0; this.bots = []; this.over = false;
+    this.cars = new Map(cfg.cars.map((c, slot) => [c.id, { ...c, slot, color: TAG[c.color % TAG.length], prog: -1e9, hist: [], fin: undefined }])); this.mine = this.cars.get(this.id); this.seq = 0; this.sendT = 0; this.uiT = 0; this.jump = false; this.react = null; this.lapT = null; this.last = this.best = null; this.done = false; this.ghostT = 0; this.bots = []; this.over = false; this.felt = new Map(); this.acks = new Map(); this.car = null;
     for (const c of this.cars.values()) if (c.id !== this.id) this.rivals.add(c.id, { car: c.car, name: c.name, color: c.color, paint: c.paint ? parseInt(c.color.slice(1), 16) : null });
   }
   async prepare() {
-    if (this.room.isHost) { const envs = {}; for (const c of this.cfg.cars) if (c.bot) { await new Promise((ok) => setTimeout(ok, 0)); this.bots.push(new BotCar(c, this.track, this.g.bestLine(), envs, c.use)); } }
+    if (this.room.isHost) { const envs = {}; for (const c of this.cfg.cars) if (c.bot) { await new Promise((ok) => setTimeout(ok, 0)); const b = new BotCar(c, this.track, this.g.bestLine(), envs, c.use); this.bots.push(b); this.rivals.map.get(c.id).local = b.car; } }
     const n = this.cfg.cars.length; for (const c of this.cars.values()) { const s = gridSlot(this.track, c.slot, n); if (c.id !== this.id) this.rivals.push(c.id, { t: 0, x: s.x, y: s.y, z: s.z, psi: s.psi, vx: 0, vy: 0, r: 0, steer: 0, flags: 0 }, 0); c.prog = this.track.open ? s.i : s.i - this.track.N; } for (const b of this.bots) b.place(gridSlot(this.track, this.cars.get(b.id).slot, n));
     this.rivals.update(0, 0.016, this.g.camera); await this.rivals.warm(this.g.renderer, this.g.root, this.g.camera);
   }
@@ -79,22 +79,34 @@ export class Race {
 
   // 매 프레임 물리 다음에: 봇, 바퀴 세기, 위치 보내기, 순위
   // 얼마나 빨라지거나 느려지는 중인지(m/s²). 보내 두면 받는 쪽이 늦게 도착한 만큼 더 정확히 이어 그린다. 부딪혀서 확 바뀐 것은 뺀다
-  rate(c, car, dt) { if (dt <= 0) return; const v = Math.hypot(car.vx, car.vy), a = c.v0 === undefined || Math.abs(v - c.v0) > 2.5 + 70 * dt ? 0 : clamp((v - c.v0) / dt, -70, 40); c.at = (c.at || 0) + (a - (c.at || 0)) * (1 - Math.exp(-dt / 0.035)); c.v0 = v; }
+  rate(c, car, dt) { if (dt <= 0) return; const v = Math.hypot(car.vx, car.vy), bang = car.jolt !== c.j0 || car.wall.t > (c.w0 ?? 0); c.j0 = car.jolt; c.w0 = car.wall.t; if (bang) { c.v0 = v; return; } const a = c.v0 === undefined || Math.abs(v - c.v0) > 2.5 + 70 * dt ? 0 : clamp((v - c.v0) / dt, -70, 40); c.at = (c.at || 0) + (a - (c.at || 0)) * (1 - Math.exp(-dt / 0.035)); c.v0 = v; }
   tick(dt, car, idx, inp) {
-    const now = this.time, run = this.phase === 'run', me = this.mine; this.rate(me, car, dt); this.ghostT = Math.max(0, this.ghostT - dt);
+    const now = this.time, run = this.phase === 'run', me = this.mine; this.car = car; this.rate(me, car, dt); this.ghostT = Math.max(0, this.ghostT - dt);
     if (this.bots.length) {
       const p = this.g.params(), cx = (car.a - car.b) / 2, own = { id: this.id, x: car.x + cx * Math.cos(car.psi), y: car.y + cx * Math.sin(car.psi), psi: car.psi, vx: car.vx, vy: car.vy, g: { L: p.length, W: p.width, m: car.mass }, ghost: this.done || this.ghostT > 0 }, rest = this.rivals.list.filter((r) => r.shown).map((r) => Object.assign(r.box(), { id: r.id, ghost: !!(r.s.flags & FLAG.ghost) }));
-      for (const b of this.bots) { if (run && now > this.go + b.wait) { b.step(dt, [own, ...rest.filter((o) => o.id !== b.id)], this); if (b.way.go(b.idx, b.car) && !b.done) { const t = now - b.way.over; if (b.lapT != null && !this.track.open) { const q = t - b.lapT; if (b.best == null || q < b.best) b.best = q; } b.lapT = t; if (this.track.open || b.way.lap >= this.total) { b.done = true; this.room.finish(b.id, { time: t - this.go, best: b.best }); } } } const c = this.cars.get(b.id); c.prog = b.way.prog; this.rate(c, b.car, dt); this.rivals.push(b.id, this.pack(b.car, b.inp, b.done, now - b.acc, c), now); }
+      for (const b of this.bots) { if (run && now > this.go + b.wait) { b.step(dt, [own, ...rest.filter((o) => o.id !== b.id)], this, this.cars.get(b.id).slot); if (b.way.go(b.idx, b.car) && !b.done) { const t = now - b.way.over; if (b.lapT != null && !this.track.open) { const q = t - b.lapT; if (b.best == null || q < b.best) b.best = q; } b.lapT = t; if (this.track.open || b.way.lap >= this.total) { b.done = true; this.room.finish(b.id, { time: t - this.go, best: b.best }); } } } const c = this.cars.get(b.id); c.prog = b.way.prog; this.rate(c, b.car, dt); this.rivals.push(b.id, this.pack(b.car, b.inp, b.done, now - b.acc, c), now); }
     }
     if (run && this.way.go(idx, car)) this.line(now - this.way.over); me.prog = this.way.prog;
-    this.sendT += dt; if (this.sendT > 0.032) { this.sendT = 0; const L = [[this.id, this.pack(car, inp, this.done, now - this.g.lead(), me), me.prog], ...this.bots.map((b) => { const c = this.cars.get(b.id); return [b.id, this.pack(b.car, b.inp, b.done, now - b.acc, c), c.prog]; })], a = new Float32Array(NF * L.length); L.forEach(([id, s, prog], k) => a.set([id, s.t - this.base(), s.x, s.y, s.z, s.psi, s.vx, s.vy, s.r, s.steer, s.flags, prog, s.at], k * NF)); this.room.sendMove(a); }
+    this.sendT += dt; if (this.sendT > 0.032 || this.rivals.hot) { this.sendT = 0; this.rivals.hot = false; const L = [[this.id, this.pack(car, inp, this.done, now - this.g.lead(), me), me.prog], ...this.bots.map((b) => { const c = this.cars.get(b.id); return [b.id, this.pack(b.car, b.inp, b.done, now - b.acc, c), c.prog]; })], B = L.map(([id, s, prog]) => [id, s.t - this.base(), s.x, s.y, s.z, s.psi, s.vx, s.vy, s.r, s.steer, s.flags, prog, s.at, ...this.told(id)]);
+      for (const r of this.rivals.map.values()) if (!r.local) for (const [from, q] of r.pairs) if (now - q.t < 1.5 && B.length < 16) { B.push([-1, q.t - this.base(), from, r.id, q.n, q.vx, q.vy, q.w]); q.sent = true; }      // 내가 민 차들에게 얼마나 밀었는지
+      const a = new Float32Array(NF * B.length); B.forEach((v, k) => a.set(v, k * NF)); this.room.sendMove(a); }
     this.rivals.update(now, dt, this.g.camera);
     for (const c of this.cars.values()) { const k = Math.floor(c.prog / 6); if (run && k > (c.k ?? -1e9)) { c.k = k; c.hist[k & 4095] = now; } }
     if (this.bigT > 0) { this.bigT -= dt; if (this.bigT <= 0) $('big').textContent = ''; } this.uiT += dt; if (this.uiT > 0.2) { this.uiT = 0; this.board(); }
   }
   base() { return this.cfg.t0 ??= Math.floor(this.room.now() / 1000) * 1000; }      // 32비트 숫자에 담으려고 시각을 줄인다. 모두 같은 기준(1000초 단위)
-  pack(car, inp, done, t, c) { return { t, x: car.x, y: car.y, z: car.z, psi: car.psi, vx: car.vx, vy: car.vy, r: car.r, at: c.at || 0, steer: car.delta || 0, flags: ((inp ? inp.brake > 0.05 && car.dir > 0 : true) ? FLAG.brake : 0) | (car.dir < 0 ? FLAG.reverse : 0) | (car.air ? FLAG.air : 0) | (done || (c === this.mine && this.ghostT > 0) ? FLAG.ghost : 0) | (done ? FLAG.done : 0) }; }
-  hear(id, a) { const c = this.cars.get(id); if (!c) return; const now = this.room.now(); let t = a[1] + this.base(); if (t - now > 500) t -= 1000; else if (now - t > 500) t += 1000; c.prog = a[11]; this.rivals.push(id, { t: Math.min(t, now + 0.05), x: a[2], y: a[3], z: a[4], psi: a[5], vx: a[6], vy: a[7], r: a[8], steer: a[9], flags: a[10] | 0, at: a[12] }, now); }
+  pack(car, inp, done, t, c) { return { t, x: car.x, y: car.y, z: car.z, psi: car.psi, vx: car.vx, vy: car.vy, r: car.r, at: c.at || 0, steer: car.delta || 0, flags: ((inp ? inp.brake > 0.05 && car.dir > 0 : true) ? FLAG.brake : 0) | (car.dir < 0 ? FLAG.reverse : 0) | (car.air ? FLAG.air : 0) | (done || (c === this.mine && this.ghostT > 0) ? FLAG.ghost : 0) | (done ? FLAG.done : 0) | (car.wall.t > 0.05 || t - (car.jolt ?? -9) < 0.3 ? FLAG.jolt : 0) }; }
+  when(v, now) { const t = v + this.base(); return t - now > 500 ? t - 1000 : now - t > 500 ? t + 1000 : t; }
+  // 누가 민 것을 어디까지 받았는지(출발 칸마다 0~255). 숫자 하나에 세 칸씩 담는다
+  told(id) { const k = this.acks.get(id); return k ? [k[0] + k[1] * 256 + k[2] * 65536, k[3] + k[4] * 256 + k[5] * 65536, k[6] + k[7] * 256] : [0, 0, 0]; }
+  // 다른 컴퓨터가 '내 차(from)가 네 차(to)를 이만큼 밀었다'고 알려 왔다. 숫자는 경기 내내 더한 값이라 중간에 빠져도 괜찮다. 내 화면에서도 부딪혀서 이미 밀린 만큼은 뺀다
+  hit(a) {
+    const [, t0, from, to, n, X, Y, W] = a, r = this.rivals.map.get(from), c = this.cars.get(from), b = to === this.id ? null : this.bots.find((q) => q.id === to), car = b ? b.car : this.car; if (!r || r.local || !c || !car || (!b && to !== this.id)) return; const now = this.room.now(), t = this.when(t0, now); if (!(t <= (r.told.get(to) ?? -1e9))) r.told.set(to, t);
+    const key = from * 1000 + to, q = this.felt.get(key) || { n: 0, x: 0, y: 0, w: 0 }, d = (n - q.n) & 255; if (!d || d > 127) return; let vx = X - q.x, vy = Y - q.y, w = W - q.w; this.felt.set(key, { n, x: X, y: Y, w: W }); if (!this.acks.has(to)) this.acks.set(to, new Uint8Array(8)); this.acks.get(to)[c.slot] = n;
+    if (!this.hits || this.phase !== 'run' || (b ? b.done : this.done || this.ghostT > 0)) return; const v = Math.hypot(vx, vy), m = r.mine.get(to); let k = v > 14 ? 14 / v : 1; if (m && v > 0 && Math.abs(m.t - t) < 0.5) { const u = Math.min(v, m.v); m.v -= u; k *= 1 - u / v; }
+    if (v * k > 0.15) car.jolt = this.time; car.vx += vx * k; car.vy += vy * k; car.r = clamp(car.r + clamp(w * k, -3, 3), -6, 6); if (!b && v * k > 0.05) this.g.struck(v * k);
+  }
+  hear(id, a) { const c = this.cars.get(id); if (!c) return; const now = this.room.now(), t = this.when(a[1], now), [k0, k1, k2] = [a[13], a[14], a[15]]; c.prog = a[11]; this.rivals.push(id, { t: Math.min(t, now + 0.05), x: a[2], y: a[3], z: a[4], psi: a[5], vx: a[6], vy: a[7], r: a[8], steer: a[9], flags: a[10] | 0, at: a[12], ack: (s) => ([k0, k1, k2][(s / 3) | 0] >> (8 * (s % 3))) & 255 }, now); }
   // 내가 결승선(또는 출발선)을 지남
   line(t) {
     if (this.done) return; const lap = this.track.open ? this.total : this.way.lap;

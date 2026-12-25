@@ -2,10 +2,12 @@
 // 자료는 두 가지로 보낸다: 순서와 도착이 보장되는 것(대기실·시작 신호·결과), 늦으면 버리는 것(차 위치. 직접 연결은 초당 30번, 중계는 서버에 따라 8~15번)
 import { CARS } from './data/cars.js';
 import { MAPS } from './data/maps.js';
-import { RelayHost, relayJoin } from './relay.js';
+import { RelayHost, relayJoin, hasOwn } from './relay.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 29, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const MAX = 8, NF = 13;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 31, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
+// 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
+const fair = (a, id) => { for (let i = NF; i < a.length; i += NF) if (a[i] !== -1 || a[i + 2] !== id) return false; return true; };
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 export const cleanName = (s) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 10);
 export const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
@@ -14,7 +16,7 @@ const NONE = new Float32Array(0), noDirect = () => typeof Peer === 'undefined' |
 const DEF = { map: 'practice', laps: 3, wx: 'real', time: 'real', hits: true, cls: 'all', bots: 0, level: 1, pub: true };
 
 export class Room {
-  // on: { room(state), go(cfg), light({ at, go }), res(list, end), state(id, 위치), gone(id), closed(글), note(글), ranks(목록) }
+  // on: { room(state), go(cfg), light({ at, go }), res(list, end), state(id, 위치), hit(밀린 정도), gone(id), closed(글), note(글), ranks(목록) }
   constructor(on) { this.on = on; this.peer = null; this.conns = new Map(); this.state = null; this.id = -1; this.isHost = false; this.off = 0; this.rtt = null; this.syncs = []; this.next = 1; this.lastOrder = []; this.pool = new Map(); this.times = new Map(); this.moveAt = 0; }
   get open() { return !!this.state; }
   get me() { return this.state && this.state.players.find((p) => p.id === this.id); }
@@ -41,11 +43,11 @@ export class Room {
       }; go();
     });
   }
-  // 직접 연결을 먼저 해 보고, 2초가 지나면 중계 서버에도 같이 말을 걸어 둔다. 4.5초까지 직접 연결이 안 열리면 중계로 들어간다. 그 뒤에라도 직접 연결이 열리면 대기실에서 갈아탄다(훨씬 빠르다). say(글): 어디까지 됐는지 알려 준다
+  // 우리 서버가 있으면 그리로 바로 들어가고(1초 안쪽), 직접 연결이 열리면 갈아탄다. 없으면 직접 연결을 먼저 해 보고, 2초가 지나면 공개 중계 서버에도 같이 말을 걸어 둔다. 4.5초까지 직접 연결이 안 열리면 중계로 들어간다. 그 뒤에라도 직접 연결이 열리면 대기실에서 갈아탄다(훨씬 빠르다). say(글): 어디까지 됐는지 알려 준다
   join(code, me, say = () => {}) {
     this.leave(true); code = cleanCode(code);
     return new Promise((ok, no) => {
-      let done = false, live = null, spare = null, none = false, given = false, p = null, way = null, asked = 0, T = []; const after = (ms, f) => { T.push(setTimeout(f, ms)); }, stop = () => { T.forEach(clearTimeout); T = []; };
+      const quick = hasOwn(); let done = false, live = null, spare = null, none = false, given = quick, said = false, p = null, way = null, asked = 0, T = []; const after = (ms, f) => { T.push(setTimeout(f, ms)); }, stop = () => { T.forEach(clearTimeout); T = []; };
       this.giveUp = () => { done = true; stop(); no(new Error('')); };
       const fail = (t) => { if (done) return; done = true; this.giveUp = null; stop(); if (p) p.destroy(); if (way) way.stop(); this.peer = this.way = this.host = null; no(new Error(t)); };
       const wire = (c) => {
@@ -54,7 +56,7 @@ export class Room {
           if (d.t === 'you') { if (c === this.better) { const w = this.way; this.better = this.way = null; this.host = c; this.rtt = null; if (w) setTimeout(() => w.stop(), 500); } this.id = c.id = d.id; this.isHost = false; this.syncs = []; }
           else if (d.t === 'later') c.asked = false;
           else if (d.t === 'no') { const why = { full: `방이 꽉 찼어요(최대 ${MAX}명)`, version: '게임 버전이 달라요. 둘 다 새로고침(Ctrl+Shift+R)해 주세요.', kick: '방장이 방에서 내보냈어요' }[d.why] || '들어갈 수 없어요'; if (done) this.lost(why); else fail(why); }
-          else if (d.t === 'room') { this.state = d.s; if (!done) { done = true; this.giveUp = null; stop(); this.beatAt = 0; this.timer = setInterval(() => this.tick(), 500); ok(code); } this.on.room(this.state); }
+          else if (d.t === 'room') { this.state = d.s; this.hold(); if (!done) { done = true; this.giveUp = null; stop(); this.beatAt = 0; this.timer = setInterval(() => this.tick(), 500); ok(code); } this.on.room(this.state); }
           else this.hear(d);
         });
         c.on('close', () => { if (this.better === c) this.better = null; if (this.host !== c) return; if (done && this.state) this.lost('방장과 연결이 끊겼어요'); else fail('방장과 연결이 끊겼어요'); });
@@ -70,11 +72,11 @@ export class Room {
       const end = () => fail(none ? '그런 방이 없어요. 코드를 다시 확인해 주세요.' : way.up ? '방에 연결하지 못했어요. 코드를 확인하고, 방장도 새로고침한 뒤 방을 다시 만들어 보세요.' : '중계 서버에 접속하지 못했어요. 인터넷이 막혀 있는지 확인하고 잠깐 뒤에 다시 해 주세요.');
       // 직접 연결은 그만 기다린다
       const relay = () => {
-        if (live || done) return; const first = !given; given = true; ask(); if (spare) { use(spare); return; }
-        if (first) { say('직접 연결이 막혀 있어서 중계 서버로 연결하는 중…'); after(9000, () => { if (!way.up) end(); }); after(15000, end); } if (none) after(Math.max(2000, 5500 - (performance.now() - asked)), end);
+        if (live || done) return; const first = !said; said = given = true; ask(); if (spare) { use(spare); return; }
+        if (first) { say('직접 연결이 막혀 있어서 중계 서버로 연결하는 중…'); after(9000, () => { if (!way.up) end(); }); after(15000, end); } if (none) after(quick ? 800 : Math.max(2000, 5500 - (performance.now() - asked)), end);
       };
       if (noDirect()) { relay(); return; }
-      after(2000, ask); after(4500, relay); p = this.peer = this.make();
+      if (quick) ask(); else after(2000, ask); after(4500, relay); p = this.peer = this.make();
       p.on('error', (e) => { if (live) return; if (e.type === 'peer-unavailable') none = true; relay(); });      // 이어 주는 서버에 없는 방이어도 중계 서버에는 있을 수 있다
       p.on('open', () => { if ((live && !live.relay) || (done && this.host !== live)) return; const c = p.connect(PREFIX + code, { reliable: true, serialization: 'json' }); c.on('open', () => use(c)); c.on('error', () => {}); });
     });
@@ -104,17 +106,17 @@ export class Room {
   fresh(id, t) { const p = this.times.get(id); if (p !== undefined && t <= p && p - t < 300) return false; this.times.set(id, t); return true; }
   move(c, a) {
     if (a.length % NF || a.length > NF * 16) return;
-    if (this.isHost) { const p = c.pid; if (p === undefined || a.length !== NF) return; a[0] = p; this.direct(a, c); this.keep(p, a, c); }
+    if (this.isHost) { const p = c.pid; if (p === undefined || !a.length || !fair(a, p)) return; a[0] = p; this.direct(a, c); this.keep(p, a, c); }
     this.show(a);
   }
   // 중계 서버에서 들은 위치. from: 보낸 사람 번호(0 = 방장)
   heard(from, a) {
     if (!this.state || a.length % NF || a.length > NF * 16) return;
-    if (this.isHost) { const c = this.conns.get(from); if (!c || !c.relay || a.length !== NF) return; c.last = performance.now(); a[0] = from; const p = this.times.get(from); if (p !== undefined && a[1] <= p && p - a[1] < 300) return; this.direct(a); this.keep(from, a, c); }
-    else if (!this.host) return; else if (from === 0) this.host.last = performance.now(); else if (from === this.id || a.length !== NF || a[0] !== from) return;
+    if (this.isHost) { const c = this.conns.get(from); if (!c || !c.relay || !a.length || !fair(a, from)) return; c.last = performance.now(); a[0] = from; const p = this.times.get(from); if (p !== undefined && a[1] <= p && p - a[1] < 300) return; this.direct(a); this.keep(from, a, c); }
+    else if (!this.host) return; else if (from === 0) this.host.last = performance.now(); else if (from === this.id || a[0] !== from || !fair(a, from)) return;
     this.show(a);
   }
-  show(a) { for (let i = 0; i < a.length; i += NF) { const id = a[i]; if (id !== this.id && this.fresh(id, a[i + 1])) this.on.state(id, a.subarray(i, i + NF)); } }
+  show(a) { for (let i = 0; i < a.length; i += NF) if (a[i] === -1) this.on.hit(a.subarray(i, i + NF)); for (let i = 0; i < a.length; i += NF) { const id = a[i]; if (id >= 0 && id !== this.id && this.fresh(id, a[i + 1])) this.on.state(id, a.subarray(i, i + NF)); } }      // 밀렸다는 소식을 먼저, 그다음 위치
   sendMove(a) { this.moveAt = performance.now(); if (this.isHost) { this.direct(a); this.spread(a); } else if (this.host) { if (this.host.relay) this.host.cast(this.id, a); else this.toss(this.host, a); } }
 
   // ── 방장: 손님 맞이
@@ -148,7 +150,9 @@ export class Room {
   sync() { if (!this.state) return; if (this.isHost) this.all({ t: 'room', s: this.state }); this.on.room(this.state); }
   // 차 종류를 정해 두었으면 맞지 않는 차는 그 종류의 첫 차로
   fit() { const S = this.state; if (S.cls === 'all') return; for (const p of S.players) if (CARS[p.car].cls !== S.cls) { p.car = Object.keys(CARS).find((k) => CARS[k].cls === S.cls); if (!p.host) p.ready = false; } }
-  setMe(o) { const m = this.me; if (!m) return; if (this.isHost) { Object.assign(m, o); m.ready = true; this.fit(); this.sync(); } else this.host.send({ t: 'me', ...o }); }
+  setMe(o) { const m = this.me; if (!m) return; if (this.isHost) { Object.assign(m, o); m.ready = true; this.fit(); this.sync(); } else { const t = performance.now(), w = this.want; Object.assign(m, o); this.want = { t, o: { ...(w && t - w.t < 2500 ? w.o : null), ...o } }; this.host.send({ t: 'me', ...o }); this.on.room(this.state); } }
+  // 손님이 고른 것은 방장의 답을 기다리지 않고 내 화면에 바로 보여 준다. 그사이 온 옛날 소식이 되돌려 놓지 않게 2.5초까지 붙잡는다
+  hold() { const w = this.want, m = this.me; if (!w || !m) return; if (performance.now() - w.t > 2500 || Object.entries(w.o).every(([k, v]) => m[k] === v)) this.want = null; else Object.assign(m, w.o); }
   set(o) { if (!this.isHost || !this.state) return; Object.assign(this.state, o); const S = this.state; if ('pub' in o) this.tell(); if (!has(MAPS, S.map)) S.map = 'practice'; S.bots = clamp(S.bots, 0, MAX - S.players.length); this.fit(); this.sync(); }
   kick(id) { const c = this.conns.get(id); if (!c) return; c.send({ t: 'no', why: 'kick' }); setTimeout(() => c.close(), 200); }
 

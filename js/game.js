@@ -519,7 +519,7 @@ function enter(f) {
   loadCar(settings.car); garage.setCarView(view); garage.show(f); if (f === 'multi') onRoom(room.state); else menu.refreshRank();
 }
 const rank = new Rank(), room = new Room({
-  room: (s) => onRoom(s), go: (cfg) => { if (playing) leaveRun(); start(cfg); }, light: (l) => { if (race) race.light(l); else pendingLight = l; }, res: (list, end) => { if (race) race.results(list, end); }, state: (id, a) => { if (race) race.hear(id, a); }, gone: (id) => { if (race) race.gone(id); },
+  room: (s) => onRoom(s), go: (cfg) => { if (playing) leaveRun(); start(cfg); }, light: (l) => { if (race) race.light(l); else pendingLight = l; }, res: (list, end) => { if (race) race.results(list, end); }, state: (id, a) => { if (race) race.hear(id, a); }, hit: (a) => { if (race) race.hit(a); }, gone: (id) => { if (race) race.gone(id); },
   note: (t) => { if (playing) note(t, 3); }, hello: (c) => room.sendRanks(rank.dump(), c), ranks: (list) => { if (rank.merge(list)) { if (room.isHost) room.sendRanks(list); if (!playing) menu.refreshRank(); } },
   closed: (t) => { if (playing) leaveRun(); if (flow === 'multi') { enter('home'); if (t) menu.say(t); } },
 });
@@ -528,7 +528,7 @@ function onRoom(s) {
   if (!s || flow !== 'multi' || playing || starting) return; const old = settings.map; let re = false; for (const k of ['map', 'wx', 'time']) if (settings[k] !== s[k]) { settings[k] = s[k]; re = true; }
   garage.limit(s.cls); if (s.cls !== 'all' && CARS[settings.car].cls !== s.cls && room.me) pickCar(room.me.car); if (re) { sync(); garage.refresh(); if (old !== s.map) { fetchMap(s.map); menu.refreshRank(); } } menu.lobby();
 }
-const menu = new Menu({ settings, save, rank, room, enter, note, panel: togglePanel, hold: (on) => { if (!playing || race) return; paused = on; audio.mute(on); }, backToRoom: () => openGarage(true) });
+const menu = new Menu({ settings, save, rank, room, enter, note, busy: () => playing, panel: togglePanel, hold: (on) => { if (!playing || race) return; paused = on; audio.mute(on); }, backToRoom: () => openGarage(true) });
 
 function openGarage(now) {
   if (!playing) return;
@@ -567,7 +567,7 @@ async function start(cfg = null) {
     if (world.night && !headlight) { headlight = new THREE.SpotLight(0xfff0d8, HEAD, 170, 0.60, 0.8, 1.0); headlight.position.set(params.length * 0.45, 0.85, 0); headlight.target.position.set(20, -1.15, 0); view.group.add(headlight, headlight.target); }
     if (headlight) headlight.visible = world.night;
     applySetup(); applyGraphics(); showInfo(); loadBest();
-    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; } }); }
+    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); } }); }
     lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)'; $('btnLap').hidden = !!race; $('btnGarage').textContent = race ? '경기 그만두기 (G)' : '맵·차 고르기 (G)'; $('train').hidden = flow !== 'train'; document.body.classList.toggle('training', flow === 'train'); document.body.classList.toggle('racing', !!race); spot = null; trainBar(); hudSize();
     playing = true; pace.start(); toStart(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
     if (lineOn()) needBot();
@@ -594,7 +594,7 @@ const LOOSE = { dirt: 0xb08a58, gravel: 0xb5a583, shoulder: 0x9a8662, grass: 0x8
 // ── 메인 루프
 const STEP = 1 / 1000;
 let acc = 0, simT = 0, last = performance.now(), rough = 0,      // simT: 물리로 흐른 시간(초). 랩 타임은 이걸로 재서 컴퓨터가 느려도 공평하다
-  slowT = 0, hitAge = 9;
+  slowT = 0, hitAge = 9, struck = 0;
 const lead = () => acc;      // 물리에 아직 안 들어간 시간(초, 0.001보다 짧다)
 let fpsTime = 0, fpsFrames = 0, hudTimer = 0, lag = 0;
 const recorder = new Recorder();
@@ -651,10 +651,11 @@ function frame(now) {
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
     if (traffic) impact = Math.max(impact, traffic.collide(car));
-    if (race && !race.done && race.ghostT <= 0) impact = Math.max(impact, race.rivals.collide(car));
+    if (race && !race.done && race.ghostT <= 0) impact = Math.max(impact, race.rivals.collide(car, race.id, race.mine.slot, n * STEP));
     acc -= STEP; simT += STEP; n++;
   }
   if (n >= 120) acc = 0;
+  impact = Math.max(impact, struck); struck = 0;                                        // 다른 사람이 내 차를 박았다고 알려 옴
   { // 벽에 닿음: 불꽃, 긁히는 소리, 흔들림, 살짝 멈칫
     const c = collideWalls.c, on = c.on; c.on = false;
     if (on && car.speed > 3) sparks.emit(c.x, c.y, car.z, c.nx, c.ny, car.vx, car.vy, Math.max(impact, 0.25));

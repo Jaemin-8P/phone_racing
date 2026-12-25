@@ -14,6 +14,7 @@ export class Menu {
   // g: { settings, save, rank, room, enter(flow), panel(id, 켜기만), hold(멈춤), note(글, 초), backToRoom() }
   constructor(g) {
     this.g = g; this.flow = 'home'; const S = g.settings;
+    setInterval(() => { if (g.rank.online && !g.busy() && document.visibilityState === 'visible') this.refreshRank(true); }, 20000);      // 차고에 있는 동안 남이 세운 기록도 보이게
     for (const b of document.querySelectorAll('#homeMenu button')) b.addEventListener('click', () => this.go(b.dataset.go));
     for (const id of ['homeName', 'mName', 'set-name']) { const i = $(id); i.addEventListener('input', () => { S.name = cleanName(i.value); g.save(); this.names(i); }); }
     $('hPhone').addEventListener('click', () => g.panel('phonePanel')); $('toHome').addEventListener('click', () => this.home());

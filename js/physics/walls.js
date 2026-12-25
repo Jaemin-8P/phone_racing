@@ -97,11 +97,25 @@ export function pushOut(car, rx, ry, nx, ny, pen, wvx = 0, wvy = 0, wm = Infinit
   return Math.hypot(car.vx - vx0, car.vy - vy0);
 }
 
-// 내 차(car)가 다른 차(c)와 겹쳤는지: 한쪽 모서리가 다른 쪽 상자 안에 들어왔는지 보고, 겹쳤으면 밀어내며 튕긴다. c: { x, y(차체 가운데), psi, vx, vy, g: { L, W, m } }. 돌려주는 값: 충격(m/s), 안 닿았으면 −1
-export function hitBox(car, c, max = 0.25) {
-  const p = car.p, hl = p.length / 2, hw = p.width / 2; if ((c.x - car.x) ** 2 + (c.y - car.y) ** 2 > (hl + c.g.L / 2 + 2) ** 2) return -1;
+// 내 차(car)와 다른 차(c)가 겹친 곳: 한쪽 모서리가 다른 쪽 상자 안에 들어왔는지 본다. c: { x, y(차체 가운데), psi, g: { L, W } }. 돌려주는 값: [무게중심 → 닿은 점 x, y, 내가 밀려날 쪽 x, y, 겹친 깊이], 안 닿았으면 null
+export function contact(car, c) {
+  const p = car.p, hl = p.length / 2, hw = p.width / 2; if ((c.x - car.x) ** 2 + (c.y - car.y) ** 2 > (hl + c.g.L / 2 + 2) ** 2) return null;
   const cx = (car.a - car.b) / 2, ca = Math.cos(car.psi), sa = Math.sin(car.psi), cb = Math.cos(c.psi), sb = Math.sin(c.psi), L = c.g.L / 2, W = c.g.W / 2; let best = null;
   for (const [bx, by] of [[cx + hl, hw], [cx + hl, -hw], [cx - hl, hw], [cx - hl, -hw], [cx, hw], [cx, -hw]]) { const rx = bx * ca - by * sa, ry = bx * sa + by * ca, dx = car.x + rx - c.x, dy = car.y + ry - c.y, u = dx * cb + dy * sb, v = -dx * sb + dy * cb, pu = L - Math.abs(u), pv = W - Math.abs(v); if (pu <= 0 || pv <= 0) continue; const s = pu < pv ? [Math.sign(u) * cb, Math.sign(u) * sb, pu] : [-Math.sign(v) * sb, Math.sign(v) * cb, pv]; if (!best || s[2] > best[4]) best = [rx, ry, s[0], s[1], s[2]]; }
   if (!best) for (const [bx, by] of [[L, W], [L, -W], [-L, W], [-L, -W]]) { const qx = c.x + bx * cb - by * sb - car.x, qy = c.y + bx * sb + by * cb - car.y, u = qx * ca + qy * sa - cx, v = -qx * sa + qy * ca, pu = hl - Math.abs(u), pv = hw - Math.abs(v); if (pu <= 0 || pv <= 0) continue; const s = pu < pv ? [-Math.sign(u) * ca, -Math.sign(u) * sa, pu] : [Math.sign(v) * sa, -Math.sign(v) * ca, pv]; if (!best || s[2] > best[4]) best = [qx, qy, s[0], s[1], s[2]]; }
-  return best ? pushOut(car, best[0], best[1], best[2], best[3], Math.min(best[4], max), c.vx, c.vy, c.g.m) : -1;
+  return best;
 }
+// 겹쳤으면 내 차만 밀어내며 튕긴다(고속도로의 다른 차들). 돌려주는 값: 충격(m/s), 안 닿았으면 −1
+export function hitBox(car, c, max = 0.25) { const k = contact(car, c); return k ? pushOut(car, k[0], k[1], k[2], k[3], Math.min(k[4], max), c.vx, c.vy, c.g.m) : -1; }
+
+// 두 차가 서로 밀어낸다(멀티플레이, 30차). k: contact의 답, b: 상대 { x, y(무게중심), vx, vy, w(도는 빠르기), m, I }. 내 차는 바로 바뀌고, 상대가 바뀔 만큼은 shove.d에 적는다. 돌려주는 값: 내 차가 받은 충격(m/s)
+// 겹친 만큼은 한꺼번에 밀어내지 않고 1초에 4m 빠르기로 벌린다. 상대 차가 늦게 온 소식 때문에 옮겨져서 겹쳐도 내 차가 튕겨 나가지 않게
+export function shove(car, b, k) {
+  const [rx, ry, nx, ny, pen] = k, m = car.mass, M = b.m, D = shove.d, d = Math.min(pen, 0.004), s = M / (m + M), qx = car.x + rx - b.x, qy = car.y + ry - b.y; car.x += nx * d * s; car.y += ny * d * s; D.x = -nx * d * (1 - s); D.y = -ny * d * (1 - s); D.vx = D.vy = D.w = 0;
+  const vx = car.vx - car.r * ry - b.vx + b.w * qy, vy = car.vy + car.r * rx - b.vy - b.w * qx, vn = vx * nx + vy * ny; if (vn >= 0) return 0;      // 이미 멀어지는 중
+  const rn = rx * ny - ry * nx, qn = qx * ny - qy * nx, jn = -(1 + E) * vn / (1 / m + 1 / M + rn * rn / car.Iz + qn * qn / b.I);
+  let tx = vx - vn * nx, ty = vy - vn * ny, jt = 0; const vt = Math.hypot(tx, ty); if (vt > 1e-4) { tx /= vt; ty /= vt; const rt = rx * ty - ry * tx, qt = qx * ty - qy * tx; jt = Math.min(MU * jn, vt / (1 / m + 1 / M + rt * rt / car.Iz + qt * qt / b.I)); }
+  const Jx = jn * nx - jt * tx, Jy = jn * ny - jt * ty; car.vx += Jx / m; car.vy += Jy / m; car.r += (rx * Jy - ry * Jx) / car.Iz; D.vx = -Jx / M; D.vy = -Jy / M; D.w = -(qx * Jy - qy * Jx) / b.I;
+  return Math.hypot(Jx, Jy) / m;
+}
+shove.d = { x: 0, y: 0, vx: 0, vy: 0, w: 0 };
