@@ -1,6 +1,7 @@
 // 땅: 길에 꼭 맞게 이어지는 지형. 실제 산 높이(DEM)가 있으면 그것을, 없으면 트랙 높이에 언덕을 얹어서 만든다.
 import * as THREE from 'three';
 import { noise2, clamp, smooth, mix, hash, roadZ } from './kit.js';
+import { REST } from './rest.js';
 import { GLSL, T } from './mats.js';
 import { patch } from './kit.js';
 
@@ -60,17 +61,23 @@ export function buildLand(ctx) {
   let sea = def.sea ?? -1.6;
   if (def.key === 'seohae') sea = 4;
   if (def.key === 'gwangan') { sea = 0; for (let i = 0; i < N; i++) if (S[i].z > 5.2) deck[i] = 1; }
-  for (const [ty, side, a, b] of def.water || []) if (side === 'B') for (let i = 0; i < N; i++) if (inR(i / N, a + 0.004, b) && !(def.island && inR(i / N, ...def.island))) deck[i] = 1;
+  // 바다를 건너는 다리(27차): 길 양쪽이 모두 바다인 구간. land2: 끝에서 이만큼(m)은 건너편 땅, island: 도착선 둘레의 섬
+  const secs = (def.water || []).map(([ty, side, a, b, dist]) => ({ ty, side, a: a * N, b: side === 'B' && def.land2 ? N - 1 - def.land2 / spacing : b * N, dist })), isl = def.island ? S[ix(track.finishI + Math.round(20 / spacing))] : null;
+  const islD = (x, y) => { const dx = x - isl.x, dy = y - isl.y, u = (dx * isl.tx + dy * isl.ty) / 540, v = (-(dx * isl.nx + dy * isl.ny) - 70) / 265; return (Math.hypot(u, v) - 1) * 265 + 70 * (n2(x * 0.007 + 9, y * 0.007 + 9) - 0.5); };      // 섬 물가까지 거리(− 는 섬 안)
+  const seaB = (i, q) => Math.min(80, Math.min(i - q.a, q.b - i) * spacing * 0.8 - 30);
+  for (const q of secs) if (q.side === 'B') for (let i = 0; i < N; i++) if (i > q.a && i < q.b && seaB(i, q) > -30 && !(isl && islD(S[i].x, S[i].y) < -118)) deck[i] = 1;
   {
     const g = near.grid(12, 1).m, r = Math.round(60 / spacing);
-    for (let i = 0; i < N; i++) { const cx = Math.floor(S[i].x / 12), cy = Math.floor(S[i].y / 12); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of g.get((cx + a) * 65537 + cy + b) || []) { const dj = Math.abs(i - j); if (Math.min(dj, open ? dj : N - dj) > r && S[i].z - S[j].z > 3.5 && Math.hypot(S[i].x - S[j].x, S[i].y - S[j].y) < S[i].hw + S[j].hw + 3) for (let k = -9; k <= 9; k++) deck[ix(i + k)] = 1; } }
+    for (let i = 0; i < N; i++) { const cx = Math.floor(S[i].x / 12), cy = Math.floor(S[i].y / 12); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of g.get((cx + a) * 65537 + cy + b) || []) { const dj = Math.abs(i - j); if (Math.min(dj, open ? dj : N - dj) > r && S[i].z - S[j].z > 3.5 && def.edge === 'touge' && Math.hypot(S[i].x - S[j].x, S[i].y - S[j].y) < S[i].hw + S[j].hw + 3) for (let k = -9; k <= 9; k++) deck[ix(i + k)] = 1; } }
+    // 산길이 아닌 곳은 정말로 엇갈리는 자리만 다리로(27차: 모나코 헤어핀 아래에 없던 다리가 생겼다). 아래 길의 벽을 다 덮을 만큼
+    for (const [i, j] of track.cross || []) for (let k = -Math.round(70 / spacing); k <= Math.round(70 / spacing); k++) { const q = S[ix(i + k)]; let m = 1e9; for (let t = -Math.round(60 / spacing); t <= Math.round(60 / spacing); t++) { const o = S[ix(j + t)]; m = Math.min(m, Math.hypot(o.x - q.x, o.y - q.y) - Math.max(track.wallL[ix(j + t)], track.wallR[ix(j + t)])); } if (m < 2.5) deck[ix(i + k)] = 1; }
   }
   if (osm && city.river) for (let i = 0; i < N; i++) if (riverD(S[i].x, S[i].y) < 4) for (let k = -4; k <= 4; k++) deck[ix(i + k)] = 1;
   // ── 물까지 거리(+ 는 물속)
   function riverD(x, y) { const [p, hw] = city.river; let m = 1e9; for (let i = 0; i < p.length - 2; i += 2) { const ax = p[i], ay = p[i + 1], bx = p[i + 2] - ax, by = p[i + 3] - ay, t = clamp(((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by), 0, 1); m = Math.min(m, Math.hypot(x - ax - bx * t, y - ay - by * t)); } return m - hw; }
   const coast = osm && city.coast ? city.coast.filter((c) => c.length > 8) : null;
-  function coastD(x, y) { let m = 1e18, side = 1; for (const p of coast) for (let i = 0; i < p.length - 2; i += 2) { const ax = p[i], ay = p[i + 1], bx = p[i + 2] - ax, by = p[i + 3] - ay, t = clamp(((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by || 1), 0, 1), dx = x - ax - bx * t, dy = y - ay - by * t, d = dx * dx + dy * dy; if (d < m) { m = d; side = bx * (y - ay) - by * (x - ax); } } return side > 0 ? -Math.sqrt(m) : Math.sqrt(m); }
-  const secs = (def.water || []).map(([ty, side, a, b, dist]) => ({ ty, side, a: a * N, b: b * N, dist }));
+  // 해안선 어느 쪽인지. 가장 가까운 곳이 꺾인 점이면 두 선분이 똑같이 가깝다 → 더 똑바로 마주 보는 선분의 쪽을 따른다(27차: 모나코 시내에 없던 물길이 파여 있었다)
+  function coastD(x, y) { let m = 1e18, side = 1; for (const p of coast) for (let i = 0; i < p.length - 2; i += 2) { const ax = p[i], ay = p[i + 1], bx = p[i + 2] - ax, by = p[i + 3] - ay, l2 = bx * bx + by * by || 1, t = clamp(((x - ax) * bx + (y - ay) * by) / l2, 0, 1), dx = x - ax - bx * t, dy = y - ay - by * t, d = dx * dx + dy * dy; if (d > m + 1e-6 * (1 + m)) continue; const c = (bx * (y - ay) - by * (x - ax)) / Math.sqrt(l2); if (d < m - 1e-6 * (1 + m) || Math.abs(c) > Math.abs(side)) side = c; m = Math.min(m, d); } return side > 0 ? -Math.sqrt(m) : Math.sqrt(m); }
   function waterD(x, y) {                                       // near.at(x, y)를 부른 뒤에 쓴다
     if (coast) return coastD(x, y);
     let w = -1e9; if (osm && city.river) w = -riverD(x, y);
@@ -78,9 +85,11 @@ export function buildLand(ctx) {
       if (q.side !== 'B' && (q.side === 'L') !== near.lat > 0) continue;
       const i = near.i, along = (q.a <= q.b ? Math.min(i - q.a, q.b - i) : Math.max(i - q.a, q.b - i)) * spacing;
       if (along < 0) continue;
+      if (q.side === 'B') { let v = seaB(i, q); v += 340 * (n1(x * 0.0019 + 31, y * 0.0019 + 31) - 0.5) * smooth(70, 460, near.d) + 70 * (n2(x * 0.008 + 3, y * 0.008 + 3) - 0.5) * smooth(50, 160, near.d); if (isl) v = Math.min(v, islD(x, y)); w = Math.max(w, v); continue; }      // 먼 해안선은 구불구불하게
       let v = near.d - q.dist; if (q.ty === 'lake') v = Math.min(v, q.dist + 300 - near.d); if (q.ty === 'river') v = Math.min(v, q.dist + 85 - near.d);
-      v = Math.min(v + 20 * (n1(x * 0.012 + 50, y * 0.012 + 50) - 0.5), (open && (q.b >= N - 2) ? Math.min(i - q.a, 1e9) * spacing : along) * 0.8);
-      if (def.island && q.side === 'B') v = Math.min(v, Math.hypot(x - S[N - 1].x, y - S[N - 1].y) - 330 - 90 * n2(x * 0.006 + 9, y * 0.006 + 9));
+      { const p = v + 20 * (n1(x * 0.012 + 50, y * 0.012 + 50) - 0.5), e = (open && (q.b >= N - 2) ? Math.min(i - q.a, 1e9) * spacing : along) * 0.8 + 46 * (n2(x * 0.007 + 13, y * 0.007 + 13) - 0.5) * smooth(20, 90, near.d - q.dist), k = Math.max(0, 1 - Math.abs(p - e) / 90); v = Math.min(p, e) - k * k * 22; }      // 물가 모서리는 둥글게(27차)
+      // 물가가 다른 구간의 길 쪽 땅과 톱니처럼 잘려 만나지 않게: 물과 상관없는 구간까지의 거리로도 줄인다
+      if (v > -40) { if (!q.o) { q.o = []; const st = Math.max(1, Math.round(10 / spacing)), pad = 40 / spacing; for (let k = 0; k < N; k += st) { const inside = q.a <= q.b ? k > q.a - pad && k < q.b + pad : k > q.a - pad || k < q.b + pad; if (!inside) q.o.push(S[k].x, S[k].y); } } let m = 1e18; for (let k = 0; k < q.o.length; k += 2) { const dx = q.o[k] - x, dy = q.o[k + 1] - y, d = dx * dx + dy * dy; if (d < m) m = d; } v = Math.min(v, (Math.sqrt(m) - near.d) * 0.55 - 8); }
       w = Math.max(w, v);
     }
     return w;
@@ -113,17 +122,35 @@ export function buildLand(ctx) {
     for (let p = -2; p <= 2; p++) for (let q = -2; q <= 2; q++) { const l = g.get((c0 + p) * 65537 + c1 + q); if (l) for (const i of l) { if (i % dec || deck[i]) continue; const s = S[i], lat = (x - s.x) * s.nx + (y - s.y) * s.ny, d = (s.x - x) ** 2 + (s.y - y) ** 2 + 0.5, k = 1 / (d * d * (d < 900 ? 1 : 4)); a += (s.z + s.bk * clamp(lat, -s.hw - 2, s.hw + 2)) * k; w += k; } }
     return w ? a / w : null;
   };
-  const info = { e: 0, w: 0, i: 0, lat: 0, d: 0, deck: false };
+  const info = { e: 0, w: 0, i: 0, lat: 0, d: 0, deck: false, pad: 1e9 };
+  // ── 휴게소 터와 진입로(27차): 그 자리는 평평하게, 둘레는 높이 차이에 맞춰 비스듬히
+  const pads = ctx.pads || [], padD = (p, x, y) => { const dx = x - p.x, dy = y - p.y, u = dx * p.ax + dy * p.ay, v = dx * p.rx + dy * p.ry; return Math.max(Math.abs(u) - p.hl, -v - 6, v - p.d); };      // 터 가장자리까지(− 는 안쪽)
+  const level = (h, x, y, i, lat) => {
+    let m = 1e9; for (const p of pads) {
+      if (i < p.a - 200 || i > p.b + 200) continue; const e = padD(p, x, y), z = p.z - 0.30; if (e < 220) { m = Math.min(m, e); h = mix(z, h, smooth(7, 7 + clamp(Math.abs(h - z) * 1.7, 14, 150), e)); }
+      const q = lat < 0 && p.rampLat.get(i); if (q) { const f = Math.abs(-lat - q[0]) - REST.rw / 2 - 1.2; m = Math.min(m, f); h = mix(q[1] - 0.32, h, smooth(0, clamp(Math.abs(h - q[1]) * 1.6, 9, 60), f)); }
+    }
+    info.pad = m; return h;
+  };
+  // ── 고속도로 양 끝(27차): 길이 산으로 들어가게 언덕을 세운다(터널 입구는 marks.js). 입구 앞 110m부터 양옆이 솟는다
+  const hills = def.lead || def.tail, hill = (h, x, y, i, lat) => {
+    const last = i > N / 2, D = (last ? N - 1 - i : i) * spacing; if (D > 130 || deck[i]) return h; const s = S[i], t = i === 0 || i === N - 1 ? ((x - s.x) * s.tx + (y - s.y) * s.ty) * (last ? 1 : -1) : 0, side = lat > 0 ? lat - outL[i] : -lat - outR[i];
+    const up = Math.max(side - 1.5, t > 0 ? t - 26 : -1e9), far = Math.max(side, 0) + Math.max(0, t - 60) * 0.35, top = s.z + (up <= 0 ? 0 : Math.min(0.72 * up, 25 + 9 * n1(x * 0.012 + 5, y * 0.012 + 5))) - 0.42; if (up <= 0) { info.pad = Math.min(info.pad, t > 0 ? -1 : 1e9); return t > 0 ? s.z - 0.42 : h; }
+    return mix(h, Math.max(h, top), smooth(120, 14, D) * (1 - smooth(110, 290, far)));
+  };
   function height(x, y) {
     const i = near.at(x, y), s = S[i], e = near.d - (near.lat > 0 ? outL[i] : outR[i]); info.i = i; info.e = e; info.lat = near.lat; info.d = near.d; info.deck = !!deck[i];
     let h = wild(x, y); info.w = -1e9;
-    if (hasWater) { const w = waterD(x, y); info.w = w; if (w > -46) h = Math.min(h, mix(Math.max(h, sea + 1.2), sea - 5.5, smooth(-34, 22, w))); }
-    if (near.d < 60 + W && !(deck[i])) { const r = roadH(x, y); if (r != null) { const t = smooth(0, W, e); h = e < -0.4 ? r - 0.45 - Math.min(0.5, -e * 0.1) : mix(r - 0.06, h, t); } } else if (deck[i] && e < 6) { h = Math.min(h, s.z - 4.5); }
+    if (hasWater) { const w = waterD(x, y); info.w = w; if (def.beach && w > -def.beach) h = Math.min(h, mix(Math.max(h, sea + 1.6), sea + 1.0, smooth(-def.beach, -16, w))); if (w > -46) h = Math.min(h, mix(Math.max(h, sea + 1.2), sea - 5.5, smooth(-34, 22, w))); }      // beach: 모래사장이 넓은 곳(광안리)
+    if (hasWater && info.w < -30) h = h > sea + 9 ? h : sea + 2.2 + 2.6 * Math.log1p(Math.exp((h - sea - 2.2) / 2.6));      // 물이 있기로 한 곳 말고는 물에 잠기지 않게(27차)
+    info.pad = 1e9; if (pads.length) h = level(h, x, y, i, near.lat); const out = hills && open && (i === 0 || i === N - 1) && ((x - s.x) * s.tx + (y - s.y) * s.ty) * (i ? 1 : -1) > 0.5; if (hills) h = hill(h, x, y, i, near.lat);
+    if (near.d < 60 + W && !deck[i] && !out) { const r = roadH(x, y); if (r != null) { const t = smooth(0, W, e); h = e < -0.4 ? r - 0.45 - Math.min(0.5, -e * 0.1) : mix(r - 0.06, h, t); } } else if (deck[i] && e < 6) { h = Math.min(h, s.z - 4.5); }
+    if (hasWater && h < sea + 0.7) info.w = Math.max(info.w, 9);      // 물에 잠긴 땅이면 물로 본다: 나무나 집이 물 위에 서지 않게(27차)
     return h;
   }
 
   const meshH = (x, y) => {
-    const h = height(x, y), e = info.e; if (info.d > 70 + W || info.deck || e > 9.5) return h;
+    const h = height(x, y), e = info.e; if (info.d > 70 + W || info.deck || e > 9.5 || info.pad < 0.5) return h;
     const s = S[info.i], r = roadZ(s, info.lat);
     if (e < 8.6 && h > r + 0.5) return touge ? r - 0.55 : Math.min(h - 0.5 * (1 - smooth(3, 8.6, e)), r - 0.4 + (h - r) * smooth(0, 8.6, e));
     return h - 0.35 * (1 - smooth(2, 7, e));
@@ -140,10 +167,10 @@ export function buildLand(ctx) {
 
   // ── 메시: 길 가까이 6m, 조금 멀리 24m, 아주 멀리 180m 격자
   const c3 = (h) => new THREE.Color(h), v3 = (h) => { const c = c3(h); return new THREE.Vector3(c.r, c.g, c.b); }, snow = alps >= 2 || def.snow;
-  const uniforms = { ...ctx.mats.base, uA: { value: v3(L.a[1]) }, uB: { value: v3(L.b[1]) }, uLA: { value: L.a[0] }, uLB: { value: L.b[0] }, uRk: { value: v3(L.rock) }, uFo: { value: v3(L.forest) }, uFi: { value: L.fields.map(v3) }, uSnow: { value: snow ? def.snow || 760 : 1e9 }, uSea: { value: hasWater ? sea : -9000 }, uWk: { value: 1 - ctx.sky.wet * 0.34 }, uSat: { value: ctx.sat || null }, uSr: { value: ter ? new THREE.Vector4(ter.far.x0, -ter.far.y0, (ter.far.nx - 1) * ter.far.cell, (ter.far.ny - 1) * ter.far.cell) : new THREE.Vector4() }, uSt: { value: new THREE.Vector3(1.28, 1.12, 0.78) }, uSk: { value: def.season === 'autumn' ? 0.62 : def.season === 'spring' ? 0.2 : 0 }, uRt: { value: L.rk ?? 0.20 }, uCityF: { value: def.land === 'city' || def.land === 'lot' ? 1 : 0 } };
+  const uniforms = { ...ctx.mats.base, uA: { value: v3(L.a[1]) }, uB: { value: v3(L.b[1]) }, uLA: { value: L.a[0] }, uLB: { value: L.b[0] }, uRk: { value: v3(L.rock) }, uFo: { value: v3(L.forest) }, uFi: { value: L.fields.map(v3) }, uSnow: { value: snow ? def.snow || 760 : 1e9 }, uSea: { value: hasWater ? sea : -9000 }, uBe: { value: def.beach ? new THREE.Vector3(0.60, 0.51, 0.36) : new THREE.Vector3(0.42, 0.34, 0.22) }, uWk: { value: 1 - ctx.sky.wet * 0.34 }, uSat: { value: ctx.sat || null }, uSr: { value: ter ? new THREE.Vector4(ter.far.x0, -ter.far.y0, (ter.far.nx - 1) * ter.far.cell, (ter.far.ny - 1) * ter.far.cell) : new THREE.Vector4() }, uSt: { value: new THREE.Vector3(1.28, 1.12, 0.78) }, uSk: { value: def.season === 'autumn' ? 0.62 : def.season === 'spring' ? 0.2 : 0 }, uRt: { value: L.rk ?? 0.20 }, uCityF: { value: def.land === 'city' || def.land === 'lot' ? 1 : 0 } };
   const mat = patch(new THREE.MeshLambertMaterial(), {
     key: 'land' + (ter ? 's' : ''), uniforms, vs: 'attribute vec4 aW; varying vec4 vA; varying vec3 vN2;', vsMain: 'vA = aW; vN2 = normal;',
-    fs: `${GLSL} varying vec4 vA; varying vec3 vN2; uniform vec3 uA, uB, uRk, uFo, uFi[ 5 ]; uniform float uLA, uLB, uSnow, uSea, uWk, uCityF, uRt; uniform sampler2D uSat; uniform vec4 uSr; uniform vec3 uSt; uniform float uSk;`,
+    fs: `${GLSL} varying vec4 vA; varying vec3 vN2; uniform vec3 uA, uB, uRk, uFo, uFi[ 5 ]; uniform float uLA, uLB, uSnow, uSea, uWk, uCityF, uRt; uniform sampler2D uSat; uniform vec4 uSr; uniform vec3 uSt, uBe; uniform float uSk;`,
     // 자잘한 무늬는 170m 안에서만 읽는다(더 멀면 뭉개져서 평균색과 같다). 화면의 절반이 땅이라 여기를 아끼는 게 가장 크다
     color: `{ vec2 p = vW.xz, gx = dFdx( p ), gy = dFdy( p ); float dist = max( vFogDepth, 0.0 ), nr = 1.0 - smoothstep( 110.0, 170.0, dist ); vec3 n = normalize( vN2 );
 	float m1 = vn( p * 0.011 ), m2 = vn( p * 0.052 + 4.0 ), m3 = nr > 0.0 ? mix( 0.5, vn( p * 0.37 ), nr ) : 0.5, ab = smoothstep( 0.46, 0.78, vA.x * 0.85 + m2 * 0.30 + m3 * 0.16 - 0.10 );
@@ -165,7 +192,7 @@ export function buildLand(ctx) {
 	vec3 dX = dFdx( vW ), dY = dFdy( vW ); float st = 1.0 - n.y, rk = smoothstep( uRt, uRt + 0.16, st + ( m2 - 0.5 ) * 0.10 + ( m3 - 0.5 ) * 0.06 ) * ${ter ? '( 1.0 - 0.72 * sf )' : '1.0'};
 	if ( rk > 0.0 ) { bool zx = abs( n.x ) > abs( n.z ); vec2 q = zx ? vW.zy : vW.xy, qx = zx ? dX.zy : dX.xy, qy = zx ? dY.zy : dY.xy; vec3 r = uRk * tg( 8.0, q * 0.13, qx * 0.13, qy * 0.13 ); if ( dist < 420.0 ) r *= mix( vec3( 1.0 ), tg( 8.0, q.yx * 0.031, qx.yx * 0.031, qy.yx * 0.031 ), 0.6 ); c = mix( c, r, rk * ( 1.0 - 0.55 * vA.y ) ); }
 	c = mix( c, vec3( 0.80, 0.84, 0.90 ), smoothstep( uSnow - 90.0, uSnow + 160.0, vW.y + ( m1 - 0.5 ) * 260.0 ) * smoothstep( 0.62, 0.22, st ) );
-	float sh = smoothstep( uSea + 2.6, uSea + 0.9, vW.y + m3 * 0.5 ); c = mix( c, vec3( 0.42, 0.34, 0.22 ) * tl( 6.0, p * 0.4 ), sh * 0.85 ); c *= 1.0 - 0.45 * smoothstep( uSea + 0.55, uSea + 0.15, vW.y );
+	float sh = max( 0.85 * smoothstep( uSea + 2.6, uSea + 0.9, vW.y + m3 * 0.5 ), min( 0.95, - vA.x ) ); if ( sh > 0.0 ) c = mix( c, uBe * tl( 6.0, p * 0.4 ) * ( 0.88 + 0.24 * m2 ), sh ); c *= 1.0 - 0.45 * smoothstep( uSea + 0.55, uSea + 0.15, vW.y );
 	diffuseColor.rgb = c * uWk * vA.z; }`,
   });
   if (!ter && !ctx.sat) { uniforms.uSat.value = null; }
@@ -190,23 +217,27 @@ export function buildLand(ctx) {
     }
   }
   // 한 칸(타일)의 점들을 계산. n칸, 칸 크기 c. 가장자리는 치마처럼 아래로 내려 틈을 막는다
+  const T1 = def.farTile ?? 620;
+  const shore = new Map(), shoreD = (i) => { let v = shore.get(i); if (v == null) { near.at(S[i].x, S[i].y); shore.set(i, v = waterD(S[i].x, S[i].y)); } return v; };      // 모래는 길보다 바다 쪽에만
   const addTile = (tx, ty, size, n, skirt, far, lower = 0) => {
-    const c = size / n, m = n + 3, H = new Float32Array(m * m), E = new Float32Array(m * m), WD = new Float32Array(m * m);
-    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const x = tx + (i - 1) * c, y = ty + (j - 1) * c; if (n === 16 && !far) { height(x, y); H[j * m + i] = h6(Math.round(x / CE), Math.round(y / CE)); } else H[j * m + i] = far ? height(x, y) : meshH(x, y); E[j * m + i] = info.e; WD[j * m + i] = info.w; }
+    const c = size / n, m = n + 3, H = new Float32Array(m * m), E = new Float32Array(m * m), WD = new Float32Array(m * m), SD = def.beach ? new Float32Array(m * m) : null;
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) { const x = tx + (i - 1) * c, y = ty + (j - 1) * c; if (n === 16 && !far) { height(x, y); H[j * m + i] = h6(Math.round(x / CE), Math.round(y / CE)); } else H[j * m + i] = far ? height(x, y) : meshH(x, y); E[j * m + i] = info.e; WD[j * m + i] = info.w; if (SD) SD[j * m + i] = smooth(-def.beach, 14 - def.beach, info.w) * smooth(1.5, 5, info.e) * smooth(2, 9, info.w - shoreD(info.i)); }
     const key = `${far}|${Math.floor(tx / (size * 4))}|${Math.floor(ty / (size * 4))}`; let g = groups.get(key); if (!g) groups.set(key, g = { x: (Math.floor(tx / (size * 4)) + 0.5) * size * 4, y: (Math.floor(ty / (size * 4)) + 0.5) * size * 4, pos: [], nor: [], w: [], idx: [], far });
     const b0 = g.pos.length / 3, vert = (i, j, dz) => {
       const k = (j + 1) * m + i + 1, x = tx + i * c, y = ty + j * c, dx = (H[k + 1] - H[k - 1]) / (2 * c), dy = (H[k + m] - H[k - m]) / (2 * c), l = Math.hypot(dx, dy, 1), e = E[k];
       g.pos.push(x - g.x, H[k] - dz, -(y - g.y)); g.nor.push(-dx / l, 1 / l, dy / l);
-      const fo = e > 5 && WD[k] < -8 ? forest(x, y) * smooth(4, 14, e) : 0; g.w.push(parks ? (far < 2 ? park(x, y) * 1.4 : 0) : touge ? 1 - smooth(0.5, 5, e) : dirt(x * 0.03 + 9, y * 0.03 + 9) * 0.8, fo, 1 - 0.30 * fo * (far ? 0.5 : 1), smooth(110, 260, e));
+      const fo = e > 5 && WD[k] < -8 ? forest(x, y) * smooth(4, 14, e) : 0; g.w.push(parks ? (far < 2 && park(x, y) ? 1.4 : def.beach ? -SD[k] : 0) : touge ? 1 - smooth(0.5, 5, e) : dirt(x * 0.03 + 9, y * 0.03 + 9) * 0.8, fo, 1 - 0.30 * fo * (far ? 0.5 : 1), smooth(110, 260, e));
     };
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) vert(i, j, 0);
-    const q = n + 1; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = b0 + j * q + i, b = a + 1, d = a + q, e = d + 1; if ((i + j) & 1) g.idx.push(a, b, d, b, e, d); else g.idx.push(a, b, e, a, e, d); }
+    const q = n + 1; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (far === 2) { near.at(tx + (i + 0.5) * c, ty + (j + 0.5) * c); if (near.d < T1 - 72 - c * 0.72) continue; } const a = b0 + j * q + i,      // 촘촘한 땅이 덮는 자리에는 먼 격자를 깔지 않는다(27차: 모나코에서 200m 격자가 길 위로 솟았다)
+      b = a + 1, d = a + q, e = d + 1; if ((i + j) & 1) g.idx.push(a, b, d, b, e, d); else g.idx.push(a, b, e, a, e, d); }
     if (skirt) for (const [f, o] of [[(t) => [t, 0], 1], [(t) => [n, t], 1], [(t) => [n - t, n], 1], [(t) => [0, n - t], 1]]) { const s0 = g.pos.length / 3; for (let t = 0; t <= n; t++) { const [i, j] = f(t); vert(i, j, 0); vert(i, j, skirt); } for (let t = 0; t < n; t++) { const a = s0 + t * 2; g.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
   };
-  const T1 = def.farTile ?? 620, i0 = Math.floor((bx0 - T1) / TILE), i1 = Math.ceil((bx1 + T1) / TILE), j0 = Math.floor((by0 - T1) / TILE), j1 = Math.ceil((by1 + T1) / TILE);
+  const i0 = Math.floor((bx0 - T1) / TILE), i1 = Math.ceil((bx1 + T1) / TILE), j0 = Math.floor((by0 - T1) / TILE), j1 = Math.ceil((by1 + T1) / TILE);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
-    near.at((i + 0.5) * TILE, (j + 0.5) * TILE); const d = near.d;
-    if (d < 68 + 62) addTile(i * TILE, j * TILE, TILE, d < 68 + 30 ? 16 : 12, 3, 0); else if (d < T1) addTile(i * TILE, j * TILE, TILE, 4, 9, 1);
+    near.at((i + 0.5) * TILE, (j + 0.5) * TILE); let d = near.d; if (d < 330) for (const p of pads) if (near.i > p.a - 200 && near.i < p.b + 200 && padD(p, (i + 0.5) * TILE, (j + 0.5) * TILE) < 95) d = Math.min(d, 90);
+    let fine = false; if (hasWater && d >= 130 && d < 430) { near.at((i + 0.5) * TILE, (j + 0.5) * TILE); fine = Math.abs(waterD((i + 0.5) * TILE, (j + 0.5) * TILE) + 10) < 66; }      // 물가는 톱니처럼 보이지 않게 촘촘히(27차)
+    if (d < 68 + 62) addTile(i * TILE, j * TILE, TILE, d < 68 + 30 ? 16 : 12, 3, 0); else if (d < T1) addTile(i * TILE, j * TILE, TILE, fine ? 12 : 4, 9, 1);
   }
   // 지평선까지
   const FAR = def.farR ?? (ter ? 11400 : alps ? 9000 : 6200), FC = ter ? 180 : 200, FT = FC * 8;
@@ -216,10 +247,10 @@ export function buildLand(ctx) {
     addTile(i * FT, j * FT, FT, 8, 0, 2, 0);
   }
   // 먼 격자가 가까운 땅을 뚫고 나오지 않게: 가까운 타일이 덮는 곳은 아래로 내린다
-  for (const g of groups.values()) if (g.far === 2) for (let k = 0; k < g.pos.length; k += 3) { near.at(g.pos[k] + g.x, g.y - g.pos[k + 2]); if (near.d < T1 + 90) g.pos[k + 1] -= mix(14 + A * 0.35 + (ter ? 45 : 0), 2, smooth(T1 - 150, T1 + 90, near.d)); }
+  for (const g of groups.values()) if (g.far === 2) for (let k = 0; k < g.pos.length; k += 3) { near.at(g.pos[k] + g.x, g.y - g.pos[k + 2]); if (near.d < T1 + 90) { const y0 = g.pos[k + 1], y1 = y0 - mix(14 + A * 0.35 + (ter ? 45 : 0), 2, smooth(T1 - 150, T1 + 90, near.d)); g.pos[k + 1] = hasWater && y0 > sea + 0.5 ? Math.max(y1, sea + 0.5) : y1; } }
   const meshes = [];
   for (const g of groups.values()) {
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3)); geo.setAttribute('aW', new THREE.Float32BufferAttribute(g.w, 4)); geo.setIndex(g.idx); geo.computeBoundingSphere();
+    if (!g.idx.length) continue; const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3)); geo.setAttribute('aW', new THREE.Float32BufferAttribute(g.w, 4)); geo.setIndex(g.idx); geo.computeBoundingSphere();
     const me = new THREE.Mesh(geo, mat); me.position.set(g.x, 0, -g.y); me.updateMatrix(); me.matrixAutoUpdate = false; me.receiveShadow = g.far < 2; me.castShadow = false; root.add(me); meshes.push(me); if (g.far < 2 && N * spacing > 12000) ctx.lods.push({ m: me, x: g.x, z: -g.y, near: 0, far: 3600, fix: 1 });      // 아주 긴 맵: 먼 구간의 촘촘한 땅은 그리지 않는다
   }
   if (hasWater) {
@@ -227,5 +258,8 @@ export function buildLand(ctx) {
     const sz = Math.max(bx1 - bx0, by1 - by0) + 2 * FAR + 6000, w = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz, 24, 24).rotateX(-Math.PI / 2), wm); w.position.set(cx, sea, -cy); w.receiveShadow = false; root.add(w); ctx.waterMesh = w;
   }
   ctx.mats.keepExtra(mat);
-  return { mat, height, near, info, deck, sea, hasWater, forest, wood, waterD, L, A, bounds: [bx0, bx1, by0, by1], center: [cx, cy, R0], uniforms };
+  // 어느 길이든 가장 가까운 길의 벽 바깥 끝에서 몇 m 떨어져 있는지(− 는 길을 덮음). gapBox: 네모 전체에서 가장 작은 값(27차)
+  const gapAt = (x, y) => { near.at(x, y); return near.d - (near.lat > 0 ? outL[near.i] : outR[near.i]); };
+  const gapBox = (x, y, w, d, a) => { const c = Math.cos(a), s = Math.sin(a), n = Math.max(1, Math.ceil(w / 4)), m = Math.max(1, Math.ceil(d / 4)); let g = 1e9; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { if (i && i < n && j && j < m && (i + j) & 1) continue; const p = (i / n - 0.5) * w, q = (j / m - 0.5) * d; g = Math.min(g, gapAt(x + p * c - q * s, y + p * s + q * c)); } return g; };
+  return { gapAt, gapBox, park: parks ? park : null, mat, height, near, info, deck, sea, hasWater, forest, wood, waterD, L, A, bounds: [bx0, bx1, by0, by1], center: [cx, cy, R0], uniforms };
 }

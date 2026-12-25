@@ -10,21 +10,23 @@ import { carFile } from './carfile.js';
 import { Gauges } from './gauges.js';
 import { Mirrors } from './mirrors.js';
 import { liveryOf } from './livery.js';
-import { Shifter } from './controls.js';
+import { brands, stamp, PLATES, plateTexture, plateGeo, plateReady } from './brands.js';
+import { Shifter, Footwell } from './controls.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const SEE = new Set(['glass', 'glassF', 'lens', 'tailLens', 'amberL']);                         // 비치는 재질: 나중에 그리고 그림자를 안 만든다
 const CAST = new Set(['paint', 'paint2', 'paintD', 'paintW', 'canvas', 'carbon', 'gloss', 'trim', 'liner', 'tire', 'cover', 'helm']);      // 그림자는 겉모양을 이루는 큰 조각만(그리기 명령 줄이기)
-function put(parent, group, M, { cast = true, scale } = {}) {
+export function put(parent, group, M, { cast = true, scale } = {}) {
   const out = []; for (const m in group || {}) { const mat = M[m]; if (!mat) { console.warn('차 재질 없음:', m); continue; } const o = new THREE.Mesh(group[m], mat), see = SEE.has(m); o.name = m; o.castShadow = cast && CAST.has(m); o.receiveShadow = !see; if (see) o.renderOrder = 3; if (scale) o.scale.copy(scale); parent.add(o); out.push(o); }
   return out;
 }
 
 // 장갑 색 [바탕, 손등]: 검은 핸들 위에서 손이 또렷이 보이게 밝은 색. 옛날 차는 갈색 가죽, 나머지는 회색 바탕에 색 손등
 const GLOVES = { ae86: [0x94694a, 0x5a3a24], mx5: [0x9c6f4c, 0x5f3d26], s15: [0xa4a9af, 0x1f6fc0], gryaris: [0xa4a9af, 0xc22026], evox: [0xa4a9af, 0xc22026], ioniq5n: [0xb3babf, 0xd8502e], gt3rs: [0xa4a9af, 0xc22026], '720s': [0xa4a9af, 0xe8731c], m4: [0xa4a9af, 0x1f8a4c] };
+const RACE = new Set(['gt3rs', '720s', 'm4']);                       // 서킷 타이어 글자를 넣는 차(포뮬러는 모두)
 const ROOM = ['dashT', 'dashK', 'leather', 'grip', 'doorM', 'cloth', 'cloth2', 'alcan', 'linerL', 'linerD', 'pillar', 'spoke', 'hubp', 'btn', 'suit', 'glove', 'gloveC', 'cuff'];
 export function buildCar(p, key, color, color2) {
-  const B = BODIES[key], F = !!B.formula, live = liveryOf(key, p, B, color ?? p.color), M = carMaterials({ live, liveAll: F, color: color ?? p.color, color2: color2 ?? p.color2, metal: B.metal || 0, tyre: [p.wheelRadius, p.tireWidth], tape: B.tape, caliper: B.caliper, helmet: B.helmet, glove: GLOVES[key] });
+  const B = BODIES[key], F = !!B.formula, live = liveryOf(key, p, B, color ?? p.color), M = carMaterials({ live, liveAll: F, color: color ?? p.color, color2: color2 ?? p.color2, metal: B.metal || 0, tyre: [p.wheelRadius, p.tireWidth, F ? 1 : 0], tape: B.tape, caliper: B.caliper, helmet: B.helmet, glove: GLOVES[key] });
   const car = new THREE.Group(), body = new THREE.Group(), shell = new THREE.Group(), a = p.wheelbase * (1 - p.frontWeight), b = p.wheelbase * p.frontWeight;
   shell.position.x = a; body.add(shell); car.add(body);
   const eyeS = V(-(B.eye[0] - B.xF), B.eye[1], B.eye[2]), driver = new THREE.Group(), head = new THREE.Group(); driver.position.copy(eyeS); shell.add(driver); driver.add(head);
@@ -45,22 +47,23 @@ export function buildCar(p, key, color, color2) {
     angle: 0, arms: null,
     // 핸들 각도(rad, 오른쪽 +). 손은 테두리를 잡고 같이 돌다가 많이 꺾으면 테두리가 손 안에서 미끄러진다
     steer(rad) { this.angle = rad; spin.rotation.z = -rad; const h = Math.abs(rad) < 1.75 ? rad : Math.sign(rad) * (1.75 + 0.25 * (1 - Math.exp(-(Math.abs(rad) - 1.75) * 2))); hands.rotation.z = -h; if (this.arms) this.arms.solve(); },
-    // 기어·사이드·패들 움직임(팔은 steer에서 다시 계산한다)
-    drive(dt, gear, back, hand) { if (this.shifter) this.shifter.update(dt, gear, back, hand); },
+    // 기어·사이드·패들·페달 움직임(팔은 steer에서 다시 계산한다)
+    drive(dt, gear, back, hand, inp) { if (!this.shifter) return; this.shifter.update(dt, gear, back, hand); if (this.feet && this.inside && inp) this.feet.update(dt, inp, this.shifter.clutch, !this.shifter.up); },
     // 차 안 시점이면 머리를 숨기고 유리를 맑게
-    setInside(on) { if (this.inside === on) return; this.inside = on; if (this.model) { this.model.visible = !on; shell.visible = on; } head.visible = !on; if (this.pillar) this.pillar.visible = !on; M.glassF.opacity = on ? 0.05 : M.glassF.userData.op; M.glass.opacity = on ? 0.16 : M.glass.userData.op; M.glass.userData.uGr.value = on ? 0 : 1; gauges.show(on); mirrors.setInside(on); },
+    setInside(on) { if (this.inside === on) return; this.inside = on; if (this.model) { this.model.visible = !on; shell.visible = on; } head.visible = !on; if (this.pillar) this.pillar.visible = !on; M.glassF.opacity = on ? 0.05 : M.glassF.userData.op; M.glass.opacity = on ? 0.16 : M.glass.userData.op; M.glass.userData.uGr.value = on ? 0 : 1; gauges.show(on); mirrors.setInside(on); if (this.feet) this.feet.show(on); },
     setLights(night, braking, reverse = false) {
       if (popup && popup.night !== night) { popup.night = night; popup.up = night; }
-      M.head.emissiveIntensity = night ? 9 : 0.25; M.projector.emissiveIntensity = night ? 7 : 0; M.drl.emissiveIntensity = night ? 3.2 : 1.5; M.tail.emissiveIntensity = braking ? 6 : night ? 1.7 : 0.9; M.tailIn.emissiveIntensity = braking ? 0.7 : night ? 0.12 : 0; M.rev.emissiveIntensity = reverse ? 3 : 0; if (this.night !== night) { this.night = night; for (const k of ROOM) { M[k].emissive.copy(M[k].color); const c = M[k].color, l = 0.21 * c.r + 0.72 * c.g + 0.07 * c.b; M[k].emissiveIntensity = night ? 0.055 + 0.008 / Math.max(l, 0.004) : 0; } }      // 밤에는 계기판 불빛에 실내가 어렴풋이 보인다
+      M.head.emissiveIntensity = night ? 9 : 0.25; M.projector.emissiveIntensity = night ? 7 : 0; M.drl.emissiveIntensity = night ? 3.2 : 1.5; M.tail.emissiveIntensity = braking ? 6 : night ? 1.7 : 0.9; M.tailIn.emissiveIntensity = braking ? 0.7 : night ? 0.12 : 0; M.rev.emissiveIntensity = reverse ? 3 : 0; if (this.night !== night) { this.night = night; if (this.feet) this.feet.night(night); for (const k of ROOM) { M[k].emissive.copy(M[k].color); const c = M[k].color, l = 0.21 * c.r + 0.72 * c.g + 0.07 * c.b; M[k].emissiveIntensity = night ? 0.055 + 0.008 / Math.max(l, 0.004) : 0; } }      // 밤에는 계기판 불빛에 실내가 어렴풋이 보인다
     },
-    dispose() { this.dead = true; gauges.dispose(); mirrors.dispose(); for (const k in M) M[k].dispose(); if (live) live.tex.dispose(); shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose(); },
+    dispose() { this.dead = true; if (this.feet) this.feet.dispose(); if (this.ink) this.ink.dispose(); if (this.plates) { this.plates[0].material.dispose(); for (const m of this.plates) m.geometry.dispose(); } gauges.dispose(); mirrors.dispose(); for (const k in M) M[k].dispose(); if (live) live.tex.dispose(); shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose(); },
   };
-  view.ready = Promise.all([carFile(key), carFile('driver')]).then(([f, d]) => {
+  view.ready = Promise.all([carFile(key), carFile('driver'), live && live.ready, plateReady]).then(([f, d]) => {
     if (view.dead) return view; const G = f.groups;
     put(shell, G.body, M); put(shell, G.badge, M, { cast: false }); put(shell, G.cabin, M, { cast: false }); put(shell, G.dash, M, { cast: false }); if (G.pillar) { const pl = new THREE.Group(); shell.add(pl); put(pl, G.pillar, M); view.pillar = pl; pl.visible = !view.inside; } for (const w of wheels) { put(w.spin, G.wheel, M); put(w.side, G.caliper, M); }
+    if (F || RACE.has(key)) view.ink = new TyreInk(G.wheel.tire, wheels, F, F ? B.tape : 0xe6e9ec);
     put(spin, G.steer, M, { cast: false }); if (popup) popup.fill(G.pod, M);
     if (!F) put(driver, d.groups.torso, M); put(head, d.groups.helmet, M);
-    view.arms = new Arms(B, M, d, { shell, driver, hands, tilt, eye: eyeS, F }); view.shifter = new Shifter(B, { shell, spin }, view.arms, G, put, M); gauges.attach(M); plates(B, shell); view.steer(view.angle); view.loaded = true; if (view.onReady) view.onReady(); return view;
+    view.arms = new Arms(B, M, d, { shell, driver, hands, tilt, eye: eyeS, F }); view.shifter = new Shifter(B, { shell, spin }, view.arms, G, put, M); if (!F) { view.feet = new Footwell(B, p, key, d, M, shell, put); view.feet.show(view.inside); view.feet.night(!!view.night); } gauges.attach(M); view.plates = plates(key, B, shell); view.steer(view.angle); view.loaded = true; if (view.onReady) view.onReady(); return view;
   }).catch((e) => { console.error(e); return view; });
   return view;
 }
@@ -126,14 +129,27 @@ class Arms {
   }
 }
 
-// ── 번호판: 지어낸 글자
-let plateTex = null;
-function plates(B, shell) {
-  for (const [s, y, z, rear, jp] of B.plate || []) {
-    plateTex ||= {}; const kind = jp ? 'jp' : 'kr';
-    if (!plateTex[kind]) { const c = document.createElement('canvas'); c.width = 512; c.height = jp ? 256 : 112; const g = c.getContext('2d'); g.fillStyle = '#f1f1ec'; g.fillRect(0, 0, c.width, c.height); g.strokeStyle = '#22262b'; g.lineWidth = 6; g.strokeRect(8, 8, c.width - 16, c.height - 16); g.fillStyle = jp ? '#1f5a3c' : '#16181b'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${jp ? 118 : 74}px Pretendard, "Noto Sans KR", sans-serif`; if (jp) { g.fillText('폰 · 23', 256, 160); g.font = '700 44px Pretendard, "Noto Sans KR", sans-serif'; g.fillText('연습 레이서', 256, 60); } else g.fillText('폰 레이서', 256, 59); plateTex[kind] = new THREE.CanvasTexture(c); plateTex[kind].colorSpace = THREE.SRGBColorSpace; plateTex[kind].anisotropy = 8; }
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(jp ? 0.33 : 0.52, jp ? 0.165 : 0.112), new THREE.MeshStandardMaterial({ map: plateTex[kind], roughness: 0.45 })); m.position.set(-(s - B.xF) + (rear ? -0.003 : 0.012), y, z); m.rotation.y = rear ? -Math.PI / 2 : Math.PI / 2; m.receiveShadow = true; m.userData.keepMap = true; shell.add(m);
+// ── 서킷 타이어 옆면의 글자(27차): 타이어 모양을 따라 붙는 얇은 고리. 빨리 돌면 번져서 흐려진다
+class TyreInk {
+  constructor(tire, wheels, F, color) {
+    const p = tire.attributes.position, b = new Map(); let R0 = 9, R1 = 0; for (let i = 0; i < p.count; i++) { const r = Math.hypot(p.getX(i), p.getY(i)), k = Math.round(r * 500); R0 = Math.min(R0, r); R1 = Math.max(R1, r); b.set(k, Math.max(b.get(k) ?? -9, p.getZ(i))); }
+    const T = [...b].sort((q, w) => q[0] - w[0]).map(([k, z]) => [k / 500, z]), zAt = (r) => { let i = 0; while (i < T.length - 2 && r > T[i + 1][0]) i++; const [a, u] = T[i], [e, v] = T[i + 1]; return u + (v - u) * clamp((r - a) / (e - a), 0, 1); };
+    const r0 = F ? 0.250 : R0 + (R1 - R0) * 0.28, r1 = F ? 0.294 : R0 + (R1 - R0) * 0.64, N = 72, J = 4, c = document.createElement('canvas'); c.width = 2048; c.height = 64; this.tex = new THREE.CanvasTexture(c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.anisotropy = 8; this.tex.wrapS = THREE.RepeatWrapping;
+    brands.then((img) => { const g = c.getContext('2d'); for (const x of [512, 1536]) stamp(g, img, 'kerbo', x, 32, 54, { sx: 1.35, tint: `#${new THREE.Color(color).getHexString()}` }); this.tex.needsUpdate = true; });
+    this.mat = new THREE.MeshStandardMaterial({ map: this.tex, transparent: true, depthWrite: false, roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); this.geo = [];
+    for (const s of [1, -1]) { const P = [], U = [], n = [], I = []; for (let i = 0; i <= N; i++) for (let j = 0; j <= J; j++) { const a = i / N * 2 * Math.PI, r = r0 + (r1 - r0) * j / J; P.push(Math.cos(a) * r, Math.sin(a) * r, zAt(r) + 0.0014); U.push(-s * i / N, j / J); n.push(0, 0, 1); if (i < N && j < J) { const q = i * (J + 1) + j; I.push(q, q + J + 1, q + J + 2, q, q + J + 2, q + 1); } } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); this.geo.push(g); }
+    for (const w of wheels) { const m = new THREE.Mesh(this.geo[w.side.scale.z > 0 ? 0 : 1], this.mat); m.renderOrder = 1; m.receiveShadow = true; w.spin.add(m); }
   }
+  // v: 바퀴 가장자리 속도(m/s)
+  speed(v) { this.mat.opacity = 1 - 0.8 * clamp((Math.abs(v) - 6) / 16, 0, 1); }
+  dispose() { this.tex.dispose(); this.mat.dispose(); for (const g of this.geo) g.dispose(); }
+}
+
+// ── 번호판: 그 차를 만든 나라의 번호판(27차). 번호는 실제로 나오지 않는 것으로 지어냈다
+export function plates(key, B, shell) {
+  const P = PLATES[key], out = []; if (!P || !B.plate.length) return null; const mat = new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.42 });
+  for (const [s, y, z, rear] of B.plate) { const m = new THREE.Mesh(plateGeo(P[rear ? 1 : 0]), mat); m.position.set(-(s - B.xF) + (rear ? -0.003 : 0.012), y, z); m.rotation.y = rear ? -Math.PI / 2 : Math.PI / 2; m.receiveShadow = true; m.userData.keepMap = true; shell.add(m); out.push(m); }
+  return out;
 }
 
 // ── 팝업 헤드라이트: 보닛에서 떼어 낸 뚜껑이 뒤쪽 경첩을 축으로 올라온다

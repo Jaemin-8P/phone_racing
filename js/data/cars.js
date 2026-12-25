@@ -306,9 +306,10 @@ export const CARS = {
     driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 }, driftPush: 0.5, holdDecel: 4,
   }),
 
+  // team: 이 게임에서 만든 가상 팀 [이름, 엠블럼(js/data/brands.js)]
   // ───────── 포뮬러: 무게·출력은 규정대로 같고(768kg · 750kW) 공력과 타이어 성향만 다르다 ─────────
   rb19: formula({
-    name: 'Red Bull RB19', short: 'RB19', year: '2023', color: 0x1b2440, color2: 0xd8a21c,
+    name: 'Red Bull RB19', short: 'RB19', team: ['노바 GP', 'e_nova'], year: '2023', color: 0x16213f, color2: 0xff6a4d,
     tag: '직선도 코너도 고르게 빠른, 약점이 없는 만능형',
     traits: [
       ['다운포스와 공기저항의 균형', '직선도 코너도 상위권이에요', '특별히 1등인 구간은 적어요'],
@@ -317,7 +318,7 @@ export const CARS = {
     CdA: 1.04, ClA: 4.6, gripK: 1.0,
   }),
   fw45: formula({
-    name: 'Williams FW45', short: 'FW45', year: '2023', color: 0x2a5fd0, color2: 0x0f1b33,
+    name: 'Williams FW45', short: 'FW45', team: ['보레알 레이싱', 'e_boreal'], year: '2023', color: 0x1f55c4, color2: 0xb9e23a,
     tag: '직선에서 앞지르고 버티는 직선형',
     traits: [
       ['얇은 날개', '최고속이 포뮬러 중 가장 높아요', '빠른 코너에서 다운포스가 모자라요'],
@@ -326,7 +327,7 @@ export const CARS = {
     CdA: 0.70, ClA: 4.2, gripK: 1.015,
   }),
   mcl38: formula({
-    name: 'McLaren MCL38', short: 'MCL38', year: '2024', color: 0xf07d1a, color2: 0x22252a,
+    name: 'McLaren MCL38', short: 'MCL38', team: ['폰볼트 모터스포츠', 'e_ponvolt'], year: '2024', color: 0x5a2b8a, color2: 0xc79bff,
     tag: '빠른 코너를 악셀 밟은 채 도는 고속 코너형',
     traits: [
       ['두꺼운 날개와 바닥', '중·고속 코너에서 가장 빨라요', '직선에서 따라잡혀요'],
@@ -335,7 +336,7 @@ export const CARS = {
     CdA: 1.26, ClA: 5.5, gripK: 0.955,
   }),
   sf23: formula({
-    name: 'Ferrari SF-23', short: 'SF-23', year: '2023', color: 0xc3121b, color2: 0x1a1a1c,
+    name: 'Ferrari SF-23', short: 'SF-23', team: ['베스페로 코르세', 'e_vespero'], year: '2023', color: 0x0f5257, color2: 0xf6f1e4,
     tag: '한 랩에 모든 걸 거는 저속 코너형',
     traits: [
       ['타이어를 가장 세게 씀', '느린 코너와 연석에서 가장 빨라요', '긴 레이스에서는 타이어가 빨리 닳아요(F1 모드에서 적용 예정)'],

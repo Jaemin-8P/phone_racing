@@ -1,4 +1,5 @@
 // 차고: 달리기 전에 맵과 차를 고르는 화면. 가운데 차는 진짜 3D(돌려볼 수 있음), 능력치는 봇이 잰 값(js/data/stats.js)
+import { BR } from './data/brands.js';
 import * as THREE from 'three';
 import { CARS, CLASSES } from './data/cars.js';
 import { MAPS, MAP_CLASSES, WET } from './data/maps.js';
@@ -44,7 +45,7 @@ function studio() {
 export class Garage {
   // sel: { map, car }. on: { car(k), map(k), start(), option(k, v) }
   constructor(renderer, sel, settings, on) {
-    this.r = renderer; this.sel = sel; this.settings = settings; this.on = on; this.open = false; this.yaw = 0.6; this.drag = null; this.spin = true;
+    this.r = renderer; this.sel = sel; this.settings = settings; this.on = on; this.open = false; this.yaw = -2.1; this.drag = null; this.spin = true;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x14171d);
     const pm = new THREE.PMREMGenerator(renderer);
@@ -54,7 +55,7 @@ export class Garage {
     const key = new THREE.SpotLight(0xffffff, 170, 40, 0.5, 0.8); key.position.set(5, 9, -5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005;
     const rim = new THREE.SpotLight(0x9fc4ff, 90, 40, 0.6, 0.9); rim.position.set(-7, 5, 6);
     this.scene.add(floor, ring, key, key.target, rim, rim.target);
-    this.scene.fog = new THREE.Fog(0x14171d, 12, 30);
+    this.scene.fog = new THREE.Fog(0x26292e, 12, 28);                       // 톤 매핑을 거치면 배경(0x14171d)과 같은 색이 된다. 바닥 끝이 검은 띠로 보이지 않게
     this.cam = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
     this.turn = new THREE.Group(); this.scene.add(this.turn);
     this.build();
@@ -66,11 +67,11 @@ export class Garage {
     // 맵 분류 탭
     this.tab = MAPS[this.sel.map].cls;
     for (const [k, c] of Object.entries(MAP_CLASSES)) { const b = el('button', 'tab', c.name); b.dataset.k = k; b.onclick = () => { this.tab = k; this.drawMaps(); }; $('mapTabs').append(b); }
-    this.filter = 'all'; for (const [k, [name]] of Object.entries(FILTER)) { const b = el('button', 'chipBtn' + (k === 'all' ? ' on' : ''), name); b.onclick = () => { this.filter = k; document.querySelectorAll('.chipBtn').forEach((c) => c.classList.toggle('on', c === b)); this.drawMaps(); }; $('mapChips').append(b); }
+    this.filter = 'all'; for (const [k, [name]] of Object.entries(FILTER)) { const b = el('button', 'chipBtn' + (k === 'all' ? ' on' : ''), name); b.onclick = () => { this.filter = k; document.querySelectorAll('#mapChips .chipBtn').forEach((c) => c.classList.toggle('on', c === b)); this.drawMaps(); }; $('mapChips').append(b); }
     $('mapFind').oninput = () => this.drawMaps();
     // 차 목록(부류별). 작은 그림은 미리 그려 둔 것(assets/cars/thumbs.webp)에서 자기 줄만 보여 준다
     for (const [cls, c] of Object.entries(CLASSES)) {
-      const g = el('div', 'carGroup'); g.style.flexGrow = Object.values(CARS).filter((q) => q.cls === cls).length; g.append(el('div', 'gName', c.name)); const row = el('div', 'gRow');
+      const g = el('div', 'carGroup'); g.dataset.cls = cls; g.style.flexGrow = Object.values(CARS).filter((q) => q.cls === cls).length; g.append(el('div', 'gName', c.name)); const row = el('div', 'gRow');
       for (const k of Object.keys(CARS)) if (CARS[k].cls === cls) { const b = el('button', 'carCard'); b.dataset.k = k; b.title = CARS[k].name; const im = el('i', 'carPic'); im.style.backgroundPosition = `0 ${(Object.keys(CARS).indexOf(k) / (Object.keys(CARS).length - 1) * 100).toFixed(3)}%`; b.append(im, el('span', '', CARS[k].short)); b.onclick = () => this.on.car(k); row.append(b); }
       g.append(row); $('carStrip').append(g);
     }
@@ -83,8 +84,11 @@ export class Garage {
     this.drawMaps(); this.refresh();
   }
 
-  show() { this.open = true; $('garage').hidden = false; $('hud').hidden = true; this.refresh(); }
-  hide() { this.open = false; $('garage').hidden = true; $('hud').hidden = false; }
+  // flow: home(첫 화면) · single · multi · train
+  show(flow = 'single') { this.open = true; this.home = flow === 'home'; $('home').hidden = !this.home; $('garage').hidden = this.home; $('hud').hidden = true; this.refresh(); }
+  hide() { this.open = false; $('garage').hidden = $('home').hidden = true; $('hud').hidden = false; }
+  // 방장이 차 종류를 정했으면 다른 종류는 고를 수 없게
+  limit(cls) { document.querySelectorAll('.carGroup').forEach((g) => g.classList.toggle('off', cls !== 'all' && g.dataset.cls !== cls)); }
 
   // 맵 모양 그림(SVG): 자료에 있는 간단한 윤곽선. 연습장은 직접 계산한다
   outline(key) {
@@ -114,7 +118,7 @@ export class Garage {
 
   refresh() {
     const k = this.sel.car, c = CARS[k], m = this.sel.map, s = SPEC[k];
-    if (this.last !== m) { this.last = m; if (MAPS[m].cls !== this.tab) { this.tab = MAPS[m].cls; this.filter = 'all'; $('mapFind').value = ''; document.querySelectorAll('.chipBtn').forEach((c, i) => c.classList.toggle('on', i === 0)); } this.drawMaps(); }
+    if (this.last !== m) { this.last = m; if (MAPS[m].cls !== this.tab) { this.tab = MAPS[m].cls; this.filter = 'all'; $('mapFind').value = ''; document.querySelectorAll('#mapChips .chipBtn').forEach((c, i) => c.classList.toggle('on', i === 0)); } this.drawMaps(); }
     { const q = MAPS[m], o = this.outline(m); $('mapInfo').innerHTML = o.svg; const d = el('div'); d.append(el('b', '', q.name), el('span', '', [q.nat, `${(o.len / 1000).toFixed(1)}km`, o.climb > 3 ? `높이차 ${o.climb.toFixed(0)}m` : '', q.cls === 'f1' ? years(q) : ''].filter(Boolean).join(' · ')), el('small', '', q.src === 'draw' ? '모양과 길이는 실제, 높낮이는 대략' : q.src === 'real' ? '실제 좌표와 높이' : '')); $('mapInfo').append(d); }
     // 이 맵에 강한 차
     const bx = $('mapBest'); bx.textContent = '';
@@ -123,6 +127,7 @@ export class Garage {
     if (MAPS[m].cls === 'f1') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
     // 차 설명
     $('carName').textContent = c.name; $('carTag').textContent = c.tag;
+    { const t = $('carTeam'), i = t.firstElementChild; t.hidden = !c.team; if (c.team) { const [x, y, w] = BR[c.team[1]], k = 40 / w; i.style.backgroundSize = `${2048 * k}px auto`; i.style.backgroundPosition = `${-x * k}px ${-y * k}px`; t.lastElementChild.textContent = c.team[0]; } }
     $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력 · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
     const G = groupOf(k), bars = $('bars'); bars.textContent = '';
     for (const [name, f, txt] of BARS) { const v = G.map((q) => f(SPEC[q])), lo = Math.min(...v), hi = Math.max(...v), t = hi > lo ? (f(s) - lo) / (hi - lo) : 1; const r = el('div', 'bar'); r.append(el('span', '', name)); const i = el('i'); i.append(el('u')); i.firstChild.style.width = `${18 + t * 82}%`; r.append(i, el('em', '', txt(s))); bars.append(r); }
@@ -141,10 +146,10 @@ export class Garage {
   render(dt) {
     if (this.spin) this.yaw += dt * 0.35;
     this.turn.rotation.y = this.yaw;
-    const w = innerWidth, h = innerHeight, b = $('stage').getBoundingClientRect();
+    const w = innerWidth, h = innerHeight, b = $(this.home ? 'homeStage' : 'stage').getBoundingClientRect();
     // 가운데 빈 칸에 차가 오도록 화면을 비켜서 비춘다
     const cx = (b.left + b.width / 2) / w * 2 - 1, cy = 1 - (b.top + b.height * 0.60) / h * 2, fit = Math.min(b.width / 760, b.height / 330);
-    this.cam.aspect = w / h; this.cam.fov = 30; this.cam.position.set(0, 2.5, 10.3 * (h / 720) / Math.max(0.45, fit)); this.cam.lookAt(0, 0.62, 0); this.cam.updateProjectionMatrix();
+    this.cam.aspect = w / h; this.cam.fov = 30; if (this.home) this.cam.position.set(0, 1.55, 8.4 / Math.min(1, b.width / h / 0.95)); else this.cam.position.set(0, 2.5, 10.3 * (h / 720) / Math.max(0.45, fit)); this.cam.lookAt(0, 0.62, 0); this.cam.updateProjectionMatrix();
     this.cam.projectionMatrix.elements[8] = -cx; this.cam.projectionMatrix.elements[9] = -cy; this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
     this.r.render(this.scene, this.cam);
   }

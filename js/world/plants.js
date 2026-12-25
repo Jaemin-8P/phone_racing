@@ -115,9 +115,9 @@ ${lod ? `#ifdef USE_INSTANCING
         if (q > fo && !(q > 0.978 && wood > 0.04)) continue;
         near.at(x, y); const s = near.lat > 0 ? 1 : -1, ni = near.i, ed = near.d - (s > 0 ? ctx.outL[ni] : ctx.outR[ni]);
         if (ed < Math.max(gap, clear[s][ni])) continue;
-        if (land.deck[ni] && ed < 9) continue;
+        if (land.deck[ni] && ed < 9) continue; if (ctx.occ.has(x, y) || ctx.occB.has(x, y)) continue;
         const kind = pick(r()), kd = Kd[kind]; if (ed > 150 && kd.low) continue;
-        const z = land.height(x, y); if (I.w > -9 || (def.land === 'dunes' && r() < 0.4)) continue;
+        const z = land.height(x, y); if (I.pad < 4 || I.w > -9 || (def.land === 'dunes' && r() < 0.4)) continue;
         if (touge && ed < 5 && ctx.dh[s][ni] > 1.5 && r() < 0.6) continue;                      // 옹벽 바로 위는 드문드문
         if (touge && ctx.dh[s][ni] < -2.5 && ed < 26 && nz(ni * spacing / 160 + 9, 4) > 0.60) continue;   // 골짜기 쪽은 군데군데 트여서 경치가 보이게
         let h = (kd.h[0] + (kd.h[1] - kd.h[0]) * r() ** 1.2) * (ed < 9 && !kd.low ? 0.85 : 1); const wd = (0.86 + r() * 0.3) * (d0 > 210 ? 1.5 : d0 > 75 ? 1.18 : 1);
@@ -126,20 +126,21 @@ ${lod ? `#ifdef USE_INSTANCING
       }
     }
   }
+  for (const [k, x, y, z, h, w] of ctx.garden || []) plant(k, x, y, z, h, w);      // 휴게소 화단
   // 가로수: 길 따라 나란히
   const rowK = ROW[def.tree];
   if (rowK && ((e === 'road' && def.tree !== 'palm') || e === 'street' || e === 'city' || (e === 'road' && def.tree === 'palm') || (e === 'gp' && def.tree === 'palm') || def.tree === 'poplar')) {
     const st = Math.round({ palm: 13, umbrella: 17, street: 11, poplar: 9, cypress: 12, gum: 15 }[rowK] / spacing);
     for (const s of [1, -1]) for (let i = Math.round(st / 2); i < N; i += st) {
       if (nz(i * spacing / 240 + 70, s * 8 + 70) < (e === 'city' ? 0.30 : 0.44) || land.deck[i] || Math.abs(S[i].curv) > 1 / 28) continue;
-      const W = s > 0 ? track.wallL[i] : track.wallR[i], o = s * (W + (e === 'city' ? 1.0 : e === 'road' ? 2.6 : 4.6)), [x, y] = ctx.PT(i, o); if (clear[s][i] > 12) continue;
-      const z = e === 'city' ? S[i].z + 0.07 : land.height(x, y); if (I.w > -4 || I.e < 0.4 && e !== 'city') continue; const kd = Kd[rowK]; plant(rowK, x, y, z - 0.05, kd.h[0] + (kd.h[1] - kd.h[0]) * (0.35 + 0.4 * r()), 0.95 + 0.1 * r());
+      const W = s > 0 ? track.wallL[i] : track.wallR[i], o = s * (W + (e === 'city' ? 1.0 : e === 'road' ? 2.6 : 4.6)), [x, y] = ctx.PT(i, o); if (clear[s][i] > 12 || ctx.occ.has(x, y) || (e !== 'city' && ctx.occB.has(x, y))) continue;
+      const h0 = land.height(x, y), z = e === 'city' ? S[i].z + 0.07 : h0; if (I.w > -4 || I.e < 0.4 && e !== 'city') continue; const kd = Kd[rowK]; plant(rowK, x, y, z - 0.05, kd.h[0] + (kd.h[1] - kd.h[0]) * (0.35 + 0.4 * r()), 0.95 + 0.1 * r());
     }
   }
   // 도시 녹지(실제 지도의 공원)
   if (ctx.city && ctx.city.green) for (const g of ctx.city.green) {
     if (g[0] === 1) continue; const P = []; for (let k = 1; k < g.length - 1; k += 2) P.push([g[k], g[k + 1]]); if (P.length < 3) continue; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, A = 0; P.forEach(([x, y], k) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); const q = P[(k + 1) % P.length]; A += x * q[1] - q[0] * y; });
-    const n = Math.min(170, Math.abs(A) / 2 / 95); for (let k = 0, t = 0; k < n && t < n * 5; t++) { const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0); let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; if (!c) continue; k++; land.near.at(x, y); if (land.near.d < 13 || land.near.d > 700) continue; const kind = pick(r()), kd = Kd[kind]; plant(kind, x, y, land.height(x, y) - 0.1, kd.h[0] + (kd.h[1] - kd.h[0]) * r()); }
+    const n = Math.min(170, Math.abs(A) / 2 / 95); for (let k = 0, t = 0; k < n && t < n * 5; t++) { const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0); let c = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) c = !c; if (!c) continue; k++; land.near.at(x, y); if (land.near.d < 13 || land.near.d > 700 || ctx.occ.has(x, y) || ctx.occB.has(x, y)) continue; const z = land.height(x, y); if (I.w > -7) continue; const kind = pick(r()), kd = Kd[kind]; plant(kind, x, y, z - 0.1, kd.h[0] + (kd.h[1] - kd.h[0]) * r()); }      // 바다로 뻗은 공원 구역에는 심지 않는다(27차)
   }
   const FAR2 = cross(null, 1, 2, { shade: 0.62 }), farGeo = (c) => { const g = new THREE.BufferGeometry(); for (const k in FAR2.attributes) g.setAttribute(k, FAR2.attributes[k]); g.setIndex(FAR2.index); g.boundingSphere = FAR2.boundingSphere; g.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(c), 4)); return g; };
   const make = (geo, a, near, far, cast, mt) => {

@@ -14,6 +14,10 @@ const WOOD = { monza: 0.66, hockenheim: 0.62, hockenheimold: 0.93, spa: 0.72, sp
 // 산길 폭: 실제(약 7m)보다 25% 넓게. 실제 폭 그대로면 드리프트할 자리가 없다
 for (const k in PLACES) if (PLACES[k].cls === 'touge') { PLACES[k].wide = 1.25; PLACES[k].w = +(PLACES[k].w * 1.25).toFixed(1); }
 for (const k in WOOD) if (PLACES[k]) PLACES[k].wood = WOOD[k];
+// 고속도로 양 끝(27차): 길을 더 이어서 터널로 들어가게. 서해안은 도착한 섬 너머로 다리가 계속 이어져 건너편 땅까지 간다
+Object.assign(PLACES.geumgang, { lead: 380, tail: 420 }); Object.assign(PLACES.seohae, { lead: 380, tail: 1900, tailSl: -0.006, island: 1, land2: 460 });
+
+PLACES.gwangan.beach = 105;      // 광안리 모래사장: 물가에서 이만큼(m)은 모래
 
 // 날씨별 노면 젖음(0 마름 ~ 1 흠뻑). 물리와 화면이 같이 쓴다
 export const WET = { rain: 1, storm: 1, rainlight: 0.6, fog: 0.25 };

@@ -1,6 +1,6 @@
 // 건물: 실제 지도의 건물 윤곽을 높이만큼 세우고, 창문·상가·지붕은 셰이더로 그린다(멀어도 가까워도 또렷)
 import * as THREE from 'three';
-import { patch, rng, noise2, clamp, smooth, hash, canvasTex, scatter, at, atE, fuse, FONT, roadZ } from './kit.js';
+import { patch, rng, noise2, clamp, smooth, hash, canvasTex, scatter, at, atE, fuse, FONT, roadZ, Occ } from './kit.js';
 import { GLSL } from './mats.js';
 
 export const ST = { office: 0, glass: 1, gov: 2, church: 3, roman: 4, hauss: 5, cyber: 6, brick: 7, villa: 8, roof: 10, tile: 11 };
@@ -58,7 +58,7 @@ export class Town {
   // P: 반시계 방향 윤곽 [[x, y]...], z 바닥, h 높이, st 모양, shop(k) 1층 상가인지
   add(P, z, h, st, { color, seed, shop, roof, base = 1.5 } = {}) {
     let A = 0, cx = 0, cy = 0; for (let k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length]; A += a[0] * b[1] - b[0] * a[1]; cx += a[0]; cy += a[1]; } if (A < 0) P = P.slice().reverse(); cx /= P.length; cy /= P.length;
-    const B = this.bucket(cx, cy), r = this.r, sd = seed ?? r(), pal = PAL[st] || PAL[0], c = new THREE.Color(color ?? pal[(sd * 9973 | 0) % pal.length]); let u = (sd * 50) % 5;
+    this.ctx.occB.add(P); const B = this.bucket(cx, cy), r = this.r, sd = seed ?? r(), pal = PAL[st] || PAL[0], c = new THREE.Color(color ?? pal[(sd * 9973 | 0) % pal.length]); let u = (sd * 50) % 5;
     for (let k = 0; k < P.length; k++) {
       const a = P[k], b = P[(k + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue; const nx = (b[1] - a[1]) / L, ny = -(b[0] - a[0]) / L, o = B.p.length / 3, sh = shop ? shop(a, b, nx, ny, L) : 0;
       B.p.push(a[0] - B.x, z - base, -(a[1] - B.y), b[0] - B.x, z - base, -(b[1] - B.y), a[0] - B.x, z + h, -(a[1] - B.y), b[0] - B.x, z + h, -(b[1] - B.y)); for (let q = 0; q < 4; q++) { B.n.push(nx, 0, -ny); B.c.push(c.r, c.g, c.b); B.s.push(st, sh); }
@@ -116,29 +116,45 @@ export function buildTown(ctx) {
   const { root, track, def, land, lods, city, sky, mats, uTime } = ctx, { samples: S, N, spacing, ix } = track, r = rng(hash(def.key) + 17), T = new Town(ctx), theme = def.theme, night = sky.lamp > 0.3;
   const faces = [];                                            // 길을 마주 보는 벽면(간판 달 곳)
   if (city) {
+    // 길을 마주 보는 벽이면 1층을 상가로, 가까우면 간판 달 벽으로 적어 둔다
+    const front = (z, h, sd) => (a, q, nx, ny, L) => { const mx = (a[0] + q[0]) / 2, my = (a[1] + q[1]) / 2; near.at(mx, my); const s = S[near.i], f = (s.x - mx) * nx + (s.y - my) * ny; if (near.d < 34 && f > near.d * 0.55 && L > 3) { faces.push({ a, q, nx, ny, L, z, h, d: near.d, i: near.i, sd }); return 1; } return near.d < 70 && f > 0 ? 1 : 0; };
+    // 지도 자료에 건물이 없는 빈터 채우기(27차): 길가에 그 동네 건물을 줄지어 세운다. 공원·물가·뒷길·이미 있는 건물은 비켜 간다
+    const fill = () => {
+      const way = new Occ(), K = { cyber: { w: [16, 14], d: [15, 10], h: () => 26 + r() ** 1.6 * 95, st: () => 6 }, seoul: { w: [11, 11], d: [10, 6], h: () => 9 + r() * 10, st: () => (r() < 0.6 ? 7 : r() < 0.6 ? 0 : 1) }, busan: { w: [13, 17], d: [12, 8], h: () => 10 + r() ** 2 * 62, st: () => (r() < 0.7 ? 0 : 1) }, old: { w: [15, 18], d: [12, 5], h: () => 12 + r() * 8, st: () => (r() < 0.8 ? 4 : 2) } }[theme] || { w: [14, 14], d: [12, 6], h: () => 13 + r() * 17, st: () => (r() < 0.8 ? 5 : 4) };
+      for (const w of city.roads || []) for (let k = 1; k < w.length - 3; k += 2) { const ax = w[k] / 2, ay = w[k + 1] / 2, bx = w[k + 2] / 2, by = w[k + 3] / 2, L = Math.hypot(bx - ax, by - ay); if (L > 0.5) way.rect((ax + bx) / 2, (ay + by) / 2, L + 3, w[0] + 3.5, Math.atan2(by - ay, bx - ax)); }
+      for (let row = 0; row < 3; row++) for (const s of [1, -1]) for (let i = 0, d = 0; i < N; i++) {
+        d -= spacing; if (d > 0 || land.deck[i]) continue; const w = K.w[0] + r() * K.w[1], dep = K.d[0] + r() * K.d[1], j = ix(i + Math.round(w / 2 / spacing)), W = s > 0 ? track.wallL[j] : track.wallR[j], a = Math.atan2(S[j].ty, S[j].tx); d = 5; let ok = false, x, y;
+        for (let off = W + 5.5 + row * (K.d[0] + K.d[1] + 5) + dep / 2, t = 0; t < 4 && !ok; t++, off += 4) { [x, y] = ctx.PT(j, s * off); ok = land.gapBox(x, y, w, dep, a) > 1.2 && !ctx.occB.hit(x, y, w + 1, dep + 1.5, a) && !ctx.occ.hit(x, y, w + 2, dep + 2, a) && !way.hit(x, y, w, dep, a) && !(land.park && (land.park(x, y) || [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([p, q]) => land.park(x + p * w / 2, y + q * dep / 2)))); }
+        if (!ok) continue; const z = land.height(x, y); if (land.info.w > -(def.beach || 30) - dep / 2 || Math.abs(z - S[j].z) > 9) continue; d = w + (r() < 0.18 ? 7 : 0.8); const h = K.h(), sd = r(); T.rect(x, y, w, dep, a, z, h, K.st(), { seed: sd, shop: row ? null : front(z, h, sd) });
+      }
+    };
     const list = decodeCity(city), near = land.near, stMap = theme === 'cyber' ? { 0: 6, 1: 6, 2: 6, 3: 0 } : theme === 'seoul' ? { 0: 7, 1: 1 } : theme === 'busan' ? {} : def.key === 'monaco' ? { 0: 5, 2: 5, 6: 5 } : {};
     for (const b of list) {
       let cx = 0, cy = 0; for (const p of b.P) { cx += p[0]; cy += p[1]; } cx /= b.P.length; cy /= b.P.length; near.at(cx, cy); const d = near.d, ni = near.i; if (d > 900 && b.h < 25) continue;
-      let hit = false; for (let k = 0; k < b.P.length && !hit; k++) { const p = b.P[k], q = b.P[(k + 1) % b.P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(L / 4)); for (let t = 0; t < n; t++) { near.at(p[0] + (q[0] - p[0]) * t / n, p[1] + (q[1] - p[1]) * t / n); const w = near.lat > 0 ? track.wallL[near.i] : track.wallR[near.i]; if (near.d < w + 0.35 && S[near.i].z < 9) { hit = true; break; } } } if (hit) continue;
+      let hit = false; for (let k = 0; k < b.P.length && !hit; k++) { const p = b.P[k], q = b.P[(k + 1) % b.P.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.max(1, Math.ceil(L / 4)); for (let t = 0; t < n; t++) { near.at(p[0] + (q[0] - p[0]) * t / n, p[1] + (q[1] - p[1]) * t / n); const w = near.lat > 0 ? track.wallL[near.i] : track.wallR[near.i]; if (near.d < w + 0.35 && (S[near.i].z < 9 || land.height(cx, cy) + b.h > S[near.i].z - 2.5)) { hit = true; break; } } if (!hit && ctx.occ.has(p[0], p[1])) hit = true; } if (hit || ctx.occ.has(cx, cy)) continue;
       let h = b.h; const sd = r(); if (theme === 'cyber') { h = b.h * (1.25 + sd * 1.0) + (sd > 0.9 ? 40 : 0); } else if (theme === 'seoul' && b.est) h = Math.max(h, 7 + sd * 9);
       let st = stMap[b.st] ?? b.st; if (theme === 'seoul' && st === 7 && sd > 0.62) st = sd > 0.85 ? 1 : 0; if (theme === 'busan' && h > 45) st = sd > 0.35 ? 1 : 0;
       const z = land.height(cx, cy); if (land.info.w > 6) continue;
-      T.add(b.P, z, h, st, { seed: sd, shop: d < 90 ? (a, q, nx, ny, L) => { const mx = (a[0] + q[0]) / 2, my = (a[1] + q[1]) / 2; near.at(mx, my); const s = S[near.i], f = (s.x - mx) * nx + (s.y - my) * ny; if (near.d < 34 && f > near.d * 0.55 && L > 3) { faces.push({ a, q, nx, ny, L, z, h, d: near.d, i: near.i, sd }); return 1; } return near.d < 70 && f > 0 ? 1 : 0; } : null });
+      T.add(b.P, z, h, st, { seed: sd, shop: d < 90 ? front(z, h, sd) : null });
     }
+    fill();
     // 뒷골목·큰길
     if (city.roads) { const P = [], I = []; for (const w of city.roads) { const hw = w[0] / 2; let pv = null; for (let k = 1; k < w.length - 3; k += 2) { const ax = w[k] / 2, ay = w[k + 1] / 2, bx = w[k + 2] / 2, by = w[k + 3] / 2, L = Math.hypot(bx - ax, by - ay); if (L < 0.5) continue; const n = Math.max(1, Math.ceil(L / 14)), nx = -(by - ay) / L * hw, ny = (bx - ax) / L * hw; for (let t = 0; t < n; t++) { const x0 = ax + (bx - ax) * t / n, y0 = ay + (by - ay) * t / n, x1 = ax + (bx - ax) * (t + 1) / n, y1 = ay + (by - ay) * (t + 1) / n; near.at((x0 + x1) / 2, (y0 + y1) / 2); const wl = near.lat > 0 ? track.wallL[near.i] : track.wallR[near.i]; if (near.d < wl + 2 && S[near.i].z < 6 || near.d > 1200) continue; const z0 = land.height(x0, y0), w0 = land.info.w; if (w0 > -3) continue; const z1 = land.height(x1, y1), b = P.length / 3; P.push(x0 + nx, z0 + 0.045, -(y0 + ny), x0 - nx, z0 + 0.045, -(y0 - ny), x1 + nx, z1 + 0.045, -(y1 + ny), x1 - nx, z1 + 0.045, -(y1 - ny)); I.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } } }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mats.tile({ layer: theme === 'old' ? 10 : 2, tint: theme === 'old' ? 0x67635e : 0x57575a, scale: 0.33, k: 0.85 })); m.receiveShadow = true; root.add(m); }
   } else if (def.land === 'city' || def.land === 'lot' || def.sky) {
     // 실제 건물 자료가 없는 도시 서킷: 길가에 건물을 줄지어 세운다
     const old = def.sky && def.sky[0] === 'old', neon = def.key === 'vegas' || def.key === 'caesars', near = land.near, palSt = () => { const u = r(); return old ? (u < 0.5 ? 5 : u < 0.8 ? 4 : 2) : neon ? (u < 0.55 ? 1 : 0) : u < 0.42 ? 1 : u < 0.9 ? 0 : 2; };
-    if (def.land === 'city') for (const s of [1, -1]) for (let row = 0; row < 3; row++) for (let i = 0, d = 0; i < N; i++) {
-      d -= spacing; if (d > 0) continue; const w = old ? 14 + r() * 16 : 18 + r() * 28, dep = old ? 13 + r() * 6 : 18 + r() * 16, W = s > 0 ? track.wallL[i] : track.wallR[i], off = W + 9 + row * (dep + 13) + dep / 2 + r() * (old ? 1 : 8), j = ix(i + Math.round(w / 2 / spacing)); d = w + (old ? 0.6 : 3 + r() * 14) + (r() < 0.14 ? 26 : 0);
-      if (ctx.clear[s][j] > 14 && row === 0) continue; const [x, y] = ctx.PT(j, s * off); near.at(x, y); const e = near.d - (near.lat > 0 ? track.wallL[near.i] : track.wallR[near.i]); if (e < dep / 2 + 4.5) continue; const z = land.height(x, y); if (land.info.w > -dep / 2 - 6) continue;
-      const hm = old ? 13 + r() * 12 : def.key === 'detroit' || def.key === 'singapore' || def.key === 'vegas' ? 12 + r() ** 2.2 * 105 : 9 + r() ** 2.4 * 52; T.rect(x, y, w, dep, Math.atan2(S[j].ty, S[j].tx), z, hm, palSt(), { shop: () => (row === 0 ? 1 : 0) });
+    if (def.land === 'city') for (let row = 0; row < 3; row++) for (const s of [1, -1]) for (let i = 0, d = 0; i < N; i++) {
+      d -= spacing; if (d > 0) continue; let w = old ? 14 + r() * 16 : 18 + r() * 28; const dep = old ? 13 + r() * 6 : 18 + r() * 16, W = s > 0 ? track.wallL[i] : track.wallR[i], j = ix(i + Math.round(w / 2 / spacing)); let off = W + 9 + row * (dep + 13) + dep / 2 + r() * (old ? 1 : 8); d = w + (old ? 0.6 : 3 + r() * 14) + (r() < 0.14 ? 26 : 0);
+      if (ctx.clear[s][j] > 14 && row === 0) continue; const a = Math.atan2(S[j].ty, S[j].tx);
+      // 27차: 가운데 점만 보지 않고 건물 네모 전체를 본다. 휜 길에서 모서리가 길로 튀어나오면(라스베이거스 아파트) 바깥으로 물리거나 줄이고, 그래도 안 되면 세우지 않는다
+      let x, y, ok = false; for (let t = 0; t < 9 && !ok; t++) { [x, y] = ctx.PT(j, s * off); const g = land.gapBox(x, y, w, dep, a); if (g < 5) { if (t === 4 && w > 20) w *= 0.62; else off += Math.max(2.5, 5 - g); continue; } if (ctx.occ.hit(x, y, w + 1, dep + 1, a) || ctx.occB.hit(x, y, w + 0.4, dep + 0.4, a)) { off += 5; continue; } ok = true; } if (!ok) continue;
+      const z = land.height(x, y); if (land.info.w > -dep / 2 - 6) continue;
+      const hm = old ? 13 + r() * 12 : def.key === 'detroit' || def.key === 'singapore' || def.key === 'vegas' ? 12 + r() ** 2.2 * 105 : 9 + r() ** 2.4 * 52; T.rect(x, y, w, dep, a, z, hm, palSt(), { shop: () => (row === 0 ? 1 : 0) });
     }
     if (def.sky) {                                             // 멀리 보이는 스카이라인
       const [kind, f, n, hm] = def.sky, i = Math.round(f * N) % N, [cx, cy, R0] = land.center, a0 = Math.atan2(S[i].y - cy, S[i].x - cx);
-      for (let k = 0, t = 0; k < n && t < n * 12; t++) { const a = a0 + (r() + r() - 1) * (kind === 'town' ? 2.4 : 1.15), R = R0 * 0.7 + 160 + r() * (kind === 'town' ? 1200 : 1000), x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R; near.at(x, y); if (near.d < 95) continue; const z = land.height(x, y); if (land.info.w > -14) continue; k++; const u = r(), w = kind === 'town' ? 9 + r() * 9 : 20 + r() * 22, h = kind === 'town' ? 5 + r() * 7 + (u > 0.93 ? 18 : 0) : kind === 'old' ? 11 + r() * 16 : hm * (0.18 + 0.82 * r() ** 2.3); T.rect(x, y, w, w * (0.6 + r() * 0.6), r() * 3.14, z, h, kind === 'old' ? (u < 0.5 ? 5 : 4) : kind === 'town' ? 8 : kind === 'neon' ? 6 : u < 0.6 ? 1 : 0, { roof: kind === 'town' ? true : undefined }); }
+      for (let k = 0, t = 0; k < n && t < n * 12; t++) { const a = a0 + (r() + r() - 1) * (kind === 'town' ? 2.4 : 1.15), R = R0 * 0.7 + 160 + r() * (kind === 'town' ? 1200 : 1000), x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R; near.at(x, y); if (near.d < 95) continue; const z = land.height(x, y); if (land.info.w > -14) continue; const u = r(), w = kind === 'town' ? 9 + r() * 9 : 20 + r() * 22, dp = w * (0.6 + r() * 0.6), ro = r() * 3.14; if (ctx.occ.hit(x, y, w + 4, dp + 4, ro) || ctx.occB.hit(x, y, w + 1, dp + 1, ro)) continue; k++; const h = kind === 'town' ? 5 + r() * 7 + (u > 0.93 ? 18 : 0) : kind === 'old' ? 11 + r() * 16 : hm * (0.18 + 0.82 * r() ** 2.3); T.rect(x, y, w, dp, ro, z, h, kind === 'old' ? (u < 0.5 ? 5 : 4) : kind === 'town' ? 8 : kind === 'neon' ? 6 : u < 0.6 ? 1 : 0, { roof: kind === 'town' ? true : undefined }); }
     }
   }
   T.build({ layer: ctx.mirror ? 1 : 0 });

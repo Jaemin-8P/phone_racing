@@ -22,6 +22,17 @@ export function noise2(seed) {
   };
 }
 
+// ── 자리 차지 표(27차): 관중석·피트·명물·건물이 이미 쓰는 땅. 겹쳐 짓지 않고, 나무도 그 안에 심지 않는다
+export class Occ {
+  constructor(cell = 40) { this.c = cell; this.g = new Map(); }
+  add(P) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const q = { P, x0, x1, y0, y1 }, { c, g } = this; for (let a = Math.floor(x0 / c); a <= Math.floor(x1 / c); a++) for (let b = Math.floor(y0 / c); b <= Math.floor(y1 / c); b++) { const k = a * 65537 + b, l = g.get(k); if (l) l.push(q); else g.set(k, [q]); } }
+  rect(x, y, w, d, a) { this.add(boxPts(x, y, w, d, a)); }
+  has(x, y) { const l = this.g.get(Math.floor(x / this.c) * 65537 + Math.floor(y / this.c)); if (!l) return false; for (const { P, x0, x1, y0, y1 } of l) { if (x < x0 || x > x1 || y < y0 || y > y1) continue; let t = false; for (let a = 0, b = P.length - 1; a < P.length; b = a++) if ((P[a][1] > y) !== (P[b][1] > y) && x < (P[b][0] - P[a][0]) * (y - P[a][1]) / (P[b][1] - P[a][1]) + P[a][0]) t = !t; if (t) return true; } return false; }
+  // 네모(가로 w, 세로 d, 방향 a)가 차 있는 땅과 겹치는지: 3.5m 간격으로 찍어 본다
+  hit(x, y, w, d, a) { const c = Math.cos(a), s = Math.sin(a), n = Math.max(1, Math.ceil(w / 3.5)), m = Math.max(1, Math.ceil(d / 3.5)); for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const p = (i / n - 0.5) * w, q = (j / m - 0.5) * d; if (this.has(x + p * c - q * s, y + p * s + q * c)) return true; } return false; }
+}
+export const boxPts = (x, y, w, d, a) => { const c = Math.cos(a), s = Math.sin(a); return [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([p, q]) => [x + p * c - q * s, y + p * s + q * c]); };
+
 // ── 코드로 그리는 그림
 export function canvasTex(w, h, draw, { repeat, srgb = true, aniso = 8, mip = true } = {}) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;

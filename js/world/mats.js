@@ -1,5 +1,6 @@
 // 재질: 사진·바탕 무늬(assets/tex)를 셰이더에서 섞어 길·땅·벽·물을 칠한다.
 // 무늬는 평균색으로 나눠 두고 맵마다 다른 색을 곱하기 때문에, 그림 한 장으로 영국 잔디도 사막 모래도 만들 수 있다
+import { brands, stamp } from '../brands.js';
 import * as THREE from 'three';
 import { patch, addRibbon, canvasTex, FONT } from './kit.js';
 
@@ -29,10 +30,12 @@ uniform vec4 uLamp; uniform vec3 uLampC;
 float lampE( float s, float lat ) { if ( uLamp.w <= 0.0 ) return 0.0; float sp = uLamp.x, a = mod( s + sp * 0.5, sp ) - sp * 0.5, b = mod( s, sp ) - sp * 0.5, h = uLamp.z, h2 = h * h; float la = lat - uLamp.y, lb = lat + uLamp.y; vec2 d = vec2( a * a + la * la, b * b + lb * lb ) + h2; return uLamp.w * h2 * h * dot( 1.0 / ( d * sqrt( d ) ), vec2( 1.0 ) ); }
 `;
 
+// 서킷 광고판: 차에 붙은 것과 같은 지어낸 후원사(brands.js). [로고, 바탕색]
 let ad = null;
 function adTex() {
-  const A = [['NOVA OIL', '#b3151c', '#ffffff'], ['APEX TYRES', '#f2c40f', '#15161a'], ['POLAR AIR', '#f1f1ee', '#0b3d91'], ['VOLTA', '#101216', '#38e0c8'], ['KUMO TELECOM', '#0b3d91', '#ffffff'], ['ZENITH WATCHWORKS', '#0d3b2a', '#e8d9a0'], ['TORQ', '#e8590c', '#ffffff'], ['한빛 자동차보험', '#ffffff', '#c2185b']];
-  return ad ||= canvasTex(4096, 64, (g) => { A.forEach(([t, b, f], k) => { g.fillStyle = b; g.fillRect(k * 512, 0, 512, 64); g.fillStyle = f; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 40px ${FONT}`; g.fillText(t, k * 512 + 256, 34, 470); g.fillStyle = 'rgba(0,0,0,0.45)'; g.fillRect(k * 512 + 509, 0, 3, 64); }); }, { aniso: 16 });
+  if (ad) return ad; const A = [['novaro', '#a5141c'], ['kerbo_k', '#f2c40f'], ['boreavia_k', '#f1f1ee'], ['ponvolt', '#101216'], ['kumotel', '#0b3d91'], ['vespero', '#0d3b2a'], ['torka', '#22303f'], ['hanbit_k', '#ffffff']]; let c;
+  ad = canvasTex(4096, 64, (g) => { c = g; A.forEach(([, b], k) => { g.fillStyle = b; g.fillRect(k * 512, 0, 512, 64); }); }, { aniso: 16 });
+  brands.then((img) => { A.forEach(([n], k) => { stamp(c, img, n, k * 512 + 256, 32, 44, { max: 400 }); c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(k * 512 + 509, 0, 3, 64); }); ad.needsUpdate = true; }); return ad;
 }
 const C3 = (h) => { const c = new THREE.Color(h); return new THREE.Vector3(c.r, c.g, c.b); };
 

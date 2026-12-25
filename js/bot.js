@@ -96,7 +96,7 @@ export class Bot {
     this.env = env || envelope(p);
     this.setPace(use);
     this.inp = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
-    this.i = 0; this.kF = 0;
+    this.i = 0; this.kF = 0; this.shift = 0;                                   // shift: 라인에서 옆으로 비켜 달리는 거리(m, + 왼쪽). 다른 차를 피할 때(race.js)
   }
   setPace(use) { this.use = use; this.plan = speedPlan(this.track, this.line, this.env, this.p, use); }
   // 매 프레임(약 1/60초) 호출 → 사람 입력과 같은 모양의 { throttle, brake, steer, handbrake }
@@ -111,7 +111,8 @@ export class Bot {
     const look = clamp(v * 0.34, 4.5, 26);
     let j = best, acc = 0;
     while (acc < look) { acc += Math.max(0.5, line.len[j]); j = track.ix(j + 1); if (track.open && j >= N - 1) break; }
-    const tx = line.x[j] - car.x, ty = line.y[j] - car.y, L = Math.hypot(tx, ty);
+    const S = track.samples[j], room = Math.max(0.2, S.hw - 1.25), sh = this.shift ? clamp(line.off[j] + this.shift, -room, room) - line.off[j] : 0;
+    const tx = line.x[j] + S.nx * sh - car.x, ty = line.y[j] + S.ny * sh - car.y, L = Math.hypot(tx, ty);
     const dir = car.speed > 4 ? Math.atan2(car.vy, car.vx) : car.psi;
     const kReq = 2 * Math.sin(wrap(Math.atan2(ty, tx) - dir)) / L;
     const rWant = v * kReq;                                                   // 이 길을 따라가려면 필요한 회전 속도

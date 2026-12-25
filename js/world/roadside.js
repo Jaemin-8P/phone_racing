@@ -64,6 +64,7 @@ export function buildRoadside(ctx) {
     if (e === 'touge') k = dh[s][i] > 1.5 ? WALL.rock : WALL.rail;
     if (e === 'road') { const v = nz(i * spacing / 210 + 30, s * 7 + 40); k = v < 0.40 ? WALL.hedge : v < 0.58 ? WALL.stone : v < 0.70 ? WALL.bale : WALL.hedge; if (def.key === 'nordschleife' || def.key === 'avus') k = WALL.armco; if (def.key === 'aindiab' || def.key === 'porto' || def.key === 'pedralbes' || def.key === 'montjuic') k = v < 0.6 ? WALL.bale : def.key === 'montjuic' ? WALL.armco : WALL.stone; }
     if (land.deck[i] && e !== 'highway') k = WALL.bridge;
+    if (s < 0 && ctx.noRail.has(i)) k = WALL.none;
     if (def.tunnel && def.tunnel.some(([a, b]) => i / N >= a && i / N <= b)) k = WALL.concrete;
     kind[s][i] = k;
   }
@@ -84,16 +85,21 @@ export function buildRoadside(ctx) {
   ctx.kind = kind; ctx.dh = dh;
   const vergeM = cityish ? walkM : grassM;
   const slopeA = (off) => ({ aW: [4, (i, c, o) => { const q = off(i, c), f = clamp((q - 4) / 8, 0, 1) * land.wood; o[0] = 1 - smooth(0.5, 5, q); o[1] = f; o[2] = 1 - 0.3 * f; o[3] = 0; }] });
+  // 벽 밖으로 몇 m까지 이 길 차지인지(다른 구간과 가운데에서 만난다)
+  const reach = (s, far) => { const near = land.near, out = (i) => (s > 0 ? ctx.outL[i] : ctx.outR[i]) - W[s][i], st = Math.max(1, Math.round(4 / spacing)), raw = new Float32Array(N).fill(far), w = Math.max(1, Math.round(6 / spacing)), lo = new Float32Array(N), r = new Float32Array(N); for (let i = 0; i < N; i += st) { let o = 0.5; for (; o < far; o += 0.5) { near.at(...PT(i, s * (W[s][i] + o))); if (near.d - (near.lat > 0 ? ctx.outL[near.i] : ctx.outR[near.i]) < o - out(i) - 0.25) break; } if (o < far) for (let k = 0; k < st && i + k < N; k++) raw[i + k] = Math.max(0.35, o - 0.25); } for (let i = 0; i < N; i++) { let m = far; for (let k = -w; k <= w; k++) m = Math.min(m, raw[ix(i + k)]); lo[i] = m; } for (let i = 0; i < N; i++) { let a = 0; for (let k = -w; k <= w; k++) a += lo[ix(i + k)]; r[i] = a / (2 * w + 1); } return r; };
   if (e !== 'highway') for (const s of [1, -1]) {
-    const far = cityish ? 7 : e === 'touge' ? 2.6 : 6, H = new Map(), hz = (i, d) => { const k = i * 8 + d; let v = H.get(k); if (v == null) { v = land.height(...PT(i, s * (W[s][i] + (d === 1 ? far * 0.45 : far)))); H.set(k, v); } return v; };
+    const far = cityish ? 7 : e === 'touge' ? 2.6 : 6, H = new Map(), hz = (i, d) => { const k = i * 8 + d; let v = H.get(k); if (v == null) { v = land.height(...PT(i, s * (W[s][i] + (d === 1 ? fr[i] * 0.45 : fr[i])))); H.set(k, v); } return v; }, fr = e === 'touge' ? null : reach(s, far);
     if (e === 'touge') {      // 산길: 벽 끝에서 비탈까지 다섯 줄로 촘촘하게. 바깥쪽 줄은 땅과 같은 재질이라 이음매가 안 보인다
       const H2 = new Map(), off = (i, t) => Math.min(ext[s][i], [0, 1.1, 2.6, 5.0, 7.6, 10.5][t]) * (t && ext[s][i] < 2.6 ? t / 5 : 1), o5 = (i, t) => (ext[s][i] < 10.4 ? ext[s][i] * [0, 0.12, 0.27, 0.5, 0.74, 1][t] : off(i, t)), h5 = (i, t) => { const k = i * 8 + t; let v = H2.get(k); if (v == null) H2.set(k, v = land.height(...PT(i, s * (W[s][i] + o5(i, t))))); return v; };
       const col = (t, d) => ({ o: (i) => s * (W[s][i] + o5(i, t)), h: (i) => (t ? h5(i, t) + d : roadZ(S[i], s * W[s][i]) - 0.03), abs: 1 }), inc = (i) => !land.deck[i] && kind[s][i] !== WALL.rock, flip = (l) => (s > 0 ? l.reverse() : l);
       const c1 = flip([col(0, 0), col(1, 0.03), col(2, 0.03)]); R(c1, vergeM, { include: inc, attrs: aRk((i, k) => c1[k].o(i)) });
       const c2 = flip([col(2, 0.03), col(3, 0.02), col(4, 0), col(5, -0.35)]); R(c2, land.mat, { include: inc, attrs: slopeA((i, k) => Math.abs(c2[k].o(i)) - W[s][i]) }); continue;
     }
-    const c = [{ o: (i) => s * W[s][i], h: (i) => roadZ(S[i], s * W[s][i]) - 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + far * 0.45), h: (i) => hz(i, 1) + 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + far), h: (i) => hz(i, 2) - 0.25, abs: 1 }]; if (s > 0) c.reverse();
-    if (e !== 'city') R(c, vergeM, { include: (i) => !land.deck[i] && kind[s][i] !== WALL.rock, attrs: aRk((i, k) => c[k].o(i)) });
+    // 옆에 다른 구간이 붙어 있으면 두 길의 가운데까지만 깐다. 높이 차이가 큰데 틈이 좁은 곳은 풀비탈 대신 옹벽을 세운다(27차)
+    const c = [{ o: (i) => s * W[s][i], h: (i) => roadZ(S[i], s * W[s][i]) - 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + fr[i] * 0.45), h: (i) => hz(i, 1) + 0.03, abs: 1 }, { o: (i) => s * (W[s][i] + fr[i]), h: (i) => hz(i, 2) - 0.25, abs: 1 }]; if (s > 0) c.reverse();
+    const steep = new Uint8Array(N); if (fr.some((v) => v < far - 0.1)) { const st = (i) => fr[i] < far - 0.1 && Math.abs(hz(i, 2) - S[i].z) > 1.3 && Math.abs(hz(i, 2) - S[i].z) > fr[i] * 0.9, w = Math.max(1, Math.round(4 / spacing)); for (let i = 0; i < N; i++) if (st(i)) for (let k = -w; k <= w; k++) steep[ix(i + k)] = 1; }
+    if (e !== 'city') R(c, vergeM, { include: (i) => !land.deck[i] && kind[s][i] !== WALL.rock && !steep[i], attrs: aRk((i, k) => c[k].o(i)) });
+    if (steep.some((v) => v)) { const m = mats.wall(def.land === 'city' || e === 'street' ? 'concrete' : 'stonewall', def.land === 'city' || e === 'street' ? 0xa8a59c : 0x958f82), top = (i) => roadZ(S[i], s * W[s][i]) - 0.02, w = [{ o: (i) => s * (W[s][i] + 0.02), h: top, abs: 1 }, { o: (i) => s * (W[s][i] + Math.min(0.5, fr[i] * 0.5)), h: top, abs: 1 }, { o: (i) => s * (W[s][i] + Math.min(0.5, fr[i] * 0.5) + 0.05), h: top, abs: 1, cut: true }, { o: (i) => s * (W[s][i] + fr[i] + 0.1), h: (i) => hz(i, 2) + (hz(i, 2) < S[i].z ? -0.5 : 0.1), abs: 1 }]; if (s > 0) { w.reverse(); w[1].cut = false; w[2].cut = true; w[0].cut = false; } R(w, m, { include: (i) => !!steep[i] && !land.deck[i], cast: true, uv: (i, k, q) => [q, w[k].h(i)], attrs: aRk((i, k) => w[k].o(i)) }); }
   }
 
   // ── 벽 모양
@@ -155,17 +161,18 @@ export function buildRoadside(ctx) {
     const med = [[0, -0.05], [0.10, 0.32], [0.20, 1.12], [0.20, 1.12, true], [0.50, 1.12], [0.50, 1.12, true], [0.62, 0.32], [0.72, -0.05]], cm = vert(1, med); R(cm, conc, { cast: true, uv: uvS(med), attrs: aRk((i, c) => cm[c].o(i)) });
     const gl = []; for (let i = 0; i < N; i += Math.max(1, Math.round(6 / spacing))) if (!land.deck[i]) { const [x, y] = PT(i, track.wallL[i] + 0.35); gl.push({ m: atE(x, S[i].z + 1.45, -y, 0, Math.atan2(S[i].ty, S[i].tx) + 0.7, 0, 0.5, 0.62, 0.05) }); } scatter(root, new THREE.BoxGeometry(1, 1, 1), mats.plain(0x3f6f55), gl, { cell: 200, cast: false, far: 330, lods });
     const pr = beam(0.34).concat(beam(0.70)); { const co = pr.map(([o, h, cut]) => ({ o: (i) => b(i) + 0.2 + o, h: () => h, cut })); R(co, rails, { cast: true, far: 1100 }); } wallR(-1, WALL.rail, pr, rails);
-    const nb = (i, s) => !land.deck[i] && i * spacing > 280 && i < track.finishI - 340 / spacing && nz(i * spacing / 420 + 5, s * 11 + 30) > 0.62, tr = mats.tile({ layer: T.concrete, tint: 0x9aa79e, scale: 0.5, k: 0.4, uv: true, side: THREE.DoubleSide, ao: 0.4 });
+    const nb = (i, s) => !land.deck[i] && !(s < 0 && ctx.pads.some((p) => i > p.a - 40 && i < p.b + 40)) && i * spacing > 60 && i < N - 60 / spacing && nz(i * spacing / 420 + 5, s * 11 + 30) > 0.62, tr = mats.tile({ layer: T.concrete, tint: 0x9aa79e, scale: 0.5, k: 0.4, uv: true, side: THREE.DoubleSide, ao: 0.4 });
     for (const s of [1, -1]) { const o = (i) => (s > 0 ? b(i) + 1.0 : -track.wallR[i] - 0.8), c = [0, 2.2, 4.6].map((h, k) => ({ o: (i) => o(i) - s * (k === 2 ? 0.5 : 0), h: () => h })); R(c, tr, { include: (i) => nb(i, s), cast: true, uv: (i, k, q) => [q, [0, 2.2, 4.6][k]] }); }
   }
 
   // ── 다리: 상판 두께·옆 거더·교각
   if (land.deck.some((v) => v)) {
-    const oL = (i) => track.outL[i] + 0.35, oR = (i) => -track.outR[i] - 0.35, inc = (i) => !!land.deck[i], cm = mats.tile({ layer: T.concrete, tint: def.key === 'gwangan' ? 0xb9c0c4 : 0xa5a39b, scale: 0.25, k: 0.7, uv: true, side: THREE.DoubleSide }), TH = def.edge === 'touge' ? 1.2 : 2.3;
+    const oL = (i) => track.outL[i] + 0.35, oR = (i) => -track.outR[i] - 0.35, inc = (i) => !!land.deck[i], cm = mats.tile({ layer: T.concrete, tint: def.key === 'gwangan' ? 0xb9c0c4 : 0xa5a39b, scale: 0.25, k: 0.7, uv: true, side: THREE.DoubleSide }), TH = def.edge === 'touge' ? 1.2 : (track.cross || []).length ? 1.35 : 2.3;
     const cs = [{ o: oL, h: () => 0.0 }, { o: oL, h: () => -0.55 }, { o: (i) => oL(i) - 1.6, h: () => -TH, cut: false }, { o: (i) => oR(i) + 1.6, h: () => -TH }, { o: oR, h: () => -0.55 }, { o: oR, h: () => 0.0 }]; R(cs, cm, { include: inc, cast: true, uv: (i, c, q) => [q, c * 1.3] });
     const deckM = mats.tile({ layer: T.asphalt, tint: 0x5c5c5e, scale: 0.33, k: 0.8 }); { const c = [{ o: oL, h: () => -0.02 }, { o: oR, h: () => -0.02 }]; R(c, deckM, { include: inc }); }
+    const under = (i) => (track.cross || []).some(([a, b]) => { if (Math.abs(i - a) * spacing > 90) return false; const w = oL(i) - oR(i); for (let t = -Math.round(70 / spacing); t <= Math.round(70 / spacing); t++) { const j = ix(b + t), q = S[j]; for (const k of [-0.5, 0, 0.5]) { const [x, y] = PT(i, (oL(i) + oR(i)) / 2 + k * w); if (Math.hypot(q.x - x, q.y - y) < Math.max(track.wallL[j], track.wallR[j]) + 1.6) return true; } } return false; });
     const piers = [], big = def.key === 'gwangan' || def.edge === 'highway', gap = Math.max(1, Math.round((big ? 60 : 32) / spacing)), skip = ctx.noPier || (() => false);
-    for (let i = 0; i < N; i += gap) if (land.deck[i] && !skip(i)) { const mid = (oL(i) + oR(i)) / 2, w = oL(i) - oR(i), [x, y] = PT(i, mid), g = Math.min(land.hasWater ? Math.max(land.height(x, y), land.sea - 6) : land.height(x, y), S[i].z - 3), h = S[i].z - TH - g; if (h < 1.2) continue; const a = Math.atan2(S[i].ty, S[i].tx); piers.push({ m: atE(x, S[i].z - TH - 0.7, -y, 0, a, 0, 2.2, 1.4, w * 0.82) }); for (const q of w > 16 ? [-0.27, 0.27] : [0]) { const [px, py] = PT(i, mid + q * w); piers.push({ m: atE(px, g + h / 2 - 0.7, -py, 0, a, 0, 2.0, h, 2.6) }); } }
+    for (let i = 0; i < N; i += gap) if (land.deck[i] && !skip(i) && !under(i)) { const mid = (oL(i) + oR(i)) / 2, w = oL(i) - oR(i), [x, y] = PT(i, mid), g = Math.min(land.hasWater ? Math.max(land.height(x, y), land.sea - 6) : land.height(x, y), S[i].z - 3), h = S[i].z - TH - g; if (h < 1.2) continue; const a = Math.atan2(S[i].ty, S[i].tx); piers.push({ m: atE(x, S[i].z - TH - 0.7, -y, 0, a, 0, 2.2, 1.4, w * 0.82) }); for (const q of w > 16 ? [-0.27, 0.27] : [0]) { const [px, py] = PT(i, mid + q * w); piers.push({ m: atE(px, g + h / 2 - 0.7, -py, 0, a, 0, 2.0, h, 2.6) }); } }
     scatter(root, new THREE.BoxGeometry(1, 1, 1), cm, piers, { cell: 400, cast: true, receive: true });
   }
 

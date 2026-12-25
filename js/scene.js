@@ -1,14 +1,15 @@
 // 맵 화면 만들기: 하늘·빛 → 땅 → 길과 길가 → 시설 → 건물 → 나무 → 명물. 부분별 코드는 js/world/ 에 있다. 차 모양은 js/carmodel.js
 import * as THREE from 'three';
-import { toV3 } from './world/kit.js';
+import { toV3, Occ } from './world/kit.js';
 import { addSky, Rain } from './world/sky.js';
 import { loadTextures, makeMats } from './world/mats.js';
 import { buildLand } from './world/land.js';
 import { buildRoadside } from './world/roadside.js';
 import { buildStadium, buildLamps, buildHalos } from './world/stadium.js';
 import { buildTown, Town } from './world/town.js';
-import { buildMarks } from './world/marks.js';
+import { planMarks, buildMarks } from './world/marks.js';
 import { buildPlants } from './world/plants.js';
+import { restPlan, restMouth, buildRest } from './world/rest.js';
 import { Mirror } from './world/mirror.js';
 import { loadCity, loadTerrain } from './data/geo.js';
 import { racingLine } from './bot.js';
@@ -45,14 +46,13 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
   const far = def.edge === 'city' ? 3.0 : def.edge === 'touge' ? 0.3 : 0.3; ctx.outL = Float32Array.from(track.wallL, (w) => w + (def.edge === 'highway' ? 0.75 + def.w + 2.4 + 1.4 : far)); ctx.outR = Float32Array.from(track.wallR, (w) => w + (def.edge === 'highway' ? 0.9 : far));
   track.outL = Float32Array.from(track.wallL, (w) => w + (def.edge === 'highway' ? 0.75 + def.w + 2.4 + 0.3 : 0)); track.outR = Float32Array.from(track.wallR, (w) => w);
   ctx.clear = { 1: new Float32Array(N), [-1]: new Float32Array(N) };
-  ctx.land = buildLand(ctx); lap('땅');
+  ctx.pads = restPlan(track); ctx.noRail = restMouth(track, ctx.pads); ctx.land = buildLand(ctx); lap('땅');
   Object.assign(ctx, buildRoadside(ctx)); lap('길');
-  buildMarks(ctx, 'before');
-  ctx.stadium = buildStadium(ctx); lap('시설');
+  ctx.occ = new Occ(); ctx.occB = new Occ(); ctx.stadium = buildStadium(ctx); planMarks(ctx); lap('시설');      // 관중석·피트가 자리를 잡고, 그 다음 명물, 그 다음 건물
   buildLamps(ctx);
   buildTown(ctx); lap('건물');
   if (def.edge === 'highway') ctx.townExtra = new Town(ctx, 700);
-  buildMarks(ctx, 'after'); lap('명물');
+  buildMarks(ctx); if (def.edge === 'highway') buildRest(ctx); lap('명물');
   buildPlants(ctx); lap('나무');
   buildHalos(ctx);
   const rain = sky.rain > 0 ? new Rain(root, sky.rain, new THREE.Vector3(...sky.horC.clone().multiplyScalar(sky.night ? 6 : 1.25).toArray()).addScalar(sky.night ? 0.12 : 0.05)) : null;
@@ -68,6 +68,7 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
     // 자세함 1(기본) ~ 0.4: 느린 그래픽에서 나무·소품이 보이는 거리를 줄인다
     detail(k) { lk = 0.35 + 0.65 * k; if (ctx.uD1) ctx.uD1.value = 45 + 60 * k; lx = 1e9; },
     prerender(r, sc, cam) { if (ctx.mirror) ctx.mirror.render(r, sc, cam); },
+    signal(n) { if (ctx.signal) ctx.signal.count = n * 2; },      // 출발 문의 빨간불을 n개 켠다
     mirrorPass(on) { if (ctx.mirror) ctx.mirror.uniforms.uMirK.value = on ? 0 : 0.9; },      // 백미러를 그리는 동안은 바닥 반사를 끈다(반사 그림이 앞쪽 카메라 기준이라)
     // 맵을 바꿀 때 메모리 비우기
     dispose() {

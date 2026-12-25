@@ -23,6 +23,8 @@
 
 ## 차 모델·운전자
 - 차 13대, 실내, 휠, 운전자와 손은 전부 코드로 직접 모델링한 것(외부 모델 없음). 실제 차의 크기·비율과 종류별 특징만 살렸음. 차에 붙은 엠블럼, 서킷차와 포뮬러의 그림·번호, 후원사 이름, 번호판 글자, 화물차와 버스의 회사 이름은 모두 지어낸 것이고 실제 회사와 관계없음
+- 포뮬러 네 팀의 이름·엠블럼·도색과 후원사 로고(`assets/brands.webp`), 나라별 번호판(`assets/plates.webp`)도 직접 그린 것. 번호는 실제로 발급되지 않는 글자와 조합으로 지음
+- 로고와 번호판을 그릴 때 쓴 글꼴(모두 SIL OFL 1.1, 그림으로만 들어 있고 글꼴 파일은 없음): Russo One, Michroma, Chakra Petch, Audiowide, Exo 2, Playfair Display, Cinzel, Orbitron, Saira Condensed, Barlow Semi Condensed, B612 Mono, Black Han Sans, M PLUS Rounded 1c, Noto Sans KR
 
 ## 실제와 다른 점
 - 서킷 82개 중 34개는 실제 랩 자료로 위치와 높이까지 맞췄고, 나머지 48개는 모양과 길이만 실제이고 높낮이·출발선 위치는 대략이에요

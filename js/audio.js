@@ -76,6 +76,12 @@ export class CarAudio {
     if (stick) { knock(0.09, 1500, 1.6, 0.30, 0.008); knock(0.17, 950, 1.4, 0.55, 0.012); knock(0.172, 170, 1.2, 0.60, 0.022); } else { knock(0, 2600, 2.2, 0.28, 0.005); knock(0.012, 420, 1.3, 0.22, 0.012); }
   }
 
+  // 출발 신호음(28차): 1~5 = 불이 켜질 때 짧게, 0 = 꺼지는 순간(출발) 높고 길게, −1 = 부정 출발
+  beep(n) {
+    if (!this.ctx) return; const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain(), len = n === 0 ? 0.55 : n < 0 ? 0.6 : 0.13; o.type = n < 0 ? 'square' : 'sine'; o.frequency.value = n === 0 ? 1320 : n < 0 ? 190 : 660;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(n < 0 ? 0.12 : 0.34, t + 0.008); g.gain.setValueAtTime(n < 0 ? 0.12 : 0.34, t + len * 0.55); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.02);
+  }
+
   mute(on) { if (this.ctx) this.master.gain.setTargetAtTime(on ? 0 : 0.6, this.ctx.currentTime, 0.08); }
 
   // slip: 네 바퀴 중 가장 큰 rho(1 = 그립 한계), rough: 거친 노면 0~1, loose: 흙·젖은 길이면 1

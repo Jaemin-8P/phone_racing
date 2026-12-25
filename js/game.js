@@ -1,9 +1,9 @@
-// 게임 본체: 맵·차 고르기 → 입력 → 물리(초당 1000번) → 화면·소리·HUD
+// 게임 본체: 첫 화면·맵·차 고르기 → 입력 → 물리(초당 1000번) → 화면·소리·HUD
 import * as THREE from 'three';
 import { Car } from './physics/car.js';
 import { collideWalls } from './physics/walls.js';
 import { CARS, applyTire } from './data/cars.js';
-import { MAPS } from './data/maps.js';
+import { MAPS, WET } from './data/maps.js';
 import { buildTrack } from './track.js';
 import { buildWorld, toV3, preload } from './scene.js';
 import { buildCar, loadCarModel } from './carmodel.js';
@@ -20,9 +20,13 @@ import { Bot, racingLine, envelope } from './bot.js';
 import { Garage } from './garage.js';
 import { Traffic } from './traffic.js';
 import { Pace, gpuInfo } from './pace.js';
-import { Feet } from './controls.js';
 import { Post } from './post.js';
 import { loadGeo } from './data/geo.js';
+import { Room } from './room.js';
+import { Race } from './race.js';
+import { Rank } from './rank.js';
+import { Menu, fmtLap } from './menu.js';
+import { TAG } from './rivals.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -31,7 +35,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, feet: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true };
+const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '' };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -48,7 +52,8 @@ const settings = (() => {
     return s;
   } catch (e) { return { ...DEFAULTS, modeBy: { mountain: 'grip', city: 'grip', circuit: 'grip' } }; }
 })();
-const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(settings)); } catch (e) {} };
+let solo = null;      // 방에 있는 동안 원래 내 맵·날씨·시간(방에서는 방장이 고른 것을 쓰고, 저장은 내 것으로 한다)
+const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(solo ? { ...settings, ...solo } : settings)); } catch (e) {} };
 
 // ── 화면
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -57,7 +62,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 $('app').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 20000);
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 20000); camera.layers.enable(2);      // 2번 층: 다른 사람 머리 위 이름표(거울에는 안 비친다)
 const smoke = new Smoke(scene);       // 타이어 연기·흙먼지
 const skids = new SkidMarks(scene);   // 미끄러진 자국
 const sparks = new Sparks(scene);     // 벽에 부딪힐 때 불꽃
@@ -109,17 +114,17 @@ async function loadMap(key) {
 // 차 안 시점에서 룸미러가 오른쪽 위에 있는 차(왼쪽 핸들)는 전체 맵을 왼쪽 기록판 아래로 옮긴다: 거울을 가리지 않게
 let mapLeft = false;
 function hudSize() {
-  if (navi) navi.resize(settings.naviScale); const k = mapLeft ? Math.min(settings.mapScale, Math.max(0.6, (innerHeight * 0.44 - 152) / 190)) : settings.mapScale;
+  if (navi) navi.resize(settings.naviScale); const k = mapLeft ? Math.min(settings.mapScale, Math.max(0.6, (innerHeight * 0.44 - (race ? 190 : 152)) / 190)) : settings.mapScale;
   if (track) minimap = new Minimap($('minimap'), track, 220 * k, 190 * k); document.body.classList.toggle('mapLeft', mapLeft);
   $('hud').style.setProperty('--navi-b', `${settings.navi ? 60 + 176 * settings.naviScale : 56}px`);
 }
 
 // 차 불러오기(모양). 성능은 applySetup이 따로 넣는다
-function loadCar(key) {
-  if (loadedCar === key) return;
+function loadCar(key, paint = null) {
+  const id = paint == null ? key : `${key}|${paint}`; if (loadedCar === id) return;
   if (view) { view.dispose(); view.group.removeFromParent(); view.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); }); }
-  view = buildCar(CARS[key], key);
-  loadedCar = key; headlight = null; tellPhone();
+  view = buildCar(CARS[key], key, paint ?? undefined);
+  loadedCar = id; headlight = null; tellPhone();
   view.ready.then((v) => { if (v === view) applyGraphics(); });
   const v = view, url = CARS[key].model || `assets/cars/${key}.glb`;     // 3D 모델 파일이 있으면 그걸로 바꾼다
   fetch(url, { method: 'HEAD' })
@@ -204,7 +209,7 @@ function dimForWall(dt) {
   for (let r = params.length / 2; r < 12 + params.length / 2; r += 1.2) { const x = car.x + c * r, y = car.y + s * r, i = track.nearest(x, y, trackIdx), l = track.lateral(i, x, y); if (l > track.wallL[i] || -l > track.wallR[i]) { d = r - params.length / 2; break; } }
   const k = Math.max(0.05, Math.min(1, ((d + 0.8) / 12) ** 1.0)); headlight.intensity += (HEAD * k - headlight.intensity) * Math.min(1, dt * 9);
 }
-const recover = () => { if (playing) resetToTrack(track.nearest(car.x, car.y, trackIdx)); };
+const recover = () => { if (!playing || held) return; resetToTrack(track.nearest(car.x, car.y, trackIdx)); if (race) race.ghost(); };
 let phone = { active: false, state: { s: 0, t: 0, b: 0, h: 0 }, rtt: null };   // 연결 라이브러리를 못 불러와도 게임은 돌아가게
 phone = new PhoneLink({
   onStatus: (text, cls) => {
@@ -216,7 +221,7 @@ phone = new PhoneLink({
     for (const id of ['btnPhone', 'gPhone']) $(id).textContent = cls === 'ok' ? '폰 연결됨 (P)' : '폰 연결 (P)';
   },
   onReset: recover,
-  onLap: () => restartLap(),
+  onLap: () => (flow === 'train' && spot ? goSpot() : restartLap()),
   onMode: () => toggleMode(),
   onWink: (on) => wink('l', on),
   onOpen: () => tellPhone(),
@@ -228,21 +233,21 @@ const tellPhone = () => phone.send && phone.send({ type: 'car', wink: !!(view &&
 
 function toggleCamera() {
   settings.camera = settings.camera === 'chase' ? 'cockpit' : 'chase';
+  if (settings.camera === 'cockpit' && playing && !settings.tipLook) { settings.tipLook = true; note('차 안에서는 마우스로 화면을 끌면 둘러볼 수 있어요', 4.5); }
   save();
 }
-function togglePanel(id) {
-  for (const p of ['phonePanel', 'settings', 'helpPanel']) $(p).hidden = p === id ? !$(p).hidden : true;
-}
+const PANELS = ['phonePanel', 'settings', 'helpPanel', 'multi', 'rankPanel'], panelOpen = () => PANELS.some((p) => !$(p).hidden);
+function togglePanel(id, on) { for (const p of PANELS) $(p).hidden = p === id ? (on ? false : !$(p).hidden) : true; }
 
 addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') { if (e.code === 'Escape' && !$('recBox').contains(e.target)) { e.target.blur(); if (panelOpen()) togglePanel(null); } return; }
   keys[e.code] = true;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyP') togglePanel('phonePanel');
-  if (e.code === 'Escape') togglePanel('settings');
+  if (e.code === 'Escape') togglePanel(panelOpen() ? null : 'settings');
   if (e.code === 'KeyQ' || e.code === 'KeyE') wink(e.code === 'KeyQ' ? 'l' : 'r', true);
-  if (!playing) { if (e.code === 'Enter' && $('phonePanel').hidden && $('settings').hidden && $('helpPanel').hidden) { e.preventDefault(); start(); } return; }
+  if (!playing) { if (starting || panelOpen()) return; if (flow === 'home') menu.key(e); else if (e.code === 'Enter' && e.target.id !== 'toHome') { e.preventDefault(); start(); } return; }
   if (e.code === 'KeyC') toggleCamera();
   if (e.code === 'KeyR') recover();
   if (e.code === 'KeyF') saveRecord();
@@ -250,10 +255,14 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') toggleMode();
   if (e.code === 'KeyG') openGarage();
   if (e.code === 'KeyB') toggleBot();
+  if (e.code === 'KeyT') saveSpot();
+  if (e.code === 'KeyY') goSpot();
   if (e.code === 'KeyH') { helpTime = $('help').classList.contains('gone') ? 60 : 0; $('help').classList.toggle('gone', helpTime === 0); }
 });
-addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyQ' || e.code === 'KeyE') wink(e.code === 'KeyQ' ? 'l' : 'r', false); });
+addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyN' && playing && e.target.tagName !== 'INPUT') menu.editRec();      // 뗄 때 연다: 누를 때 열면 N이 이름 칸에 같이 적힌다
+  if (e.code === 'KeyQ' || e.code === 'KeyE') wink(e.code === 'KeyQ' ? 'l' : 'r', false); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; wink('both', false); });
+addEventListener('pagehide', () => { if (room.open) room.leave(true); });                        // 창을 닫으면 방에서도 바로 나간다
 for (const id of ['btnPhone', 'gPhone']) $(id).addEventListener('click', () => togglePanel('phonePanel'));
 for (const id of ['btnSettings', 'gSettings']) $(id).addEventListener('click', () => togglePanel('settings'));
 $('gHelp').addEventListener('click', () => togglePanel('helpPanel'));
@@ -269,6 +278,7 @@ const syncers = [];
 const sync = () => syncers.forEach((f) => f());
 function onSetting(k) {
   if (k === 'mode') settings.modeBy[CARS[settings.car].cls] = settings.mode;
+  if (room.open) { if (k === 'mode') room.setMe({ mode: settings.mode }); else if ((k === 'wx' || k === 'time') && room.isHost) room.set({ [k]: settings[k] }); }
   save(); applyGraphics();
   if (['navi', 'naviScale', 'mapScale'].includes(k)) hudSize();
   if (k === 'fovAuto' && !settings.fovAuto) settings.fovIn = Math.round(view.mirrors.bestFov(camera.aspect));
@@ -276,7 +286,7 @@ function onSetting(k) {
   sync(); showInfo();
 }
 function bindSettings() {
-  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'feet', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
     const el = $('set-' + k);
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
@@ -286,16 +296,18 @@ function bindSettings() {
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('input', () => { settings[k] = Number(el.value); onSetting(k); });
   }
-  for (const [id, k] of [['set-quality', 'quality'], ['set-style', 'style'], ['set-line', 'line'], ['g-mode', 'mode'], ['g-wx', 'wx'], ['g-time', 'time']]) {
+  for (const [id, k] of [['set-quality', 'quality'], ['set-style', 'style'], ['set-line', 'line'], ['t-line', 'line'], ['g-mode', 'mode'], ['g-wx', 'wx'], ['g-time', 'time']]) {
     const el = $(id);
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.value; onSetting(k); el.blur(); });
   }
   syncers.push(() => { $('navi').hidden = !settings.navi; $('navi').style.opacity = settings.naviAlpha; $('gPanel').hidden = !settings.showG; $('tireView').hidden = !settings.showTires; });
   syncers.push(() => { const f = Math.round(view ? view.mirrors.bestFov(camera.aspect) : 60); $('fovRec').textContent = `${CARS[settings.car].short} 추천 ${f}°`; $('set-fovIn').disabled = settings.fovAuto; if (settings.fovAuto) $('set-fovIn').value = f; $('fovInVal').textContent = `${settings.fovAuto ? f : settings.fovIn}°`; $('fovVal').textContent = `${settings.fov}°`; });
-  // 어떤 그래픽으로 돌고 있는지. 노트북에서 내장 그래픽이면 바꾸는 법을 알려 준다
-  $('gpuLine').textContent = `지금 쓰는 그래픽: ${gpu.name}${gpu.inner ? ' (내장)' : ''}`; $('gpuHow').hidden = !gpu.inner; let hush = false; try { hush = localStorage.getItem('pr-gpu') === gpu.name; } catch (e) {} $('gpuWarn').hidden = !gpu.inner || hush; $('gpuName').textContent = gpu.name; $('gpuOk').addEventListener('click', () => { $('gpuWarn').hidden = true; try { localStorage.setItem('pr-gpu', gpu.name); } catch (e) {} });
-  $('setReset').addEventListener('click', () => { const keep = ['map', 'car', 'mode', 'modeBy', 'camera', 'wx', 'time']; for (const k in DEFAULTS) if (!keep.includes(k)) settings[k] = DEFAULTS[k]; hudSize(); onSetting('reset'); note('설정을 처음 값으로 되돌렸어요'); });
+  // 어떤 그래픽으로 돌고 있는지(27차에 짧게). 잘 돌아가면 아무 말도 안 하고, 달리는 중 계속 느릴 때만 한 번 알려 준다
+  $('gpuLine').textContent = `지금 쓰는 그래픽: ${gpu.name}${gpu.inner ? ' (내장)' : ''}`; $('gpuHow').hidden = !gpu.inner; const flag = `${/Edg\//.test(navigator.userAgent) ? 'edge' : /Whale\//.test(navigator.userAgent) ? 'whale' : 'chrome'}://flags/#force-high-performance-gpu`; $('gpuUrl').textContent = flag;
+  $('gpuCopy').addEventListener('click', () => { const ok = () => { $('gpuCopy').textContent = '복사했어요'; setTimeout(() => { $('gpuCopy').textContent = '주소 복사'; }, 2000); }; (navigator.clipboard ? navigator.clipboard.writeText(flag) : Promise.reject()).then(ok, () => { getSelection().selectAllChildren($('gpuUrl')); if (document.execCommand('copy')) ok(); }); });
+  $('slowOk').addEventListener('click', () => { $('slow').hidden = true; try { localStorage.setItem('pr-gpu', gpu.name); } catch (e) {} });
+  $('setReset').addEventListener('click', () => { const keep = ['map', 'car', 'mode', 'modeBy', 'camera', 'wx', 'time', 'name']; for (const k in DEFAULTS) if (!keep.includes(k)) settings[k] = DEFAULTS[k]; hudSize(); onSetting('reset'); note('설정을 처음 값으로 되돌렸어요'); });
 }
 const COUNTER_NAME = ['1단계 · 없음', '2단계 · 약하게', '3단계 · 기본', '4단계 · 강하게', '5단계 · 가장 강하게'];
 function showInfo() {
@@ -313,10 +325,10 @@ let noteTimer = 0, helpTime = 0;
 function note(text, sec = 2.2) { $('note').textContent = text; noteTimer = sec; }
 
 // 랩 다시 시작: 출발선 10m 뒤로 옮기고 지금 랩은 버린다(최고 기록은 그대로). 도착점이 있는 길은 처음부터
-function restartLap() {
-  if (!playing) return;
+function restartLap() { if (playing && !race) toStart(); }
+function toStart() {
   resetToTrack(track.open ? Math.max(1, track.startI - Math.round(10 / track.spacing)) : track.N - Math.round(10 / track.spacing));
-  lap.timing = false; lap.halfway = false; lap.done = false; lap.top = 0; $('result').hidden = true;
+  lap.timing = false; lap.halfway = false; lap.done = false; lap.top = 0; hideResult(); held = 0; if (spot) { spot.t0 = null; trainBar(); }
   if (traffic) traffic.reset(trackIdx * track.spacing);
 }
 
@@ -333,7 +345,7 @@ function needBot() {
   return bot;
 }
 function toggleBot() {
-  autopilot = !autopilot; lap.timing = false;                // 봇이 섞인 랩은 기록하지 않는다
+  if (race) return; autopilot = !autopilot; lap.timing = false;                // 봇이 섞인 랩은 기록하지 않는다
   if (autopilot) { needBot(); bot.i = trackIdx; bot.inp = { throttle: 0, brake: 0, steer: 0, handbrake: 0 }; }
   note(autopilot ? '시범 주행: 봇이 운전해요 · B를 다시 누르거나 조작하면 끝나요' : '시범 주행 끝', 3);
 }
@@ -342,22 +354,31 @@ function toggleBot() {
 const lap = { timing: false, start: 0, halfway: false, last: null, best: null };
 const bestKey = () => `pr-best-${settings.car}-${settings.map}-v${MAPS[settings.map].version || 1}`;
 function loadBest() { lap.best = null; try { const b = Number(localStorage.getItem(bestKey())); if (b > 0) lap.best = b; } catch (e) {} }
-const fmt = (t) => (t == null ? '-:--.---' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`);
+const fmt = (t) => (t == null ? '-:--.---' : fmtLap(t));
+// 랭킹에 올릴 수 있는 기록인지: 봇이 몰지 않았고, 노면이 그 맵의 원래 날씨와 똑같이 젖었거나 말랐을 때
+let rankNote = null;      // 경기 중에 랭킹에 올랐을 때 보여 줄 글
+const wetOf = (w) => WET[w] || 0, fair = () => settings.wx === 'real' || wetOf(settings.wx) === wetOf(MAPS[settings.map].wx);
 function record(t) {                                       // 기록 저장. 새 기록이면 줄인 시간(첫 기록이면 0)을 돌려준다
-  lap.last = t; if (autopilot || (lap.best != null && t >= lap.best)) return null;
+  lap.last = t; if (autopilot) return null;
+  if (flow === 'train') { if (lap.best != null && t < lap.best) note(`최고 기록보다 ${(lap.best - t).toFixed(3)}초 빨라요! 싱글플레이에서 세우면 랭킹에 올라가요`, 4); return null; }      // 훈련장에서는 기록을 남기지 않는다
+  rankNote = fair() ? menu.record(settings.map, settings.car, t, !!race) : null;
+  if (lap.best != null && t >= lap.best) return null;
   const d = lap.best == null ? 0 : lap.best - t; lap.best = t; try { localStorage.setItem(bestKey(), String(t)); } catch (e) {}
   return d;
 }
-function updateLap(prevIdx, idx, now) {
-  const N = track.N;
+// i번 자리의 선을 지난 지 몇 초 됐는지(프레임과 프레임 사이에서 지난 순간을 정확히)
+const since = (i) => { const s = track.samples[i], d = (car.x - s.x) * s.tx + (car.y - s.y) * s.ty, v = Math.max(3, car.vx * s.tx + car.vy * s.ty); return clamp(d / v, -0.1, 0.2); };
+function updateLap(prevIdx, idx) {
+  const N = track.N; let now = simT;
   if (track.open) {                                       // 출발점 → 도착점
-    if (!lap.done && !lap.timing && prevIdx < track.startI && idx >= track.startI) { lap.timing = true; lap.start = now; lap.top = 0; if (traffic) traffic.hits = 0; }
+    if (!lap.done && !lap.timing && prevIdx < track.startI && idx >= track.startI) { lap.timing = true; lap.start = now - since(track.startI); lap.top = 0; if (traffic) traffic.hits = 0; }
     if (lap.timing) lap.top = Math.max(lap.top, car.speed);
-    if (lap.timing && idx >= track.finishI) { const t = now - lap.start, d = record(t); lap.timing = false; lap.done = true; showResult(t, d); }
+    if (lap.timing && idx >= track.finishI) { const t = now - since(track.finishI) - lap.start, d = record(t); lap.timing = false; lap.done = true; showResult(t, d); }
     return;
   }
   if (idx > N * 0.45 && idx < N * 0.55) lap.halfway = true;
   if (prevIdx > N * 0.9 && idx < N * 0.1) {
+    now -= since(0);
     if (lap.timing && lap.halfway) {
       const d = record(now - lap.start);
       if (d != null) note(d ? `최고 기록! ${d.toFixed(3)}초 단축` : '첫 기록!', 3);
@@ -369,10 +390,34 @@ function updateLap(prevIdx, idx, now) {
 // 도착 결과(산길·고속도로)
 function showResult(t, d) {
   const km = (track.finishI - track.startI) * track.spacing / 1000, L = [['평균 속도', `${Math.round(km / t * 3600)} km/h`], ['최고 속도', `${Math.round(lap.top * 3.6)} km/h`]];
-  if (traffic && !autopilot) L.push(['부딪힌 차', `${traffic.hits}대`]);
-  $('resTitle').textContent = `${MAPS[settings.map].goal || '도착'}!`; $('resTime').textContent = fmt(t); $('resBest').textContent = autopilot ? '시범 주행 기록(저장 안 함)' : d == null ? `최고 기록 ${fmt(lap.best)}` : d ? `최고 기록! ${d.toFixed(3)}초 단축` : '첫 기록!';
-  $('resList').innerHTML = L.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join(''); $('result').hidden = false;
+  if (traffic && !autopilot) L.push(['부딪힌 차', `${traffic.hits}대`]); if (flow === 'train') d = null;
+  $('resTitle').textContent = `${MAPS[settings.map].goal || '도착'}!`; $('resTime').textContent = fmt(t); $('resBest').textContent = autopilot ? '시범 주행 기록(저장 안 함)' : flow === 'train' ? `훈련장 기록은 저장하지 않아요 · 최고 ${fmt(lap.best)}` : d == null ? `최고 기록 ${fmt(lap.best)}` : d ? `최고 기록! ${d.toFixed(3)}초 단축` : '첫 기록!';
+  $('resList').innerHTML = L.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join(''); $('result').hidden = false; document.body.classList.add('hasResult');
 }
+const hideResult = () => { $('result').hidden = true; document.body.classList.remove('hasResult'); };
+
+// ── 훈련장: T로 지금 자리와 속도를 저장하고, Y로 그 순간으로 돌아간다. 저장한 자리부터 400m 구간 시간을 잰다
+let spot = null, held = 0;      // held: 되돌아온 뒤 잠깐 멈춰 있는 시간(초). 핸들과 악셀을 준비할 틈
+const SPOT = ['x', 'y', 'z', 'psi', 'vx', 'vy', 'r', 'gear', 'dir', 'rpm', 'delta', 'forward', 'lateral', 'speed'];
+function saveSpot() {
+  if (flow !== 'train' || held) return; if (track.open && trackIdx > track.finishI - 40) { note('도착점 바로 앞에서는 저장할 수 없어요', 2.5); return; } const c = {}; for (const k of SPOT) c[k] = car[k]; const cut = Math.round(Math.min(400, track.length * 0.4) / track.spacing), end = track.open ? Math.min(track.finishI, trackIdx + cut) : track.ix(trackIdx + cut);
+  spot = { i: trackIdx, c, w: car.wheels.map((w) => w.omega), end, len: Math.round((track.open ? end - trackIdx : cut) * track.spacing), t0: autopilot ? null : simT, best: null, last: null, d: null, n: 0 }; note(`저장했어요 · 시속 ${Math.round(car.speed * 3.6)}km · Y를 누르면 이 순간으로 돌아와요`, 3); trainBar();
+}
+function goSpot() {
+  if (flow !== 'train') return; if (!spot) { note('먼저 T를 눌러 연습할 자리를 저장하세요', 2.5); return; } if (autopilot) toggleBot(); hideResult();
+  resetToTrack(spot.i); Object.assign(car, spot.c); car.wheels.forEach((w, k) => { w.omega = spot.w[k]; }); lap.timing = lap.halfway = false; lap.done = false; held = 0.8; spot.t0 = null; trainBar();
+}
+function trainStep() {      // 구간 끝을 지났는지
+  if (!spot || spot.t0 == null) return; const N = track.N; let k = trackIdx - spot.end; if (!track.open) { if (k > N / 2) k -= N; if (k < -N / 2) k += N; }
+  if (k >= 0 && k < 40 && simT - spot.t0 > 0.5) { const t = simT - since(spot.end) - spot.t0; spot.t0 = null; if (autopilot) return; spot.d = spot.last == null ? null : t - spot.last; spot.last = t; spot.n++; if (spot.best == null || t < spot.best) spot.best = t; trainBar(); }
+}
+function trainBar() {
+  $('tBack').disabled = !spot; const box = $('tTime'), put = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = text; box.append(e); }; box.textContent = '';
+  if (!spot) put('span', '', 'T를 누른 자리부터 400m를 재요'); else if (spot.last == null) put('span', '', `${spot.len}m 구간을 재는 중`); else { put('b', '', `${spot.last.toFixed(2)}초`); if (spot.d != null) { const z = Math.abs(spot.d) < 0.005; put('span', z ? '' : spot.d < 0 ? 'up' : 'down', `${z ? '±' : spot.d < 0 ? '−' : '+'}${Math.abs(spot.d).toFixed(2)}`); } put('span', '', ` 최고 ${spot.best.toFixed(2)}`); }
+}
+$('tSave').addEventListener('click', (e) => { saveSpot(); e.currentTarget.blur(); });
+$('tBack').addEventListener('click', (e) => { goSpot(); e.currentTarget.blur(); });
+$('tBot').addEventListener('click', (e) => { toggleBot(); e.currentTarget.blur(); });
 
 // ── 카메라
 let camYaw = 0, camInit = false, fovKick = 0, shake = 0, camLookZ = 0;
@@ -393,7 +438,7 @@ function updateCamera(dt) {
       eye.x += clamp(-car.axF * 0.004, -0.04, 0.05) * k;
     }
     camera.position.copy(view.body.localToWorld(eye));
-    const ahead = view.eye.clone().add(new THREE.Vector3(12, isFormula() ? -0.9 : -1.15, 0));
+    lookBack(dt); const pt = Math.atan((isFormula() ? -0.9 : -1.15) / 12) + look.pitch, ahead = view.eye.clone().add(new THREE.Vector3(12 * Math.cos(pt) * Math.cos(look.yaw), 12 * Math.sin(pt), 12 * Math.cos(pt) * Math.sin(look.yaw)));
     camera.up.copy(settings.comfort ? new THREE.Vector3(0, 1, 0) : up);
     camera.lookAt(view.body.localToWorld(ahead));
     if (!settings.comfort) camera.rotateZ(-view.body.rotation.x * 0.6);
@@ -412,13 +457,13 @@ function updateCamera(dt) {
   camYaw = lerpAngle(camYaw, target, 1 - Math.exp(-dt * (settings.comfort ? 2.2 : 4)));
   const fx = Math.cos(camYaw), fy = Math.sin(camYaw), dist = 5.2 + p.length * 0.305, high = 1.15 + (p.height || 1.23) * 0.93;
   const slope = track.hilly ? clamp(s.sl * (s.tx * fx + s.ty * fy), -0.3, 0.3) : 0;          // 카메라가 보는 방향의 경사
-  const want = toV3(car.x - fx * dist, car.y - fy * dist, car.z - slope * dist + high);
+  const px = car.x + car.vx * lead(), py = car.y + car.vy * lead(), want = toV3(px - fx * dist, py - fy * dist, car.z - slope * dist + high);
   if (!camInit) { camPos.copy(want); camLookZ = car.z; camInit = true; }
   camPos.lerp(want, 1 - Math.exp(-dt * (settings.comfort ? 14 : 9)));
   camLookZ += (car.z + slope * 3 - camLookZ) * (1 - Math.exp(-dt * 12));
   camera.position.copy(camPos);
   camera.up.set(0, 1, 0);
-  camera.lookAt(toV3(car.x + fx * 3, car.y + fy * 3, camLookZ + 1.0));
+  camera.lookAt(toV3(px + fx * 3, py + fy * 3, camLookZ + 1.0));
   // 속도감: 빠를수록, 세게 가속할수록 시야가 살짝 넓어진다(멀미 방지 모드에선 끔)
   const kick = settings.comfort ? 0 : Math.min(12, Math.abs(car.forward) * 0.15) + clamp(car.axF * 0.6, 0, 3);
   fovKick += (kick - fovKick) * (1 - Math.exp(-dt * 3));
@@ -440,7 +485,7 @@ function placeCar(dt) {
   const f = new THREE.Vector3(Math.cos(car.psi), 0, -Math.sin(car.psi)), z = new THREE.Vector3().crossVectors(f, up).normalize(), x = new THREE.Vector3().crossVectors(up, z);
   basis.makeBasis(x, up, z);
   view.group.quaternion.setFromRotationMatrix(basis);
-  view.group.position.copy(toV3(car.x, car.y, car.z));
+  view.group.position.copy(toV3(car.x + car.vx * lead(), car.y + car.vy * lead(), car.z));      // 물리는 0.001초씩 끊어서 돌기 때문에, 남은 시간만큼 앞당겨 그려야 옆 차와 나란히 달릴 때 떨리지 않는다(28차)
   // 서스펜션: 눌리고 뜨는 정도(고갯마루·점프·착지·다운포스)
   const load = clamp(((car.nf ?? 1) - 1) * -0.05, -0.07, 0.06), acc = (load - bounce.y) * 260 - bounce.v * 22;
   bounce.v += acc * dt; bounce.y = clamp(bounce.y + bounce.v * dt, -0.08, 0.07);
@@ -452,48 +497,90 @@ function placeCar(dt) {
     if (w.front) view.wheels[i].pivot.rotation.y = car.delta;
     view.wheels[i].spin.rotation.z = -w.angle;
   });
+  if (view.ink) view.ink.speed(car.vx);
 }
 
 // ── 차고 ↔ 주행 전환
+function pickCar(k) { settings.car = k; settings.mode = settings.modeBy[CARS[k].cls] ?? settings.mode; save(); sync(); loadCar(k); garage.setCarView(view); applySetup(); applyGraphics(); showInfo(); garage.refresh(); if (!menu) return; menu.refreshRank(); }
+function pickMap(k) { settings.map = k; save(); garage.refresh(); fetchMap(k); menu.refreshRank(); }
+const fetchMap = (k) => { preload(MAPS[k]).catch(() => {}); loadGeo(MAPS[k]).catch(() => {}); };
 const garage = new Garage(renderer, settings, settings, {
-  car(k) { if (k === settings.car) return; settings.car = k; settings.mode = settings.modeBy[CARS[k].cls] ?? settings.mode; save(); sync(); loadCar(k); garage.setCarView(view); applySetup(); applyGraphics(); showInfo(); garage.refresh(); },
-  map(k) { settings.map = k; save(); garage.refresh(); preload(MAPS[k]).catch(() => {}); loadGeo(MAPS[k]).catch(() => {}); },
-  start,
+  car(k) { if (k === settings.car) return; pickCar(k); if (room.open) room.setMe({ car: k, mode: settings.mode }); },
+  map(k) { if (room.open) { if (room.isHost) room.set({ map: k }); } else pickMap(k); },      // 방에서는 방장만 맵을 고른다
+  start: () => start(),
 });
-function openGarage() {
+
+// ── 첫 화면 ↔ 싱글 · 멀티 · 훈련장. flow: home, single, multi, train
+let flow = 'home', race = null, pendingLight = null;
+const FLOW = { home: '', single: '싱글플레이', multi: '멀티플레이', train: '훈련장' };
+function enter(f) {
+  if (f !== 'multi') { if (room.open) room.leave(true); if (solo) { Object.assign(settings, solo); solo = null; sync(); } garage.limit('all'); } else if (!solo) solo = { map: settings.map, wx: settings.wx, time: settings.time };
+  flow = f; document.body.dataset.flow = f; document.body.classList.toggle('guest', f === 'multi' && !room.isHost); togglePanel(null); $('flowName').textContent = FLOW[f]; $('lobby').hidden = f !== 'multi'; $('toHome').textContent = f === 'multi' ? '← 방 나가기' : '← 처음으로'; $('go').disabled = false; $('go').textContent = f === 'train' ? '훈련 시작' : '출발'; for (const id of ['g-wx', 'g-time']) $(id).disabled = f === 'multi' && !room.isHost;
+  loadCar(settings.car); garage.setCarView(view); garage.show(f); if (f === 'multi') onRoom(room.state); else menu.refreshRank();
+}
+const rank = new Rank(), room = new Room({
+  room: (s) => onRoom(s), go: (cfg) => { if (playing) leaveRun(); start(cfg); }, light: (l) => { if (race) race.light(l); else pendingLight = l; }, res: (list, end) => { if (race) race.results(list, end); }, state: (id, a) => { if (race) race.hear(id, a); }, gone: (id) => { if (race) race.gone(id); },
+  note: (t) => { if (playing) note(t, 3); }, hello: (c) => room.sendRanks(rank.dump(), c), ranks: (list) => { if (rank.merge(list)) { if (room.isHost) room.sendRanks(list); if (!playing) menu.refreshRank(); } },
+  closed: (t) => { if (playing) leaveRun(); if (flow === 'multi') { enter('home'); if (t) menu.say(t); } },
+});
+// 방 상태가 바뀜: 방장이 고른 맵·날씨·시간을 내 화면에도 맞춘다. 달리는 중이면 돌아왔을 때 한다
+function onRoom(s) {
+  if (!s || flow !== 'multi' || playing || starting) return; const old = settings.map; let re = false; for (const k of ['map', 'wx', 'time']) if (settings[k] !== s[k]) { settings[k] = s[k]; re = true; }
+  garage.limit(s.cls); if (s.cls !== 'all' && CARS[settings.car].cls !== s.cls && room.me) pickCar(room.me.car); if (re) { sync(); garage.refresh(); if (old !== s.map) { fetchMap(s.map); menu.refreshRank(); } } menu.lobby();
+}
+const menu = new Menu({ settings, save, rank, room, enter, note, panel: togglePanel, hold: (on) => { if (!playing || race) return; paused = on; audio.mute(on); }, backToRoom: () => openGarage(true) });
+
+function openGarage(now) {
   if (!playing) return;
-  playing = false; autopilot = false; audio.mute(true); togglePanel(null); $('result').hidden = true;
+  if (race && !race.done && !race.over) { if (!race.sure) { race.sure = true; const q = race; setTimeout(() => { q.sure = false; }, 3000); note('한 번 더 누르면 경기를 그만두고 대기실로 가요', 3); return; } room.quit(); }
+  if (race && race.keep) { note('봇이 아직 달리고 있어서, 모두 들어오면 돌아갈 수 있어요', 3); return; }
+  leaveRun(); enter(flow === 'home' ? 'single' : flow);
+}
+function leaveRun() {
+  playing = false; paused = false; autopilot = false; audio.mute(true); togglePanel(null); hideResult(); menu.endRun(); spot = null; held = 0; $('train').hidden = true; document.body.classList.remove('racing', 'training');
+  if (race) { race.dispose(); race = null; }
   if (raceLine) raceLine.mesh.visible = false;
   if (headlight) headlight.visible = false;
-  garage.setCarView(view); view.setInside(false); document.body.classList.remove('inside'); view.steer(0); for (const w of view.wheels) w.pivot.rotation.y = 0; view.body.position.y = 0; view.body.rotation.set(0, 0, 0); view.setLights(false, false);
-  garage.show();
+  view.setInside(false); document.body.classList.remove('inside'); view.steer(0); for (const w of view.wheels) w.pivot.rotation.y = 0; view.body.position.y = 0; view.body.rotation.set(0, 0, 0); view.setLights(false, false);
 }
 let starting = false;
-async function start() {
+// cfg: 멀티플레이 경기 정보(방장이 보낸 것). 없으면 혼자 달리기
+async function start(cfg = null) {
   if (starting || playing) return;
-  starting = true; audio.start(); audio.setCar(params.sound);
+  if (flow === 'home') enter('single');
+  if (flow === 'multi' && !cfg) { audio.start(); audio.mute(true); if (room.isHost) room.start(); else if (room.me) room.setMe({ ready: !room.me.ready }); return; }
+  starting = true; pendingLight = null; togglePanel(null);
+  if (cfg) { const m = cfg.cars.find((c) => c.id === room.id); Object.assign(settings, { map: cfg.map, wx: cfg.wx, time: cfg.time }); sync(); if (m.car !== settings.car) pickCar(m.car); loadCar(m.car, m.paint ? parseInt(TAG[m.color % TAG.length].slice(1), 16) : null); garage.setCarView(view); applySetup(); }
+  const gone = () => cfg && !room.open;                                                         // 불러오는 동안 방이 닫힘
+  audio.start(); audio.setCar(params.sound);
   const need = loadedMap !== mapKey(), M = MAPS[settings.map];
   $('loading').hidden = !need; $('loadingName').textContent = M.name; $('loadingSub').textContent = '맵 만드는 중…';
   await new Promise((ok) => setTimeout(ok, need ? 60 : 0));                                    // '불러오는 중' 글자가 먼저 보이게 한 박자 쉰다
   try { await loadMap(settings.map); } catch (e) {
-    console.error(e); $('loadingSub').textContent = `맵을 불러오지 못했어요. 인터넷 연결과 assets 폴더를 확인해 주세요. (${e.message})`; loadedMap = null; starting = false;
-    setTimeout(() => { $('loading').hidden = true; }, 5000); return;
+    console.error(e); $('loadingSub').textContent = `맵을 불러오지 못했어요. 인터넷 연결과 assets 폴더를 확인해 주세요. (${e.message})`; loadedMap = null; starting = false; if (cfg && room.open) room.quit();
+    setTimeout(() => { $('loading').hidden = true; if (cfg) enter('multi'); }, 5000); return;
   }
+  if (gone()) { starting = false; $('loading').hidden = true; return; }
   {
     scene.add(view.group);
     view.setLights(world.night, false);
     if (world.night && !headlight) { headlight = new THREE.SpotLight(0xfff0d8, HEAD, 170, 0.60, 0.8, 1.0); headlight.position.set(params.length * 0.45, 0.85, 0); headlight.target.position.set(20, -1.15, 0); view.group.add(headlight, headlight.target); }
     if (headlight) headlight.visible = world.night;
     applySetup(); applyGraphics(); showInfo(); loadBest();
-    lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)';
-    playing = true; pace.start(); restartLap(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
+    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; } }); }
+    lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)'; $('btnLap').hidden = !!race; $('btnGarage').textContent = race ? '경기 그만두기 (G)' : '맵·차 고르기 (G)'; $('train').hidden = flow !== 'train'; document.body.classList.toggle('training', flow === 'train'); document.body.classList.toggle('racing', !!race); spot = null; trainBar(); hudSize();
+    playing = true; pace.start(); toStart(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
     if (lineOn()) needBot();
     placeCar(0.016); world.follow(view.group.position, 1, 0); updateCamera(0.016); world.animate(0, 0.016, camera);
     playing = false;                                     // 재질이 다 준비될 때까지 화면은 '만드는 중'
     await Promise.race([view.ready, new Promise((ok) => setTimeout(ok, 20000))]);
-    if (need || !view.warm) { view.warm = true; if (settings.feet && view.loaded) makeFeet(); $('loadingSub').textContent = '재질 준비하는 중…'; try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 15000))]); } catch (e) { console.warn(e); } }
-    playing = true; pace.start(); restartLap();
+    if (race) { $('loadingSub').textContent = '상대 차 준비하는 중…'; $('loading').hidden = false; $('loadingName').textContent = M.name; try { await race.prepare(); } catch (e) { console.error(e); } }
+    if (gone()) { starting = false; $('loading').hidden = true; leaveRun(); return; }
+    if (need || !view.warm) { view.warm = true; $('loadingSub').textContent = '재질 준비하는 중…'; try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((ok) => setTimeout(ok, 15000))]); } catch (e) { console.warn(e); } }
+    if (gone()) { starting = false; $('loading').hidden = true; leaveRun(); return; }
+    playing = true; pace.start(); toStart(); if (race) race.place((s) => { resetToTrack(s.i); car.reset(s.x, s.y, s.psi); car.z = s.z; });
     garage.hide(); $('loading').hidden = true; audio.mute(false); audio.rain(world.rainAmt); starting = false; last = performance.now(); acc = 0;
+    if (race) { if (pendingLight) race.light(pendingLight); room.ready(); }
   }
 }
 // 주행 라인을 그릴지(23차부터 드리프트 모드에서도). 고속도로는 다른 차를 피해 다녀야 해서 그리지 않는다
@@ -506,17 +593,21 @@ const LOOSE = { dirt: 0xb08a58, gravel: 0xb5a583, shoulder: 0x9a8662, grass: 0x8
 
 // ── 메인 루프
 const STEP = 1 / 1000;
-let acc = 0, last = performance.now(), rough = 0, slowT = 0, hitAge = 9;
-let fpsTime = 0, fpsFrames = 0, hudTimer = 0;
+let acc = 0, simT = 0, last = performance.now(), rough = 0,      // simT: 물리로 흐른 시간(초). 랩 타임은 이걸로 재서 컴퓨터가 느려도 공평하다
+  slowT = 0, hitAge = 9;
+const lead = () => acc;      // 물리에 아직 안 들어간 시간(초, 0.001보다 짧다)
+let fpsTime = 0, fpsFrames = 0, hudTimer = 0, lag = 0;
 const recorder = new Recorder();
 function saveRecord() {
   if (!playing) return;
   note(`최근 15초 기록 저장됨 · ${recorder.save(`맵=${settings.map} 차=${settings.car} 타이어=${TIRE}`)}`, 3);
 }
-// 손발 카메라(차 안 시점의 왼쪽 아래 창): 페달을 밟는 발, 수동 차는 기어봉까지
-let feet = null, feetOn = false, feetFor = '';
-function makeFeet() { if (feet && feetFor === loadedCar) return; if (feet) feet.dispose(); feet = new Feet(view, loadedCar); feetFor = loadedCar; $('feet').classList.toggle('stick', feet.stick); feet.warm(renderer); }
-function feetCam(dt, inp) { const on = playing && settings.camera === 'cockpit' && settings.feet && view.loaded; if (on !== feetOn) { feetOn = on; $('feet').hidden = !on; } if (on) { makeFeet(); feet.update(dt, car.dir < 0 ? { throttle: inp.brake, brake: inp.throttle } : inp, view.shifter.clutch, !view.shifter.up); } }
+// 차 안 둘러보기(27차): 마우스로 끌면 고개가 돌아가고, 놓으면 다시 앞을 본다. 숙이면 페달 밟는 발과 기어봉이 보인다
+const look = { yaw: 0, pitch: 0, id: -1, wait: 0 };
+addEventListener('pointerdown', (e) => { if (e.button || !playing || settings.camera !== 'cockpit' || e.target.closest('button, input, select, label, a, .panel, #panel, #garage, #result')) return; look.id = e.pointerId; });
+addEventListener('pointermove', (e) => { if (e.pointerId !== look.id) return; look.yaw = clamp(look.yaw + e.movementX * 0.0042, -2.2, 2.2); look.pitch = clamp(look.pitch - e.movementY * 0.0042, isFormula() ? -0.17 : -1.1, 0.5); });
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => { if (e.pointerId === look.id) { look.id = -1; look.wait = 0.35; } });
+function lookBack(dt) { if (look.id >= 0) return; look.wait -= dt; if (look.wait > 0) return; const q = Math.exp(-dt * 5); look.yaw *= q; look.pitch *= q; if (Math.abs(look.yaw) + Math.abs(look.pitch) < 0.002) look.yaw = look.pitch = 0; }
 const carColor = '#ffd23f';   // 미니맵의 내 차: 잘 보이게 노란색
 
 function frame(now) {
@@ -527,7 +618,7 @@ function frame(now) {
   if (view.popup) view.popup.update(dt);
   if (!playing) { renderer.toneMappingExposure = 1; pace.peek(rawDt); garage.render(dt); return; }
   if (paused) { if (!paused.hold) { renderer.toneMappingExposure = world.exposure; world.prerender(renderer, scene, camera); post.render(scene, camera); } return; }   // 개발용 멈춤
-  updateKeyboard(dt, car.speed);
+  updateKeyboard(dt, car.speed); menu.tick(dt);
 
   const usePhone = phone.active, usePad = !usePhone && pad.active;
   let inp = usePhone
@@ -537,6 +628,7 @@ function frame(now) {
     if (inp.throttle > 0.15 || inp.brake > 0.15 || (!usePhone && Math.abs(inp.steer) > 0.15)) toggleBot();
     else inp = needBot().drive(car, dt);
   }
+  let stop = false; if (race) { const q = race.input(inp, dt, car, now); if (q) inp = q; else stop = true; } else if (held > 0) { held = Math.max(0, held - dt); stop = held > 0; if (!stop && spot) spot.t0 = simT; }      // 신호를 기다리거나, 저장한 자리로 막 돌아온 동안은 차를 붙잡아 둔다
   if (lap.done && track.open) inp = { throttle: 0, brake: car.forward > 1 ? 0.75 : 0, steer: inp.steer, handbrake: car.forward > 1 ? 0 : 1 };     // 도착하면 스스로 멈춘다
   const drift = driftMode() && !autopilot;
   const assists = assistsNow(drift);
@@ -545,11 +637,11 @@ function frame(now) {
 
   if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) resetToTrack(goodIdx);      // 계산이 깨지면 멈추지 말고 길 위로 되돌린다
   trackIdx = goodIdx = track.nearest(car.x, car.y, trackIdx);
-  if (traffic) { traffic.on = !autopilot; traffic.update(dt, car, trackIdx); }
+  if (traffic) { traffic.on = !autopilot && !race; traffic.update(dt, car, trackIdx); }      // 멀티플레이에서는 다른 차들이 없다(사람마다 다르게 보일 수 있어서)
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
   const ground = track.hilly ? (x, y, o) => track.groundAt(trackIdx, x, y, o) : undefined;
   slowT = Math.max(0, slowT - dt);
-  acc += dt * (slowT > 0 ? 0.3 : 1);                       // 크게 박은 순간은 아주 잠깐 느리게(박은 느낌)
+  if (stop) acc = 0; else acc += dt * (slowT > 0 && !race ? 0.3 : 1);                       // 크게 박은 순간은 아주 잠깐 느리게(박은 느낌)
   let n = 0, impact = 0, land = 0;
   const prevIdx = trackIdx;
   while (acc >= STEP && n < 120) {
@@ -559,7 +651,8 @@ function frame(now) {
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
     if (traffic) impact = Math.max(impact, traffic.collide(car));
-    acc -= STEP; n++;
+    if (race && !race.done && race.ghostT <= 0) impact = Math.max(impact, race.rivals.collide(car));
+    acc -= STEP; simT += STEP; n++;
   }
   if (n >= 120) acc = 0;
   { // 벽에 닿음: 불꽃, 긁히는 소리, 흔들림, 살짝 멈칫
@@ -572,11 +665,11 @@ function frame(now) {
   if (impact > 0.6) { audio.hit(impact); shake = Math.max(shake, Math.min(0.75, impact * 0.05)); fovKick -= Math.min(9, impact * 0.6); }
   if (land > 0.8) { audio.hit(land * 0.7, true); shake = Math.max(shake, Math.min(0.2, land * 0.035)); }
   trackIdx = track.nearest(car.x, car.y, trackIdx);
-  updateLap(prevIdx, trackIdx, now / 1000);
+  if (race) race.tick(dt, car, trackIdx, inp); else { updateLap(prevIdx, trackIdx); if (spot) trainStep(); }
 
   placeCar(dt);
-  view.drive(dt, car.gear, car.dir < 0, inp.handbrake); view.steer(inp.steer * (isFormula() ? 1.6 : 2.2));
-  feetCam(dt, inp); if (view.shifter && view.shifter.changed && car.speed > 1) audio.gear(!!view.shifter.stick, settings.camera === 'cockpit' ? 1 : 0.45);
+  view.drive(dt, car.gear, car.dir < 0, inp.handbrake, car.dir < 0 ? { throttle: inp.brake, brake: inp.throttle } : inp); view.steer(inp.steer * (isFormula() ? 1.6 : 2.2));
+  if (view.shifter && view.shifter.changed && car.speed > 1) audio.gear(!!view.shifter.stick, settings.camera === 'cockpit' ? 1 : 0.45);
   view.setLights(world.night, inp.brake > 0.05 && car.dir > 0, car.dir < 0);
   if (world.night && headlight) dimForWall(dt);
   view.gauges.update(dt, car, inp);
@@ -594,7 +687,7 @@ function frame(now) {
   audio.update(car.rpm, car.dir > 0 ? inp.throttle : inp.brake, maxRho, car.speed, rough, Math.max(loose, wet ? 0.7 : 0));
 
   // HUD
-  minimap.draw([...(traffic ? traffic.dots() : []), { x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
+  minimap.draw([...(traffic ? traffic.dots() : []), ...(race ? race.rivals.dots() : []), { x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
   if (settings.navi) navi.tick(car, trackIdx, dt, turns);
   recorder.push(dt, car, inp, autopilot ? 'bot' : usePhone ? 'phone' : usePad ? 'pad' : 'keyboard', assists, trackIdx);
   // 미끄러짐 표시: 그립 한계(rho 1)를 넘은 만큼 자국, 많이 넘으면 연기. 흙길은 달리기만 해도 먼지
@@ -631,7 +724,7 @@ function frame(now) {
   { const st = $('strFill').style, v = clamp(inp.steer, -1, 1); st.left = `${50 + Math.min(0, v) * 50}%`; st.width = `${Math.abs(v) * 50}%`; st.background = Math.abs(v) > 0.65 ? '#ff9f43' : '#4cc9f0'; }     // 절반까지 파랑, 그 이상(Shift)은 주황
   if (hudTimer > 0.05) {
     hudTimer = 0;
-    $('lapNow').textContent = lap.timing ? fmt(now / 1000 - lap.start) : lap.done ? '도착!' : '출발선을 지나면 시작';
+    if (race) race.clock(); $('lapNow').textContent = lap.timing ? fmt(simT - lap.start) : lap.done ? '도착!' : '출발선을 지나면 시작';
     $('lapLast').textContent = fmt(lap.last);
     $('lapBest').textContent = fmt(lap.best);
     $('inputSrc').textContent = autopilot ? '시범 주행(봇)' : usePhone ? `폰 조작 · 지연 ${phone.rtt == null ? '-' : Math.round(phone.rtt)}ms` : usePad ? '게임패드 조작' : '키보드 조작';
@@ -654,14 +747,15 @@ function frame(now) {
   if (settings.quality === 'auto' && settings.style === 'normal') { if (pace.tick(rawDt)) { applyGraphics(); settings.autoLv = pace.lv; save(); } }
   fpsTime += rawDt; fpsFrames++;
   if (fpsTime > 1) {
-    const fps = fpsFrames / fpsTime; view.mirrors.rate = settings.quality === 'high' ? 1 : fps < 50 || pace.lv >= 5 ? 3 : fps < pace.goal || pace.lv >= 3 ? 2 : 1;      // 느리면 거울을 덜 자주 그린다
+    const fps = fpsFrames / fpsTime; lag = gpu.inner && fps < 40 && document.hasFocus() ? lag + fpsTime : Math.max(0, lag - fpsTime * 2); if (lag > 12) { lag = -1e9; let hush = false; try { hush = localStorage.getItem('pr-gpu') === gpu.name; } catch (e) {} $('slow').hidden = hush; }
+    view.mirrors.rate = settings.quality === 'high' ? 1 : fps < 50 || pace.lv >= 5 ? 3 : fps < pace.goal || pace.lv >= 3 ? 2 : 1;      // 느리면 거울을 덜 자주 그린다
     $('fps').textContent = `${Math.round(fps)} fps`; fpsTime = 0; fpsFrames = 0;
   }
   renderer.toneMappingExposure = world.exposure;
   world.prerender(renderer, scene, camera);
   view.mirrors.render(renderer, scene, camera, post.on, world.mirrorPass);
   post.render(scene, camera);
-  view.mirrors.overlay(renderer); if (feetOn && feet) feet.render(renderer, $('feet'), scene.environment);
+  view.mirrors.overlay(renderer);
 }
 const vel3 = new THREE.Vector3(), followBuf = { k: 0, e: 0, roomL: 9, roomR: 9 };
 // 주행 라인에서 지금 차와 가장 가까운 지점
@@ -674,7 +768,7 @@ function nearLine() {
 bindSettings();
 loadCar(settings.car); garage.setCarView(view);
 applySetup(); applyGraphics(); sync(); showInfo();
-garage.show();
+enter('home'); { const q = new URLSearchParams(location.search).get('room'); if (q) menu.openMulti(q); }      // 초대 링크로 들어왔으면 바로 방에 들어가는 창
 requestAnimationFrame(frame);
 
 // 개발·테스트용
@@ -682,6 +776,6 @@ window.__game = {
   get car() { return car; }, get track() { return track; }, get params() { return params; }, get world() { return world; }, get lap() { return lap; }, get traffic() { return traffic; }, get turns() { return turns; }, post, pace, gpu, camera, get trackIdx() { return trackIdx; }, get playing() { return playing; }, get bot() { return bot; },
   settings, keys, skids, renderer, scene, garage, get view() { return view; }, get phone() { return phone; },
   pick(map, carKey, extra = {}) { Object.assign(settings, extra); if (map) settings.map = map; if (carKey && carKey !== settings.car) { settings.car = carKey; loadCar(carKey); garage.setCarView(view); } applySetup(); sync(); showInfo(); garage.refresh(); },
-  start, openGarage, toggleBot, get paused() { return paused; }, set paused(v) { paused = v; },
+  start, openGarage, toggleBot, needBot, enter, room, rank, menu, saveSpot, goSpot, get race() { return race; }, get flow() { return flow; }, get spot() { return spot; }, get simT() { return simT; }, get held() { return held; }, get paused() { return paused; }, set paused(v) { paused = v; },
   place(i, kmh = 0) { resetToTrack(i); const v = kmh / 3.6; car.vx = Math.cos(car.psi) * v; car.vy = Math.sin(car.psi) * v; for (const w of car.wheels) w.omega = v / params.wheelRadius; let g = 1; while (g < params.gears.length && v / params.wheelRadius * params.gears[g - 1] * params.finalDrive * 9.55 > params.redline * 0.85) g++; car.gear = g; },
 };

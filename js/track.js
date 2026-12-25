@@ -194,6 +194,29 @@ function pathFromGeo(geo, spacing) {
   return out;
 }
 
+// 열린 길의 양 끝을 곧게 늘인다(27차): 출발 전 lead m, 도착 뒤 tail m. 길이 뚝 끊겨 보이지 않게 하는 구간이라 기록과는 상관없다
+// 맵에 0~1로 적힌 자리(물, 명물)는 늘어난 길이에 맞춰 옮긴다. tailSl: 늘어난 끝의 경사
+function longer(pts, def, ds) {
+  const n = pts.length, k = Math.round(40 / ds), a = Math.round((def.lead || 0) / ds), b = Math.round((def.tail || 0) / ds), P = [], Q = [], dir = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y); return [x / l, y / l, (q[2] - p[2]) / l]; };
+  const d0 = dir(pts[k], pts[0]), d1 = dir(pts[n - 1 - k], pts[n - 1]), ez = 120; for (let i = a; i > 0; i--) { const s = i * ds; P.push([pts[0][0] + d0[0] * s, pts[0][1] + d0[1] * s, pts[0][2] + d0[2] * ez * (1 - Math.exp(-s / ez)), pts[0][3]]); }
+  const e = pts[n - 1], g = def.tailSl || 0; for (let i = 1; i <= b; i++) { const s = i * ds; Q.push([e[0] + d1[0] * s, e[1] + d1[1] * s, e[2] + (d1[2] - g) * ez * (1 - Math.exp(-s / ez)) + g * s, e[3]]); }
+  const N = n + a + b, f = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : (a + u * (n - 1)) / (N - 1)); if (def.water) def.water = def.water.map(([t, s, u, v, d]) => [t, s, f(u), f(v), d]); if (def.marks) def.marks = def.marks.map(([m, u, ...r]) => [m, f(u), ...r]);
+  return [...P, ...pts, ...Q];
+}
+
+// 같은 높이로 나란히 달리는 두 구간이 겹치면 양쪽으로 조금씩 벌린다(27차: 바쿠의 바닷가 길). 벌리는 양은 길을 따라 부드럽게 이어진다
+function apart(pts, ds, open, k) {
+  const n = pts.length, C = 30, GAP = 2.7, far = Math.round(70 / ds), H = Math.round(26 / ds), wrap = (i) => (open ? Math.min(n - 1, Math.max(0, i)) : ((i % n) + n) % n), soft = (v) => { const o = new Float64Array(n); let a = 0; for (let j = -H; j <= H; j++) a += v[wrap(j)]; for (let i = 0; i < n; i++) { o[i] = a / (2 * H + 1); a += v[wrap(i + H + 1)] - v[wrap(i - H)]; } return o; };
+  for (let it = 0; it < 12; it++) {
+    const g = new Map(), X = new Float64Array(n), Y = new Float64Array(n); let any = false; pts.forEach((p, i) => { const q = Math.floor(p[0] / C) * 65537 + Math.floor(p[1] / C), l = g.get(q); if (l) l.push(i); else g.set(q, [i]); });
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], a = Math.floor(p[0] / C), b = Math.floor(p[1] / C); let m = GAP, u = 0, v = 0; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) for (const j of g.get((a + e) * 65537 + b + f) || []) { let dj = Math.abs(j - i); if (!open) dj = Math.min(dj, n - dj); const q = pts[j]; if (dj < far || Math.abs(q[2] - p[2]) > 4) continue; const D = Math.hypot(p[0] - q[0], p[1] - q[1]) || 0.01, r = D - (p[3] + q[3]) * k; if (r < m) { m = r; u = (p[0] - q[0]) / D; v = (p[1] - q[1]) / D; } }
+      if (m < GAP) { any = true; X[i] = u * (GAP - m) * 0.62; Y[i] = v * (GAP - m) * 0.62; }
+    }
+    if (!any) break; const sx = soft(soft(X)), sy = soft(soft(Y)); for (let i = 0; i < n; i++) { pts[i][0] += sx[i]; pts[i][1] += sy[i]; }
+  }
+}
+
 export function buildTrack(def, geo, spacing) {
   def = { ...def };
   const real = !!geo;
@@ -201,8 +224,10 @@ export function buildTrack(def, geo, spacing) {
   const long = real ? geo.n * (def.edge === 'touge' || def.edge === 'city' ? 5 : 8) : 0;
   spacing ??= long > 17000 ? 3 : long > 11000 ? 2.5 : 2;                    // 아주 긴 길은 조금 성기게
   const k = def.scale || 1;
-  const pts = real ? pathFromGeo(geo, spacing) : def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
+  let pts = real ? pathFromGeo(geo, spacing) : def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
+  if (real && !geo.closed && (def.lead || def.tail)) pts = longer(pts, def, spacing);
   const open = real && !geo.closed, N = pts.length, half = (def.width ?? def.w ?? 12) / 2;
+  if (real && def.edge !== 'touge') apart(pts, spacing, open, def.wide || 1);
   const ix = open ? (i) => (i < 0 ? 0 : i >= N ? N - 1 : i) : (i) => ((i % N) + N) % N;      // 열린 길은 끝에서 멈추고, 닫힌 길은 돌아간다
 
   // 접선·법선·곡률
@@ -254,7 +279,7 @@ export function buildTrack(def, geo, spacing) {
     ...walls,                  // wallL/wallR: 중심선에서 벽 안쪽 면까지 거리, kerbL/R·paveL/R·gravL/R: 길 바깥 띠의 폭, typeL/R: 벽 종류
     def, samples, N, length: (open ? N - 1 : N) * spacing, spacing, half, hilly, zone, open, ix,
     // 열린 길의 출발선·도착선 위치(샘플 번호). 닫힌 길은 0
-    startI: open ? Math.min(N - 2, Math.round(24 / spacing)) : 0, finishI: open ? Math.max(1, N - 1 - Math.round((def.after ?? 130) / spacing)) : 0,
+    startI: open ? Math.min(N - 2, Math.round((24 + (def.lead || 0)) / spacing)) : 0, finishI: open ? Math.max(1, N - 1 - Math.round(((def.after ?? 130) + (def.tail || 0)) / spacing)) : 0,
     rain: 0,                   // 0 마름, 1 비(노면이 젖음), 0.5 약한 비
     // 가장 가까운 중심선 점 찾기(hint 근처만 탐색해서 빠르게)
     nearest(x, y, hint = -1) {
@@ -343,12 +368,18 @@ function buildEdges(S, N, ds, def, ix, open) {
   // 다른 구간 도로와 겹치지 않게: 길 점들을 격자에 넣어 두고 벽 자리 근처에 남의 길이 있는지 본다(높이가 4m 넘게 다르면 다리로 본다)
   const C = 24, grid = new Map(), key = (a, b) => a * 73856093 ^ b * 19349663;
   for (let i = 0; i < N; i += 2) { const k = key(Math.floor(S[i].x / C), Math.floor(S[i].y / C)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
-  const blocked = (i, side, off, gap) => {
-    const s = S[i], x = s.x + s.nx * side * off, y = s.y + s.ny * side * off, gx = Math.floor(x / C), gy = Math.floor(y / C), skip = Math.round((off * 2.4 + 12) / ds);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get(key(gx + a, gy + b)) || []) {
-      let dj = Math.abs(j - i); if (!open) dj = Math.min(dj, N - dj);
-      if (dj <= skip || Math.abs(S[j].z - s.z) > 4) continue;
-      if ((S[j].x - x) ** 2 + (S[j].y - y) ** 2 < (S[j].hw + gap) ** 2) return true;
+  // 위아래로 엇갈려 지나가는 곳(스즈카의 입체 교차): [위쪽 길 번호, 아래쪽 길 번호]
+  const cross = out.cross = []; for (let i = 0; i < N; i++) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get(key(Math.floor(S[i].x / C) + a, Math.floor(S[i].y / C) + b)) || []) if (S[i].z - S[j].z > 3.5 && Math.hypot(S[i].x - S[j].x, S[i].y - S[j].y) < 3 && def.edge !== 'touge' && !cross.some(([p]) => Math.abs(p - i) * ds < 120)) cross.push([i, j]);
+  const gapI = (a, b) => { const d = Math.abs(a - b); return open ? d : Math.min(d, N - d); }, over = (i, j) => cross.some(([a, b]) => (gapI(i, a) * ds < 90 && gapI(j, b) * ds < 90) || (gapI(i, b) * ds < 90 && gapI(j, a) * ds < 90));
+  // 벽이 여기(off) 있어도 되는지. 27차: 남의 길을 덮지 않는 것만 보지 않고, 두 길의 가운데를 넘지 않게 한다. 전에는 옆 구간의 벽이나 비탈이 내 벽 안쪽으로 들어와 보였다
+  const touge = def.edge === 'touge', cand = (i, R) => { const s = S[i], gx = Math.floor(s.x / C), gy = Math.floor(s.y / C), n = Math.ceil(R / C), l = []; for (let a = -n; a <= n; a++) for (let b = -n; b <= n; b++) for (const j of grid.get(key(gx + a, gy + b)) || []) if (gapI(i, j) * ds >= 24 && !over(i, j) && Math.hypot(S[j].x - s.x, S[j].y - s.y) < R + 14) l.push(j); return l; };
+  const blocked = (i, side, off, gap, L) => {
+    const s = S[i], x = s.x + s.nx * side * off, y = s.y + s.ny * side * off, skip = Math.round((off * 2.4 + 12) / ds);
+    for (const j of L) {
+      const q = S[j], dj = gapI(i, j), d = Math.hypot(q.x - x, q.y - y);
+      if (touge) { if (dj > skip && Math.abs(q.z - s.z) <= 4 && d < q.hw + gap) return true; continue; }
+      if (dj * ds > off * 3 + 40 || s.tx * q.tx + s.ty * q.ty < -0.17) { if (d < q.hw + gap || d - q.hw < off - s.hw + 1.3) return true; }
+      else if (dj > skip && d < q.hw + gap) return true;
     }
     return false;
   };
@@ -369,7 +400,8 @@ function buildEdges(S, N, ds, def, ix, open) {
       kb[i] = k;
       let w = s.hw + k + off[i];
       const c = s.curv * side; if (c > 1e-4) w = Math.min(w, Math.max(s.hw + k + 0.5, 1 / c - 3.5));      // 코너 안쪽은 코너 반경보다 깊이 못 들어감
-      if (off[i] > 1.2 || def.edge === 'city' || def.edge === 'touge') while (w > s.hw + k + 0.6 && blocked(i, side, w, def.edge === 'touge' ? 1.2 : 2.6)) w -= 0.75;
+      if (off[i] > 1.2 || def.edge === 'city' || touge) { const gap = touge ? 1.2 : 2.6, w0 = s.hw + k + 0.6, L = cand(i, w * 2 + 8); if (L.length) { for (let o = w0 + 1.5; o < w; o += 1.5) if (blocked(i, side, o, gap, L)) { w = o; break; } while (w > w0 && blocked(i, side, w, gap, L)) w -= 0.75; } }      // 길 쪽에서 바깥으로 나가며 처음 막히는 곳까지(27차)
+      for (const [a, b] of cross) { const da = gapI(i, a) * ds, db = gapI(i, b) * ds; if (da < 200) w = Math.min(w, s.hw + 1.9 + Math.max(0, da - 34) * 0.16); if (db < 200) w = Math.min(w, s.hw + 3.6 + Math.max(0, db - 26) * 0.16); }      // 다리 위와 다리 밑은 길을 좁게
       off[i] = w;
     }
     for (let q = 1; q < 2 * N; q++) { const i = q % N; if (open && i === 0) continue; off[i] = Math.min(off[i], off[ix(i - 1)] + slope2); }

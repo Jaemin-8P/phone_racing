@@ -106,6 +106,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #garage h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 #garage nav { display: flex; gap: 8px; }
 #garage h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
+.goBox { background: rgba(15, 17, 21, 0.6); border-radius: 14px; padding: 10px; } .goBox label { color: #c3c9d6; }
 .gLeft { grid-area: left; display: flex; flex-direction: column; min-height: 0; } .gRight { grid-area: right; }
 .gLeft, .gRight { overflow: auto; scrollbar-width: thin; padding-right: 2px; }
 #stage { grid-area: stage; text-align: center; touch-action: none; cursor: grab; min-width: 0; }
@@ -135,6 +136,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .pick:hover { background: rgba(255, 255, 255, 0.16); } .pick.on { border-color: var(--accent); color: var(--accent); }
 
 #carName { margin: 0; font-size: clamp(22px, 2.6vw, 34px); font-weight: 800; letter-spacing: -0.02em; pointer-events: none; }
+#carTeam { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 6px 0 2px; font-size: 15px; pointer-events: none; } #carTeam[hidden] { display: none; } #carTeam i { width: 40px; height: 40px; flex: none; background: url('../assets/brands.webp') no-repeat; }
 #carTag { margin: 4px 0 2px; font-size: 14px; pointer-events: none; word-break: keep-all; } #carMeta { margin: 0; font-size: 12px; color: var(--dim); pointer-events: none; }
 #match { margin: 6px auto 0; font-size: 12.5px; color: var(--dim); pointer-events: none; }
 #match[data-s="good"] { color: var(--good); } #match[data-s="bad"] { color: #ffb35c; }
@@ -149,7 +151,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 
 #carStrip { flex: 1; min-width: 0; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
 .gName { font-size: 11.5px; font-weight: 700; color: var(--dim); margin: 0 0 4px 3px; } .gRow { display: flex; gap: 5px; }
-.carGroup { flex: 1 1 0; min-width: 0; } .gRow { min-width: 0; }
+.carGroup { flex: 1 1 0; min-width: min-content; }
 .carCard { flex: 1 1 0; min-width: 66px; max-width: 120px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--text); background: rgba(255, 255, 255, 0.045); border: 1.5px solid transparent; border-radius: 10px; padding: 2px 2px 6px; cursor: pointer; white-space: nowrap; }
 .carCard .carPic { width: 100%; aspect-ratio: 224 / 104; display: block; background: url(../assets/cars/thumbs.webp) no-repeat; background-size: 100% auto; } .carCard:hover { background: rgba(255, 255, 255, 0.1); } .carCard.on { border-color: var(--accent); background: rgba(76, 201, 240, 0.12); }
 .goBox { flex: none; width: 212px; display: grid; gap: 5px; }
@@ -171,7 +173,84 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 
 .card label.sub { margin-left: 26px; } .card input:disabled { opacity: 0.4; }
 
-.hint.warn { color: #ffd479; } #gpuWarn { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 3; max-width: min(720px, 90vw); display: flex; gap: 12px; align-items: center; background: rgba(60, 42, 10, 0.94); border: 1px solid #c98f2a; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; } #gpuWarn[hidden] { display: none; } #gpuWarn .btn { flex: none; }
+.hint.warn { color: #ffd479; } #slow { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: min(620px, 90vw); display: flex; gap: 12px; align-items: center; background: rgba(60, 42, 10, 0.92); border: 1px solid #c98f2a; border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.5; pointer-events: auto; } #slow[hidden], #gpuHow[hidden] { display: none; } #slow .btn { flex: none; } #gpuHow { margin: 2px 0 8px; } #gpuUrl { font-size: 11px; color: #9fb0c4; user-select: all; word-break: break-all; }
 
-/* 손발 카메라: 창 안은 게임이 직접 그린다 */
-#feet { position: absolute; left: 14px; bottom: 14px; width: clamp(150px, 14vw, 250px); aspect-ratio: 10 / 7; border-radius: 10px; box-shadow: 0 0 0 6px #0b0d12; margin: 6px; overflow: hidden; } #feet.stick { width: clamp(220px, 21vw, 380px); aspect-ratio: 15 / 7; } #feet[hidden] { display: none; }
+
+/* ── 첫 화면(28차) ── */
+kbd { font: inherit; font-size: 11px; font-weight: 700; line-height: 1; color: var(--dim); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; background: rgba(255, 255, 255, 0.05); }
+#home { position: fixed; inset: 0; z-index: 10; pointer-events: none; } #home[hidden] { display: none; }
+#home::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(12, 14, 19, 0.94) 0, rgba(12, 14, 19, 0.72) 34%, transparent 62%); }
+#homeStage { position: absolute; left: 34%; right: 0; top: 0; bottom: 0; }
+.hLeft { position: absolute; inset: 0 auto 0 0; width: min(560px, 100%); padding: clamp(24px, 5.5vh, 64px) 0 clamp(20px, 4vh, 40px) clamp(24px, 5vw, 76px); display: flex; flex-direction: column; pointer-events: auto; }
+#home h1 { margin: 0; font-size: clamp(38px, 6.6vh, 64px); font-weight: 900; letter-spacing: -0.045em; line-height: 1.05; }
+#homeMenu { margin: auto 0; display: grid; gap: 2px; }
+#homeMenu button { position: relative; display: grid; grid-template-columns: 34px 1fr; align-items: baseline; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 10px; padding: clamp(9px, 1.9vh, 16px) 16px clamp(9px, 1.9vh, 16px) 14px; cursor: pointer; transition: background 0.12s, padding 0.12s; }
+#homeMenu kbd { justify-self: start; align-self: center; }
+#homeMenu b { font-size: clamp(24px, 3.9vh, 34px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.2; }
+#homeMenu span { grid-column: 2; font-size: 14px; color: var(--dim); line-height: 1.5; word-break: keep-all; }
+#homeMenu button::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 4px; border-radius: 2px; background: var(--accent); transform: scaleY(0); transition: transform 0.14s; }
+#homeMenu button:hover, #homeMenu button:focus-visible { background: rgba(76, 201, 240, 0.1); padding-left: 24px; outline: none; }
+#homeMenu button:hover::before, #homeMenu button:focus-visible::before { transform: none; }
+#homeMenu button:hover span, #homeMenu button:focus-visible span { color: #d3d9e4; }
+.hFoot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--dim); padding-left: 14px; }
+.hFoot label { display: flex; align-items: center; gap: 8px; }
+#home input, .card input:not([type="checkbox"]):not([type="range"]), #recBox input { font: inherit; font-size: 14px; color: var(--text); background: #1d212a; border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; min-width: 0; }
+#home input { width: 190px; } #home input:focus-visible, .card input:focus-visible, #recBox input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+@media (prefers-reduced-motion: reduce) { #homeMenu button, #homeMenu button::before { transition: none; } }
+
+/* ── 차고: 어느 메뉴에서 왔는지, 랭킹·훈련·대기실 ── */
+.gTitle { display: flex; align-items: center; gap: 14px; }
+.link { font: inherit; font-size: 12px; font-weight: 600; color: var(--accent); background: none; border: 0; padding: 2px 0; cursor: pointer; } .link:hover { text-decoration: underline; }
+.rkHead { display: flex; justify-content: space-between; align-items: baseline; } #garage .rkHead h3 { margin: 0 0 6px; color: var(--text); font-size: 13px; }
+#rankSide, #trainSide { background: rgba(255, 255, 255, 0.045); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+#trainSide h3 { margin: 0 0 8px !important; color: var(--text) !important; font-size: 13px !important; } #trainSide p { margin: 5px 0; font-size: 12.5px; } #trainSide small { display: block; margin-top: 8px; font-size: 11.5px; line-height: 1.5; color: var(--dim); word-break: keep-all; }
+[data-flow="single"] #trainSide, [data-flow="train"] #rankSide, [data-flow="multi"] .gRight, [data-flow="multi"] #trainSide { display: none; }
+.ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.ranks li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 6px; border-radius: 7px; }
+.ranks li b { color: var(--dim); font-variant-numeric: tabular-nums; } .ranks li:nth-child(1) b { color: #ffd23f; } .ranks li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ranks li small { color: var(--dim); font-size: 11px; white-space: nowrap; } .ranks li em { font-style: normal; font-variant-numeric: tabular-nums; } .ranks li.me { background: rgba(255, 210, 63, 0.13); } .ranks li.none { display: block; color: var(--dim); font-size: 12.5px; padding: 4px 2px; }
+#rankPanel .card { max-width: 620px; } #rankTabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; } #rankTabs .chipBtn { font-size: 12.5px; padding: 5px 12px; }
+#rankList { min-height: 200px; align-content: start; margin-bottom: 12px; } #rankList li { grid-template-columns: 30px minmax(0, 1fr) 120px 86px 62px; font-size: 14.5px; padding: 6px 8px; } #rankList li small { font-size: 12.5px; } #rankList li em { text-align: right; } #rankList li u { text-decoration: none; text-align: right; font-size: 11.5px; color: var(--dim); }
+
+#lobby { grid-area: right; display: flex; flex-direction: column; min-height: 0; overflow: auto; scrollbar-width: thin; gap: 10px; } #lobby[hidden] { display: none; }
+.lbHead { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; background: rgba(76, 201, 240, 0.12); border-radius: 12px; padding: 10px 14px; } .lbHead span { font-size: 12px; color: var(--dim); } #roomCode { grid-row: 2; font-size: 32px; font-weight: 900; letter-spacing: 0.14em; line-height: 1.1; } .lbHead .btn { grid-row: 1 / 3; grid-column: 2; }
+#roomList { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; } #roomList li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 22px; align-items: center; gap: 10px; background: rgba(255, 255, 255, 0.045); border-radius: 9px; padding: 7px 8px 7px 10px; font-size: 14px; }
+#roomList i { width: 8px; height: 18px; border-radius: 3px; background: #59606e; } #roomList span { font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #roomList small { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: var(--dim); } #roomList em { font-style: normal; font-size: 12px; color: var(--dim); } #roomList em.ok { color: var(--good); font-weight: 700; } #roomList em.host { color: #ffd23f; } #roomList li.me { background: rgba(255, 255, 255, 0.1); } #roomList li.bot span { font-weight: 400; color: var(--dim); }
+#roomList .x { font: inherit; font-size: 16px; line-height: 1; color: var(--dim); background: none; border: 0; cursor: pointer; padding: 3px; } #roomList .x:hover { color: var(--bad); }
+.lbSet { display: grid; gap: 5px; background: rgba(15, 17, 21, 0.6); border-radius: 12px; padding: 10px 10px 10px 14px; } .lbSet label { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--dim); } .lbSet label[hidden] { display: none; } .lbSet label > span { display: flex; gap: 5px; }
+.lbSet select, #train select { font: inherit; font-size: 12.5px; color: var(--text); background: #1d212a; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; } .lbSet label > select { width: 138px; } select:disabled { opacity: 0.6; } .lbSet select[hidden] { display: none; }
+#roomHint { margin: 0 2px; font-size: 12.5px; line-height: 1.5; color: #fff; word-break: keep-all; } .lbFoot { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; } .lbFoot .link { flex: none; padding: 1px 2px; }
+.carGroup.off { opacity: 0.3; pointer-events: none; } #go:disabled { filter: grayscale(0.8) brightness(0.7); cursor: default; } .guest .mapCard, .guest #mapTabs { cursor: default; }
+
+/* ── 방 만들기·들어가기 ── */
+#multi .card { max-width: 600px; } .lead { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #d3d9e4; word-break: keep-all; }
+.card label.field { display: flex; align-items: center; gap: 10px; } .card label.field input { flex: 1; max-width: 240px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0 4px; } .two section { background: rgba(255, 255, 255, 0.045); border-radius: 12px; padding: 12px 16px 14px; } .two h3 { margin: 0 0 10px; } .two p { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--dim); word-break: keep-all; } .two .btn.primary { white-space: nowrap; } #mCreate { width: 100%; }
+.codeRow { display: flex; gap: 8px; } .card .codeRow input { width: 100%; font-size: 20px; font-weight: 800; letter-spacing: 0.14em; text-align: center; padding: 8px 4px 8px 10px; } .codeRow input::placeholder { font-weight: 400; font-size: 14px; letter-spacing: 0; } .codeRow .btn { padding: 12px 14px; }
+#mStatus { min-height: 20px; margin: 10px 0; font-size: 13.5px; color: var(--accent); } #mStatus.bad { color: #ffb35c; } .btn:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 620px) { .two { grid-template-columns: 1fr; } }
+
+/* ── 경기 중: 순위판, 출발 신호등, 결과 ── */
+#race { top: 16px; left: 16px; width: 236px; padding: 8px 12px 10px; } #race[hidden], #lights[hidden], #podium[hidden], #recBox[hidden], #train[hidden] { display: none; } .racing #laps { display: none; }
+.rTop { display: flex; align-items: baseline; } #rPos { font-size: 38px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; } #rOf { font-size: 18px; font-weight: 700; color: var(--dim); } #rLap { margin-left: auto; font-style: normal; font-size: 14px; font-weight: 700; }
+#rList { list-style: none; margin: 8px 0 6px; padding: 0; } #rList li { display: grid; grid-template-columns: 5px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; line-height: 22px; } #rList i { height: 14px; border-radius: 2px; } #rList span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #rList em { font-style: normal; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; } #rList li.me { font-weight: 800; } #rList li.me span { color: #ffd23f; }
+.rTime { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; color: var(--dim); } .rTime b { color: var(--text); font-variant-numeric: tabular-nums; }
+#lights { position: absolute; left: 50%; top: 17%; transform: translateX(-50%); display: flex; gap: 10px; padding: 14px 18px; background: #0a0b0e; border-radius: 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); transition: opacity 0.5s 0.7s; } #lights.out { opacity: 0; }
+#lights i { width: clamp(38px, 5vw, 62px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 38% 32%, #33373f, #181b20 70%); box-shadow: inset 0 0 0 3px #23272e; } #lights i.on { background: radial-gradient(circle at 40% 35%, #ff8f8a, #ff1f2d 45%, #c4000e 80%); box-shadow: 0 0 34px 6px rgba(255, 30, 45, 0.65), inset 0 0 0 3px #7a0009; }
+#big { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); font-size: clamp(26px, 4.4vw, 46px); font-weight: 900; letter-spacing: -0.03em; white-space: nowrap; text-shadow: 0 3px 18px rgba(0, 0, 0, 0.75); } #big:empty { display: none; }
+#podium { pointer-events: auto; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 32px)); padding: 22px 26px; background: rgba(16, 18, 24, 0.93); text-align: center; } #podium h2 { margin: 0; font-size: 36px; font-weight: 900; letter-spacing: -0.03em; } #podSub { margin: 2px 0 14px; font-size: 13.5px; color: var(--dim); }
+#podList { list-style: none; margin: 0 0 16px; padding: 0; text-align: left; } #podList li { display: grid; grid-template-columns: 24px 6px minmax(0, 1fr) auto 128px; gap: 10px; align-items: center; padding: 6px 8px; font-size: 15px; border-radius: 8px; } #podList li.me { background: rgba(255, 210, 63, 0.14); } #podList b { font-size: 17px; font-variant-numeric: tabular-nums; } #podList i { height: 20px; border-radius: 2px; } #podList small { margin-left: 8px; color: var(--dim); } #podList em { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; } #podList u { text-decoration: none; text-align: right; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* ── 새 기록 이름, 훈련 막대 ── */
+#recBox { pointer-events: auto; left: 50%; bottom: 74px; transform: translateX(-50%); width: min(420px, calc(100% - 32px)); padding: 12px 16px 14px; background: rgba(16, 18, 24, 0.94); border-color: rgba(255, 210, 63, 0.5); overflow: hidden; z-index: 6; }
+.recTop { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; color: #ffd23f; font-weight: 700; } .recTop b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.recRow { display: flex; gap: 8px; margin-top: 9px; } .recRow input { flex: 1; } .btn.go { background: #ffd23f; color: #2b2100; border: 0; font-weight: 800; } .btn.go:hover { background: #ffdf70; } #recHint { margin: 8px 0 0; font-size: 12px; color: var(--dim); } #recBar { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #ffd23f; transform-origin: left; } #recBar[hidden] { display: none; }
+.hasResult #recBox { bottom: auto; top: calc(50% + 190px); }
+#train { pointer-events: auto; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 10px; white-space: nowrap; } #train .btn { padding: 7px 10px; } #train label { font-size: 12px; color: var(--dim); } #tTime { min-width: 196px; text-align: center; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; } #tTime b { font-size: 16px; color: var(--text); margin-right: 6px; } #tTime .up { color: var(--good); font-weight: 700; } #tTime .down { color: #ffb35c; font-weight: 700; }
+.training #help { bottom: 70px; }
+.racing .solo { display: none; }
+.racing.mapLeft #minimap { top: 186px; }
+
+/* 폰에서 열었을 때 */
+#phoneNote { display: none; } .onPhone body > *:not(#phoneNote) { display: none !important; }
+.onPhone #phoneNote { display: flex; flex-direction: column; justify-content: center; gap: 14px; min-height: 100%; padding: 32px 26px; font-size: 17px; line-height: 1.6; word-break: keep-all; } .onPhone #phoneNote h1 { margin: 0 0 6px; font-size: 38px; font-weight: 900; letter-spacing: -0.04em; } .onPhone #phoneNote p { margin: 0; } .onPhone #phoneNote .small { font-size: 14px; color: var(--dim); } .onPhone #phoneNote .btn { align-self: flex-start; }
