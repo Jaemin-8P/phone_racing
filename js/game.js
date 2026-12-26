@@ -35,7 +35,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', aiTalk: true, rules: [] };
+const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', rules: [] };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -286,7 +286,7 @@ function onSetting(k) {
   sync(); showInfo();
 }
 function bindSettings() {
-  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'aiTalk', 'fovAuto']) {
+  for (const k of ['speedSteer', 'comfort', 'shadows', 'navi', 'bloom', 'mirrors', 'mirrorWin', 'cleanHud', 'showG', 'showTires', 'fovAuto']) {
     const el = $('set-' + k);
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
@@ -569,7 +569,7 @@ async function start(cfg = null) {
     if (world.night && !headlight) { headlight = new THREE.SpotLight(0xfff0d8, HEAD, 170, 0.60, 0.8, 1.0); headlight.position.set(params.length * 0.45, 0.85, 0); headlight.target.position.set(20, -1.15, 0); view.group.add(headlight, headlight.target); }
     if (headlight) headlight.visible = world.night;
     applySetup(); applyGraphics(); showInfo(); loadBest();
-    if (cfg) { race = new Race(room, cfg, track, world, { traffic, params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); }, spark: (x, y, z, nx, ny, vx, vy, k) => sparks.emit(x, y, z, nx, ny, vx, vy, k, true), chat: () => settings.aiTalk }); }
+    if (cfg) { race = new Race(room, cfg, track, world, { traffic, params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); }, spark: (x, y, z, nx, ny, vx, vy, k) => sparks.emit(x, y, z, nx, ny, vx, vy, k, true) }); }
     lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)'; $('btnLap').hidden = !!race; $('btnGarage').textContent = race ? '경기 그만두기 (G)' : '맵·차 고르기 (G)'; $('train').hidden = flow !== 'train'; document.body.classList.toggle('training', flow === 'train'); document.body.classList.toggle('racing', !!race); spot = null; trainBar(); hudSize();
     playing = true; pace.start(); toStart(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
     if (lineOn()) needBot();
