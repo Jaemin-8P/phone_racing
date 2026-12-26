@@ -10,7 +10,7 @@ const who = (name) => [...name].map((c) => c.codePointAt(0).toString(36)).join('
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k), okT = (t) => typeof t === 'number' && Number.isFinite(t) && t > 5 && t < 3600;
 
 export class Rank {
-  constructor(url = window.PR_RANK || RANK_URL) {
+  constructor(url = window.PR_RANK ?? RANK_URL) {
     this.url = String(url || '').trim().replace(/\/+$/, ''); this.data = read(KEY, {}); this.wait = read(WAIT, []); this.got = {}; this.bad = false;
     if (this.url) { if (read('pr-rank-to', '') !== this.url) { for (const m in this.data) for (const c in this.data[m]) for (const w in this.data[m][c]) { const r = this.data[m][c][w]; if (r.me) this.wait.push([m, c, w]); } write('pr-rank-to', this.url); write(WAIT, this.wait); } this.flush(); }
   }

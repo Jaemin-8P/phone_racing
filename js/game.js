@@ -16,7 +16,7 @@ import { Recorder } from './recorder.js';
 import { SkidMarks, Smoke, Sparks, GMeter, RaceLine } from './effects.js';
 import { Turns } from './turns.js';
 import { Navi } from './navi.js';
-import { Bot, racingLine, envelope } from './bot.js';
+import { Bot, racingLine, envelope, speedPlan, driftPlan } from './bot.js';
 import { Garage } from './garage.js';
 import { Traffic } from './traffic.js';
 import { Pace, gpuInfo } from './pace.js';
@@ -336,12 +336,14 @@ let lineFor = null, lineVal = null;
 const botLine = () => { if (lineFor !== track) { lineFor = track; lineVal = racingLine(track, 1.9); } return lineVal; };
 // 봇: 가장 빠른 길과 코너 속도를 계산(주행 라인·시범 주행에 같이 쓴다)
 function needBot() {
-  const key = `${loadedMap}|${settings.car}`;
+  const slide = settings.mode === 'drift' && params.cls !== 'formula', key = `${loadedMap}|${settings.car}|${slide}|${track.rain}`;
   if (botKey === key) return bot;
-  bot = new Bot(track, params, { use: 0.9, line: botLine(), env: envelope(params) });
+  const L = botLine(), env = envelope(params), S = track.samples; bot = new Bot(track, params, { use: 0.97, line: L, env });
+  // 길에 그리는 모범답(34차): 타이어 한계의 96%까지 쓰는 빠르기. 드리프트 모드에서는 급한 코너를 미끄러지며 도는 빠르기로 보여 준다
+  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92) : null, P = D ? D.plan : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
   botKey = key;
   if (raceLine) raceLine.dispose();
-  raceLine = new RaceLine(scene, track, bot.line);
+  raceLine = new RaceLine(scene, track, L, (i) => (D && D.z[i]) || P.v[i] ** 2 * Math.abs(L.k[i]) > env.half(P.v[i]) * track.surfaceAt(i, L.x[i], L.y[i]).mu * Math.min(1, Math.max(0.35, 1 + S[i].kv * P.v[i] ** 2 / 9.81)));
   return bot;
 }
 function toggleBot() {
@@ -519,7 +521,7 @@ function enter(f) {
   loadCar(settings.car); garage.setCarView(view); garage.show(f); if (f === 'multi') onRoom(room.state); else menu.refreshRank();
 }
 const rank = new Rank(), room = new Room({
-  room: (s) => onRoom(s), go: (cfg) => { if (playing) leaveRun(); start(cfg); }, light: (l) => { if (race) race.light(l); else pendingLight = l; }, res: (list, end) => { if (race) race.results(list, end); }, state: (id, a) => { if (race) race.hear(id, a); }, hit: (a) => { if (race) race.hit(a); }, gone: (id) => { if (race) race.gone(id); },
+  room: (s) => onRoom(s), go: (cfg) => { if (playing) leaveRun(); start(cfg); }, light: (l) => { if (race) race.light(l); else pendingLight = l; }, res: (list, end) => { if (race) race.results(list, end); }, state: (id, a) => { if (race) race.hear(id, a); }, hit: (a) => { if (race) race.hit(a); }, cars: (a) => { if (race) race.others(a); }, gone: (id) => { if (race) race.gone(id); },
   note: (t) => { if (playing) note(t, 3); }, hello: (c) => room.sendRanks(rank.dump(), c), ranks: (list) => { if (rank.merge(list)) { if (room.isHost) room.sendRanks(list); if (!playing) menu.refreshRank(); } },
   closed: (t) => { if (playing) leaveRun(); if (flow === 'multi') { enter('home'); if (t) menu.say(t); } },
 });
@@ -567,7 +569,7 @@ async function start(cfg = null) {
     if (world.night && !headlight) { headlight = new THREE.SpotLight(0xfff0d8, HEAD, 170, 0.60, 0.8, 1.0); headlight.position.set(params.length * 0.45, 0.85, 0); headlight.target.position.set(20, -1.15, 0); view.group.add(headlight, headlight.target); }
     if (headlight) headlight.visible = world.night;
     applySetup(); applyGraphics(); showInfo(); loadBest();
-    if (cfg) { race = new Race(room, cfg, track, world, { params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); }, spark: (x, y, z, nx, ny, vx, vy, k) => sparks.emit(x, y, z, nx, ny, vx, vy, k, true), chat: () => settings.aiTalk }); }
+    if (cfg) { race = new Race(room, cfg, track, world, { traffic, params: () => params, lead, bot: needBot, bestLine: botLine, note, beep: (n) => audio.beep(n), root: scene, renderer, camera, lap: (t) => { const best = lap.best, d = record(t), L = [d ? `내 최고 기록 ${(best - t).toFixed(3)}초 단축` : '', rankNote].filter(Boolean); if (L.length) note(L.join(' · '), 3.5); }, finish: () => { needBot(); bot.i = trackIdx; }, struck: (v) => { struck = Math.max(struck, v); }, spark: (x, y, z, nx, ny, vx, vy, k) => sparks.emit(x, y, z, nx, ny, vx, vy, k, true), chat: () => settings.aiTalk }); }
     lap.last = null; $('where').textContent = `${M.name} · ${CARS[settings.car].short}`; $('kLast').textContent = track.open ? '지난 기록' : '지난 랩'; $('btnLap').textContent = track.open ? '처음부터 (L)' : '랩 다시 시작 (L)'; $('btnLap').hidden = !!race; $('btnGarage').textContent = race ? '경기 그만두기 (G)' : '맵·차 고르기 (G)'; $('train').hidden = flow !== 'train'; document.body.classList.toggle('training', flow === 'train'); document.body.classList.toggle('racing', !!race); spot = null; trainBar(); hudSize();
     playing = true; pace.start(); toStart(); skids.clear(); helpTime = 14; $('help').classList.remove('gone');
     if (lineOn()) needBot();
@@ -612,7 +614,7 @@ const carColor = '#ffd23f';   // 미니맵의 내 차: 잘 보이게 노란색
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const rawDt = (now - last) / 1000, dt = Math.min(0.1, rawDt);
+  const rawDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, rawDt);      // 막 시작했을 때는 화면 시각이 조금 옛날일 수 있다. 시간이 거꾸로 가지 않게
   last = now;
   readGamepad(now);
   if (view.popup) view.popup.update(dt);
@@ -637,7 +639,7 @@ function frame(now) {
 
   if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) resetToTrack(goodIdx);      // 계산이 깨지면 멈추지 말고 길 위로 되돌린다
   trackIdx = goodIdx = track.nearest(car.x, car.y, trackIdx);
-  if (traffic) { traffic.on = !autopilot && !race; traffic.update(dt, car, trackIdx); }      // 멀티플레이에서는 다른 차들이 없다(사람마다 다르게 보일 수 있어서)
+  const clock = race ? race.time : 0; if (traffic) { traffic.on = !autopilot; traffic.update(dt, car, trackIdx, race ? race.drivers(car, trackIdx) : undefined, clock); }      // 멀티플레이에서는 방장이 움직이는 차들을 모두가 같이 본다(34차)
   const surf = (i, x, y) => track.surfaceAt(trackIdx, x, y);
   const ground = track.hilly ? (x, y, o) => track.groundAt(trackIdx, x, y, o) : undefined;
   slowT = Math.max(0, slowT - dt);
@@ -651,7 +653,7 @@ function frame(now) {
     if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) { resetToTrack(goodIdx); acc = 0; break; }
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
-    if (traffic) impact = Math.max(impact, traffic.collide(car));
+    if (traffic && !(race && (race.done || race.ghostT > 0))) impact = Math.max(impact, traffic.collide(car, traffic.near, clock));
     if (race && !race.done && race.ghostT <= 0) impact = Math.max(impact, race.rivals.collide(car, race.id, race.mine.slot, n * STEP));
     acc -= STEP; simT += STEP; n++;
   }
@@ -712,7 +714,7 @@ function frame(now) {
     $('gPeak').textContent = `최대 ${peak.toFixed(2)}G`;
   }
   // 주행 라인: 봇이 찾은 가장 빠른 길
-  if (lineOn()) { needBot(); raceLine.mesh.visible = true; raceLine.update(bot.i = nearLine(), car.speed, bot.plan, bot.env.brk(car.speed) * 0.82 * track.surfaceAt(trackIdx, car.x, car.y).mu, settings.line); } else if (raceLine) raceLine.mesh.visible = false;
+  if (lineOn()) { needBot(); raceLine.mesh.visible = true; raceLine.update(bot.i = nearLine(), car.speed, bot.show, bot.env.brk(car.speed) * 0.92 * track.surfaceAt(trackIdx, car.x, car.y).mu, settings.line); } else if (raceLine) raceLine.mesh.visible = false;
 
   if (helpTime > 0) { helpTime -= dt; if (helpTime <= 0) $('help').classList.add('gone'); }     // 조작 안내는 잠깐만(H로 다시)
   if (noteTimer > 0) { noteTimer -= dt; if (noteTimer <= 0) $('note').textContent = ''; }

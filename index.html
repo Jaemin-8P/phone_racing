@@ -182,7 +182,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
       <label>차 종류 <select id="r-cls"></select></label>
       <label>부딪힘 <select id="r-hits"><option value="1">부딪혀요</option><option value="0">통과해요</option></select></label>
       <label>공개 <select id="r-pub"><option value="1">목록에 보여요</option><option value="0">코드로만</option></select></label>
-      <label class="wide">봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">어려움</option></select></span></label>
+      <label class="wide">봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">고수</option></select></span></label>
       <div class="rules"><span>룰</span><div id="r-rules"></div></div>
       <p id="ruleHint" hidden></p>
     </div>
@@ -275,7 +275,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
         <option value="off">끄기</option>
       </select>
     </label>
-    <p class="hint">길 위에 가장 빠른 라인을 그려 줘요(그립·드리프트 모드 모두. 고속도로는 차를 피해 다녀야 해서 안 그려요). 초록은 밟기, 노랑은 준비, 빨강은 브레이크. 봇이 지금 차와 타이어로 계산하고, 그립으로 돌 때 기준이라 드리프트할 때는 조금 더 일찍 줄이는 게 편해요.</p>
+    <p class="hint">길 위에 가장 빠른 라인을 그려 줘요(그립·드리프트 모드 모두. 고속도로는 차를 피해 다녀야 해서 안 그려요). 초록은 밟기, 노랑은 준비, 빨강은 지금 브레이크. 타이어 한계까지 쓰는 빠르기예요. <b>굵은 곳</b>은 Shift로 끝까지 꺾어야 도는 곳이고, 드리프트 모드에서는 미끄러지며 도는 곳이에요.</p>
     <label><input type="checkbox" id="set-speedSteer"> 조향 보정 <span class="key">추천: 켬</span></label>
     <p class="hint">
       핸들 최대치가 속도에 맞춰 바뀌어요. 끄면 빠를 때도 앞바퀴가 끝까지 꺾여서 앞이 밀려요. 자동 시험(차 5대, 3.5km)에서 켠 쪽이 평균 5초 빨랐어요.

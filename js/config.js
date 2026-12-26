@@ -1,6 +1,6 @@
 // 우리 서버 주소(31차, server 폴더). 멀티플레이 중계와 모두가 같이 보는 랭킹에 쓴다. 비워 두면 공개 중계 서버만 쓰고, 기록은 각자 컴퓨터에만 저장된다.
-// 만드는 법은 README.md 8번. 예: 'https://phone-racer.내이름.workers.dev'
-export const SERVER = '';
+// 만드는 법은 README.md 8번. 2026-12-26에 만든 서버
+export const SERVER = 'https://phone-racer.1jamin050622.workers.dev';
 export const RANK_URL = SERVER;
 
 // 공개 중계 서버(29차). 우리 서버가 없거나 안 될 때만 쓴다. 컴퓨터끼리 직접 연결이 막힌 사람만 거쳐 간다. 누구나 쓰라고 열어 둔 무료 MQTT 서버들이다.

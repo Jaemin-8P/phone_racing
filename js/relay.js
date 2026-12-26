@@ -18,9 +18,12 @@ class Link {
   constructor(cfg, topic, on) { Object.assign(this, { cfg, topic, on }); this.up = false; this.tries = 0; this.dial(); }
   dial() {
     if (this.dead) return; let ws; try { ws = this.make(); } catch (e) { this.dead = true; return; }
-    this.ws = ws; ws.binaryType = 'arraybuffer'; this.rest = new Uint8Array(0); const slow = setTimeout(() => this.redial(), 9000);
-    ws.onopen = () => this.hello(); ws.onmessage = (e) => { this.heard = now(); this.feed(e.data); }; ws.onerror = () => {};
-    this.drop = () => { clearTimeout(slow); clearInterval(this.beat); this.up = false; ws.onopen = ws.onmessage = ws.onclose = null; }; this.good = () => clearTimeout(slow);
+    const slow = setTimeout(() => this.redial(), 9000); this.good = () => clearTimeout(slow); this.hold(ws); ws.onopen = () => this.hello();
+  }
+  // 이 웹소켓을 쓴다
+  hold(ws) {
+    this.ws = ws; ws.binaryType = 'arraybuffer'; this.rest = new Uint8Array(0); ws.onmessage = (e) => { this.heard = now(); this.feed(e.data); }; ws.onerror = () => {};
+    this.drop = () => { this.good(); clearInterval(this.beat); this.up = false; ws.onopen = ws.onmessage = ws.onclose = null; };
     ws.onclose = () => { this.drop(); if (!this.dead) this.again = setTimeout(() => this.dial(), Math.min(8000, 400 * 2 ** this.tries++)); };
   }
   ready() { this.good(); this.up = true; this.upAt ||= now(); this.tries = 0; clearInterval(this.beat); this.beatAt = this.heard = now(); this.beat = setInterval(() => this.pulse(), 1000); }
@@ -31,7 +34,14 @@ class Link {
   close() { this.dead = true; clearTimeout(this.again); const ws = this.ws; if (this.drop) this.drop(); try { if (ws.readyState === 1) this.bye(); ws.close(); } catch (e) {} }
   bye() {}
 }
-// 우리 서버(server/src/index.js): 웹소켓 하나가 방 하나. 보낸 것은 같은 방의 다른 사람들에게만 간다
+// 웹소켓이 서버에 갔다 오는 시간(ms). 'p'를 보내면 서버가 저절로 'P'로 대답한다. n번 재서 가장 짧은 것
+const trip = (ws, n = 3) => new Promise((ok) => {
+  let t = 0, k = 0, best = Infinity; const ask = () => { t = now(); ws.send('p'); }, end = () => { clearTimeout(z); ws.removeEventListener('message', f); ok(best); }, z = setTimeout(end, 2000);
+  function f(e) { if (e.data !== 'P') return; best = Math.min(best, now() - t); if (++k < n) ask(); else end(); } ws.addEventListener('message', f); try { ask(); } catch (e) { end(); }
+});
+// 우리 서버(server/src/index.js): 웹소켓 하나가 방 하나. 보낸 것은 같은 방의 다른 사람들에게만 간다.
+// 같은 서버라도 연결마다 인터넷에서 지나가는 길이 달라서, 어떤 연결은 45ms, 어떤 연결은 120ms로 쭉 간다(2026-12-26에 한국 집에서 잼).
+// 그래서 붙은 다음 세 개를 더 걸어 보고 가장 빠른 것으로 갈아탄다. 달리다가 느려지면 다시 찾는다(33차)
 class Own extends Link {
   make() { return new WebSocket(`${this.cfg.own.replace(/^http/, 'ws')}/${this.topic === 'rooms' ? 'list' : `room/${this.topic}`}`); }
   hello() { this.ready(); }
@@ -39,8 +49,18 @@ class Own extends Link {
   ping() { this.ws.send('p'); }
   pub(topic, data) { if (!this.up || this.ws.readyState !== 1) return; if (topic === 'rooms') (this.board ||= new Own(this.cfg, 'rooms', () => {})).note(dec.decode(data)); else this.ws.send(data); }
   note(t) { if (this.up && this.ws.readyState === 1) this.ws.send(t); else this.last = t; }
-  ready() { super.ready(); if (this.last) { this.ws.send(this.last); this.last = null; } }
-  close() { if (this.board) this.board.close(); super.close(); }
+  ready() { super.ready(); if (this.last) { this.ws.send(this.last); this.last = null; } if (this.topic !== 'rooms') { clearTimeout(this.look); this.look = setTimeout(() => this.scout(), 200); } }
+  knock() { return new Promise((ok) => { let w; try { w = this.make(); } catch (e) { ok([Infinity]); return; } const z = setTimeout(() => ok([Infinity, w]), 5000), end = (t) => { clearTimeout(z); ok([t, w]); }; w.binaryType = 'arraybuffer'; w.onopen = () => trip(w).then(end); w.onerror = w.onclose = () => end(Infinity); }); }
+  async scout(turn = 0) {
+    if (this.dead || !this.up) return; const cur = this.ws, [t0, ...L] = await Promise.all([trip(cur), this.knock(), this.knock(), this.knock()]), [t1, w] = L.sort((a, b) => a[0] - b[0])[0], same = !this.dead && this.up && this.ws === cur, take = same && t1 < t0 - 8 && w.readyState === 1;
+    for (const [, o] of L) if (o && !(take && o === w)) { o.onopen = o.onerror = o.onclose = null; o.close(); }
+    if (!same) return; if (take) this.swap(w); const t = this.trip = take ? t1 : t0;
+    this.look = setTimeout(() => (t > 70 && turn < 2 ? this.scout(turn + 1) : this.check()), t > 70 && turn < 2 ? 4000 : 20000);
+  }
+  async check() { if (this.dead || !this.up) return; const cur = this.ws, t = await trip(cur); if (this.dead || this.ws !== cur) return; if (t > this.trip * 1.4 + 15) this.scout(1); else this.look = setTimeout(() => this.check(), 20000); }
+  // 새 연결로 갈아탄다. 옛 연결로 오던 것도 0.4초 동안 마저 받는다(두 번 온 것은 번호와 시각으로 걸러진다)
+  swap(w) { const o = this.old = this.ws; o.onopen = o.onclose = null; clearInterval(this.beat); w.onopen = w.onerror = null; this.hold(w); super.ready(); setTimeout(() => { o.onmessage = null; o.close(); }, 400); }
+  close() { clearTimeout(this.look); if (this.old) this.old.onmessage = null; if (this.board) this.board.close(); super.close(); }
 }
 // 아주 작은 MQTT 3.1.1
 class Mqtt extends Link {

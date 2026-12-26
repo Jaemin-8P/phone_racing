@@ -112,11 +112,12 @@ export class Smoke {
 
 // 주행 라인: 봇이 찾은 가장 빠른 길. 지금 속도로 그 지점에 가면 괜찮은지 색으로(초록 밟기 · 노랑 준비 · 빨강 브레이크)
 export class RaceLine {
-  constructor(scene, track, line) {
-    const N = track.N, S = track.samples, pos = new Float32Array(N * 6), idx = new Uint32Array(N * 6), w = 0.24;
+  // wide(i): 핸들을 끝까지(Shift) 꺾거나 드리프트해야 도는 곳은 굵게 그린다(34차)
+  constructor(scene, track, line, wide) {
+    const N = track.N, S = track.samples, pos = new Float32Array(N * 6), idx = new Uint32Array(N * 6), W = new Float32Array(N).fill(0.22); if (wide) { for (let i = 0; i < N; i++) if (wide(i)) W[i] = 0.46; for (let q = 0; q < 3; q++) { const c = Float32Array.from(W); for (let i = 0; i < N; i++) W[i] = (c[track.ix(i - 1)] + c[i] * 2 + c[track.ix(i + 1)]) / 4; } }
     this.N = N; this.line = line; this.t = track; this.col = new Float32Array(N * 8);
     for (let i = 0; i < N; i++) {
-      const nx = -Math.sin(line.h[i]) * w, ny = Math.cos(line.h[i]) * w, z = roadZ(S[i], line.off[i]) + 0.045, j = track.ix(i + 1);
+      const w = W[i], nx = -Math.sin(line.h[i]) * w, ny = Math.cos(line.h[i]) * w, z = roadZ(S[i], line.off[i]) + 0.045, j = track.ix(i + 1);
       pos.set([line.x[i] + nx, z, -(line.y[i] + ny), line.x[i] - nx, z, -(line.y[i] - ny)], i * 6);
       idx.set([i * 2, i * 2 + 1, j * 2, i * 2 + 1, j * 2 + 1, j * 2], i * 6);
     }
@@ -135,7 +136,7 @@ export class RaceLine {
     let d = 0; const far = Math.min(N - 2, Math.round(Math.max(60, v * 3.2) / this.t.spacing));
     for (let n = 1; n < far; n++) {
       const i = this.t.ix(idx + n); if (this.t.open && idx + n >= N) break; d += line.len[this.t.ix(i - 1)];
-      const need = (v * v - plan.v[i] * plan.v[i]) / (2 * brake * Math.max(2, d - 2)), r = Math.min(1, Math.max(0, need));
+      const need = (v * v - plan.v[i] * plan.v[i]) / (2 * Math.max(3, brake + 9.81 * this.t.samples[i].sl) * Math.max(2, d - 2 - v * 0.1)), r = Math.min(1, Math.max(0, need));      // 1 = 지금 끝까지 밟아야 그 자리를 돌 수 있다(반응하는 0.1초를 뺀 거리로)
       const a = (mode === 'full' ? 0.5 + r * 0.35 : Math.min(0.85, r * 1.6)) * Math.min(1, n / 4) * Math.min(1, (far - n) / 10);
       const R = r < 0.5 ? r * 2 : 1, G = r < 0.5 ? 0.85 : 0.85 * (1 - (r - 0.5) * 1.9);
       for (const k of [0, 4]) { col[i * 8 + k] = 0.1 + R * 0.9; col[i * 8 + k + 1] = Math.max(0.08, G); col[i * 8 + k + 2] = 0.18; col[i * 8 + k + 3] = a; }

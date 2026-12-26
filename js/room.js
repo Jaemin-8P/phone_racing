@@ -3,10 +3,11 @@
 import { CARS } from './data/cars.js';
 import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
-import { STYLES, crew } from './bot.js';
+import { LAPS } from './data/stats.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 33, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 34, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
+const LONG = NF * 48;                                                                      // 한 번에 받는 가장 긴 위치 묶음(차 8대 + 밀었다는 소식 + 고속도로의 다른 차들)
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
 const fair = (a, id) => { for (let i = NF; i < a.length; i += NF) if (a[i] !== -1 || a[i + 2] !== id) return false; return true; };
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
@@ -16,7 +17,7 @@ const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) ? clamp
 const NONE = new Float32Array(0), noDirect = () => typeof Peer === 'undefined' || window.PR_NODIRECT || new URLSearchParams(location.search).has('relay');      // 주소 끝에 ?relay를 붙이면 중계 서버만 쓴다(시험용)
 const DEF = { map: 'practice', laps: 3, wx: 'real', time: 'real', hits: true, cls: 'all', bots: 0, level: 1, pub: true, rules: [] };
 // 룰(33차): 방장이 대기실에서 고른다. 벌칙은 결승 기록에 더하는 초. 심판은 race.js의 Judge
-export const RULES = { off: { name: '트랙 이탈', note: '네 바퀴가 다 나가면 경고, 3번 넘으면 나갈 때마다 5초' }, back: { name: 'R 누르기', note: '길로 되돌아올 때마다 5초' }, ram: { name: '세게 박기', note: '박은 쪽에 5초, 아주 세게 박으면 10초' } };
+export const RULES = { off: { name: '트랙 이탈', note: '네 바퀴가 다 나가면 경고, 3번 넘으면 나갈 때마다 5초' }, back: { name: 'R 누르기', note: '길로 되돌아올 때마다 5초' }, ram: { name: '세게 박기', note: '부딪히게 만든 쪽에 5초, 아주 세면 10초. 뒤에서 박으면 뒤차, 갑자기 앞으로 끼어들거나 옆으로 파고들면 그 차, 곧은 길에서 급정거하면 앞차. 살짝 닿은 건 괜찮아요' } };
 
 export class Room {
   // on: { room(state), go(cfg), light({ at, go }), res(list, end), state(id, 위치), hit(밀린 정도), gone(id), closed(글), note(글), ranks(목록) }
@@ -100,27 +101,28 @@ export class Room {
   direct(a, but) { for (const o of this.conns.values()) if (o !== but && !o.relay && o.pid !== undefined) this.toss(o, a); }
   spread(a) {
     if (this.relay) for (const bus of this.relay.buses) {
-      if (!bus.free || !this.relay.used(bus)) continue; const L = a.length ? [a] : []; for (const [id, q] of this.pool) if (bus.sent.get(id) !== q.a[1] && !(q.c.relay && q.c.hears(bus, 3000))) L.push(q.a); if (!L.length) continue;
-      const out = new Float32Array(L.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of L) { out.set(x, o); o += x.length; } if (bus.cast(0, out)) for (const x of L) bus.sent.set(x[0], x[1]);
+      if (!bus.free || !this.relay.used(bus)) continue; const L = a.length ? [a] : [], x = a.length && this.extra ? this.extra(bus) : null; if (x) L.push(x); for (const [id, q] of this.pool) if (bus.sent.get(id) !== q.a[1] && !(q.c.relay && q.c.hears(bus, 3000))) L.push(q.a); if (!L.length) continue;
+      const out = new Float32Array(L.reduce((n, x) => n + x.length, 0)); let o = 0; for (const x of L) { out.set(x, o); o += x.length; } if (bus.cast(0, out)) for (const x of L) if (x[0] >= 0) bus.sent.set(x[0], x[1]);
     }
   }
   keep(id, a, c) { if (!this.relay) return; this.pool.set(id, { a: a.slice(), c }); if (performance.now() - this.moveAt > 100) this.spread(NONE); }      // 방장이 달리지 않을 때도 올려 준다
   // 같은 소식이 두 길로 오거나 순서가 바뀌어 오면 늦게 온 것은 버린다(시각은 경기 시계, 1000초마다 처음으로 돌아간다)
   fresh(id, t) { const p = this.times.get(id); if (p !== undefined && t <= p && p - t < 300) return false; this.times.set(id, t); return true; }
   move(c, a) {
-    if (a.length % NF || a.length > NF * 16) return;
+    if (a.length % NF || a.length > LONG) return;
     if (this.isHost) { const p = c.pid; if (p === undefined || !a.length || !fair(a, p)) return; a[0] = p; this.direct(a, c); this.keep(p, a, c); }
     this.show(a);
   }
   // 중계 서버에서 들은 위치. from: 보낸 사람 번호(0 = 방장)
   heard(from, a) {
-    if (!this.state || a.length % NF || a.length > NF * 16) return;
+    if (!this.state || a.length % NF || a.length > LONG) return;
     if (this.isHost) { const c = this.conns.get(from); if (!c || !c.relay || !a.length || !fair(a, from)) return; c.last = performance.now(); a[0] = from; const p = this.times.get(from); if (p !== undefined && a[1] <= p && p - a[1] < 300) return; this.direct(a); this.keep(from, a, c); }
     else if (!this.host) return; else if (from === 0) this.host.last = performance.now(); else if (from === this.id || a[0] !== from || !fair(a, from)) return;
     this.show(a);
   }
-  show(a) { for (let i = 0; i < a.length; i += NF) if (a[i] === -1) this.on.hit(a.subarray(i, i + NF)); for (let i = 0; i < a.length; i += NF) { const id = a[i]; if (id >= 0 && id !== this.id && this.fresh(id, a[i + 1])) this.on.state(id, a.subarray(i, i + NF)); } }      // 밀렸다는 소식을 먼저, 그다음 위치
-  sendMove(a) { this.moveAt = performance.now(); if (this.isHost) { this.direct(a); this.spread(a); } else if (this.host) { if (this.host.relay) this.host.cast(this.id, a); else this.toss(this.host, a); } }
+  show(a) { for (let i = 0; i < a.length; i += NF) if (a[i] === -1) this.on.hit(a.subarray(i, i + NF)); else if (a[i] === -2) this.on.cars(a.subarray(i, i + NF)); for (let i = 0; i < a.length; i += NF) { const id = a[i]; if (id >= 0 && id !== this.id && this.fresh(id, a[i + 1])) this.on.state(id, a.subarray(i, i + NF)); } }      // 밀렸다는 소식을 먼저, 그다음 위치. -2로 시작하면 고속도로의 다른 차들(방장만 보낸다)
+  // extra(길): 그 길로 같이 보낼 것(고속도로의 다른 차들). 경기가 정한다
+  sendMove(a) { this.moveAt = performance.now(); if (this.isHost) { const x = this.extra && [...this.conns.values()].some((c) => !c.relay && c.pid !== undefined) ? this.extra('direct') : null; if (x) { const b = new Float32Array(a.length + x.length); b.set(a); b.set(x, a.length); this.direct(b); } else this.direct(a); this.spread(a); } else if (this.host) { if (this.host.relay) this.host.cast(this.id, a); else this.toss(this.host, a); } }
 
   // ── 방장: 손님 맞이
   welcome(c) {
@@ -162,11 +164,11 @@ export class Room {
   // ── 경기
   start() {
     const S = this.state; if (!this.isHost || S.phase !== 'lobby') return; const rank = (id) => { const i = this.lastOrder.indexOf(id); return i < 0 ? 50 + id : i; };
-    const cars = S.players.map((p) => ({ id: p.id, name: p.name, car: p.car, mode: p.mode, color: p.color })), used = cars.map((c) => c.color), pool = Object.keys(CARS).filter((k) => CARS[k].cls === (S.cls === 'all' ? CARS[this.me.car].cls : S.cls)), n = Math.min(S.bots, MAX - cars.length), who = crew(MAPS[S.map], n), at = Math.floor(Math.random() * pool.length), rwd = pool.filter((k) => CARS[k].driven === 'rear'), pick = (w, i) => (w === 'drift' && rwd.length ? rwd[at % rwd.length] : pool[(i + at) % pool.length]);      // 드리프터는 뒷바퀴로 달리는 차
-    for (let i = 0; i < n; i++) { let color = 0; while (used.includes(color)) color++; used.push(color); cars.push({ id: 101 + i, name: `${STYLES[who[i]].name}`, style: who[i], car: pick(who[i], i), mode: who[i] === 'drift' ? 'drift' : 'grip', color, bot: true, use: [0.62, 0.71, 0.81][S.level] + (Math.random() - 0.5) * 0.05 }); }
+    const cars = S.players.map((p) => ({ id: p.id, name: p.name, car: p.car, mode: p.mode, color: p.color })), used = cars.map((c) => c.color), pool = Object.keys(CARS).filter((k) => CARS[k].cls === (S.cls === 'all' ? CARS[this.me.car].cls : S.cls)), n = Math.min(S.bots, MAX - cars.length), at = Math.floor(Math.random() * pool.length), best = [...pool].sort((a, b) => (LAPS[a]?.[S.map] ?? 1e9) - (LAPS[b]?.[S.map] ?? 1e9)), pick = (i) => (S.level === 2 ? best[[0, 1, 0, 2, 1, 0, 1][i] % best.length] : pool[(i + at) % pool.length]);      // 고수는 이 맵에서 빠른 차를 고르고, 나머지는 아무 차나
+    for (let i = 0; i < n; i++) { let color = 0; while (used.includes(color)) color++; used.push(color); cars.push({ id: 101 + i, name: `봇 ${i + 1}`, level: S.level, car: pick(i), mode: 'grip', color, bot: true }); }
     cars.sort((a, b) => rank(a.id) - rank(b.id)); const seen = new Set(); for (const c of [...cars].sort((a, b) => !!a.bot - !!b.bot)) { c.paint = seen.has(c.car); seen.add(c.car); }      // 같은 차를 고른 사람이 있으면 뒤 사람은 자기 색으로 칠한다(봇보다 사람이 먼저)
     S.phase = 'race'; S.n++; for (const p of S.players) p.in = true; this.loaded = new Set(); this.results = []; this.racers = new Set(cars.map((c) => c.id)); this.lit = false; this.since = performance.now(); this.firstFin = this.allIn = 0; this.ended = false;
-    const cfg = { n: S.n, map: S.map, laps: S.laps, wx: S.wx, time: S.time, hits: S.hits, rules: S.rules, cars }; this.pool.clear(); this.times.clear(); this.sync(); this.all({ t: 'go', cfg }); this.on.go(cfg);
+    const cfg = { n: S.n, map: S.map, laps: S.laps, wx: S.wx, time: S.time, hits: S.hits, rules: S.rules, seed: Math.floor(Math.random() * 1e6), cars }; this.pool.clear(); this.times.clear(); this.sync(); this.all({ t: 'go', cfg }); this.on.go(cfg);
   }
   ready() { if (this.isHost) { this.loaded.add(0); this.check(); } else this.host.send({ t: 'loaded' }); }
   // 모두 맵을 다 불러왔으면 신호를 보낸다(한 명이 너무 느리면 60초까지만 기다린다)

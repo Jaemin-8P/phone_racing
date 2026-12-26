@@ -22,7 +22,7 @@ export default {
 export class Room extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.last = new Map(); ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('p', 'P')); }      // 살아 있는지 묻는 'p'에는 깨어나지 않고 저절로 대답한다
   async fetch(req) {
-    const list = new URL(req.url).pathname === '/list'; if (this.ctx.getWebSockets().length >= (list ? 200 : 24)) return new Response('자리가 없어요', { status: 503 });
+    const list = new URL(req.url).pathname === '/list'; if (this.ctx.getWebSockets().length >= (list ? 200 : 40)) return new Response('자리가 없어요', { status: 503 });
     const { 0: a, 1: b } = new WebSocketPair(); this.ctx.acceptWebSocket(b, [list ? 'list' : 'room']); if (list) for (const [m, t] of this.last.values()) if (Date.now() - t < 9000) b.send(m); return new Response(null, { status: 101, webSocket: a });
   }
   webSocketMessage(ws, m) {
