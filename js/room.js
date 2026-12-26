@@ -5,7 +5,7 @@ import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
 import { LAPS } from './data/stats.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 35, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 36, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
 const LONG = NF * 48;                                                                      // 한 번에 받는 가장 긴 위치 묶음(차 8대 + 밀었다는 소식 + 고속도로의 다른 차들)
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
@@ -17,7 +17,7 @@ const num = (v, a, b, d) => (typeof v === 'number' && Number.isFinite(v) ? clamp
 const NONE = new Float32Array(0), noDirect = () => typeof Peer === 'undefined' || window.PR_NODIRECT || new URLSearchParams(location.search).has('relay');      // 주소 끝에 ?relay를 붙이면 중계 서버만 쓴다(시험용)
 const DEF = { map: 'practice', laps: 3, wx: 'real', time: 'real', hits: true, cls: 'all', bots: 0, level: 1, pub: true, rules: [] };
 // 룰(33차): 방장이 대기실에서 고른다. 벌칙은 결승 기록에 더하는 초. 심판은 race.js의 Judge
-export const RULES = { off: { name: '트랙 이탈', note: '네 바퀴가 다 나가면 경고, 3번 넘으면 나갈 때마다 5초' }, back: { name: 'R 누르기', note: '길로 되돌아올 때마다 5초' }, ram: { name: '세게 박기', note: '부딪히게 만든 쪽에 5초, 아주 세면 10초. 뒤에서 박으면 뒤차(앞차가 급정거해도), 갑자기 앞으로 끼어들거나 옆으로 파고들면 그 차. 살짝 닿은 건 괜찮아요' } };
+export const RULES = { off: { name: '트랙 이탈', note: '네 바퀴가 다 나가면 경고. 3번 봐주고 4번째에 1초, 그다음 또 3번 봐줘요' }, back: { name: 'R 누르기', note: '길로 되돌아올 때마다 1초' }, ram: { name: '세게 박기', note: '부딪히게 만든 쪽에 1초, 아주 세면 2초. 뒤에서 박으면 뒤차(앞차가 급정거해도), 갑자기 앞으로 끼어들거나 옆으로 파고들면 그 차. 살짝 닿은 건 괜찮아요' } };
 
 export class Room {
   // on: { room(state), go(cfg), light({ at, go }), res(list, end), state(id, 위치), hit(밀린 정도), gone(id), closed(글), note(글), ranks(목록) }

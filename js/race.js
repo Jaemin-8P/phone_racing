@@ -31,15 +31,15 @@ export class Judge {
   constructor(rules, track, mine, say) { this.on = new Set(rules || []); this.any = this.on.size > 0; this.track = track; this.mine = mine; this.say = say; this.log = new Map(); this.last = new Map(); this.past = new Map(); this.line = null; }
   of(id) { let c = this.log.get(id); if (!c) this.log.set(id, (c = { pen: 0, warn: 0, why: 0, how: 0, out: 0, inn: 0, hurt: -99, away: false })); return c; }
   add(id, sec, why, how = 0) { const c = this.of(id); c.pen = Math.min(250, c.pen + sec); c.why = why; c.how = how; this.say(id, `+${sec}초`, WHY[why], true, how); }
-  // 트랙 이탈: 네 바퀴가 모두 흰 선 밖으로 0.3초 넘게 나가면 한 번. 남에게 밀린 뒤 3초 안에 나간 것은 세지 않는다. 0.5초 넘게 돌아와 있어야 다음을 센다
+  // 트랙 이탈: 네 바퀴가 모두 흰 선 밖으로 0.3초 넘게 나가면 한 번. 남에게 밀린 뒤 3초 안에 나간 것은 세지 않는다. 0.5초 넘게 돌아와 있어야 다음을 센다. 세 번은 경고, 네 번째에 1초, 그다음은 다시 세 번부터(36차)
   limits(id, dt, car, idx, now) {
     if (!this.on.has('off')) return; const c = this.of(id), t = this.track, hw = t.samples[idx].hw, p = car.p, C = Math.cos(car.psi), S = Math.sin(car.psi); let m = 1e9;
     for (const [x, y] of [[car.a, p.trackF / 2], [car.a, -p.trackF / 2], [-car.b, p.trackR / 2], [-car.b, -p.trackR / 2]]) m = Math.min(m, Math.abs(t.lateral(idx, car.x + x * C - y * S, car.y + x * S + y * C)));
-    if (m > hw + 0.05 && car.speed > 6) { c.out += dt; c.inn = 0; if (c.out < 0.3 || c.away) return; c.away = true; if (now - c.hurt < 3) this.say(id, '밀려서 나간 건 빼요', '', false); else if (++c.warn > FREE) this.add(id, 5, 1); else this.say(id, `경고 ${c.warn}/${FREE}`, WHY[1], false); }
+    if (m > hw + 0.05 && car.speed > 6) { c.out += dt; c.inn = 0; if (c.out < 0.3 || c.away) return; c.away = true; if (now - c.hurt < 3) this.say(id, '밀려서 나간 건 빼요', '', false); else if (++c.warn > FREE) { c.warn = 0; this.add(id, 1, 1); } else this.say(id, `경고 ${c.warn}/${FREE}`, WHY[1], false); }
     else if (m <= hw) { c.out = 0; c.inn += dt; if (c.inn > 0.5) c.away = false; }
   }
   // R로 되돌아옴. 남에게 박힌 뒤 6초 안이면 봐준다
-  back(id, now) { if (!this.on.has('back')) return; if (now - this.of(id).hurt < 6) this.say(id, '박혀서 누른 R은 빼요', '', false); else this.add(id, 5, 2); }
+  back(id, now) { if (!this.on.has('back')) return; if (now - this.of(id).hurt < 6) this.say(id, '박혀서 누른 R은 빼요', '', false); else this.add(id, 1, 2); }
   // 달리는 모든 차가 최근 1.3초 동안 옆으로 어디에 있었는지 적어 둔다. 갑자기 옮겨진 차(R 등)는 새로 적는다
   see(id, now, idx, lat) { let H = this.past.get(id); if (!H) this.past.set(id, (H = [])); const p = H[H.length - 1]; if (p && (now - p.t > 0.5 || Math.abs(lat - p.lat) > 2.5 || (Math.abs(idx - p.idx) > 14 && Math.abs(idx - p.idx) < this.track.N - 14))) H.length = 0; H.push({ t: now, idx, lat }); while (H.length > 2 && H[1].t < now - 1.3) H.shift(); }
   // T초 전 모습. 그만큼 오래된 기록이 없으면 있는 것 가운데 가장 오래된 것
@@ -51,7 +51,7 @@ export class Judge {
   crash(a, b, nx, ny, idx, now) {
     if (!this.any) return; const c = -((a.vx - b.vx) * nx + (a.vy - b.vy) * ny); if (c < 2) return; const key = a.id < b.id ? `${a.id}|${b.id}` : `${b.id}|${a.id}`, was = this.last.get(key) ?? -99; this.last.set(key, now); if (now - was < 3) return;
     const [bad, how] = this.blame(a, b, nx, ny, idx, now), hard = c >= 4 && this.on.has('ram'); if (!bad) { if (hard) for (const q of [a, b]) this.say(q.id, '벌칙 없음', '둘이 같이 다가갔어요', false); return; }
-    this.of((bad === a ? b : a).id).hurt = now; if (hard && this.mine(bad.id)) this.add(bad.id, c >= 11 ? 10 : 5, 3, how);
+    this.of((bad === a ? b : a).id).hurt = now; if (hard && this.mine(bad.id)) this.add(bad.id, c >= 11 ? 2 : 1, 3, how);
   }
   // 돌려주는 값: [잘못한 차, 까닭(HOW 번호)]. 가리기 어려우면 [null, 0]
   blame(a, b, nx, ny, idx, now) {

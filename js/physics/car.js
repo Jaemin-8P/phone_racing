@@ -62,7 +62,7 @@ export class Car {
     this.gear = 1; this.dir = 1;         // dir: 1 전진, -1 후진
     this.rpm = this.p.idleRpm;
     this.shiftTimer = 0; this.shiftCooldown = 0; this.reverseTimer = 0;
-    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.letGoTimer = 0; this.vHold = null; this.holdOver = 0;
+    this.tcsCut = 1; this.tcsActive = false; this.absActive = false; this.driftCut = 1; this.driftActive = false; this.driftLatched = false; this.latchTimer = 0; this.letGoTimer = 0; this.vHold = null; this.holdOver = 0; this.hotF = 0;
     this.delta = 0; this.counter = 0; this.wantF = 0; this.handsOffT = 0; this.hbRecent = 0; this.liftT = 0; this.escPrev = 0; this.escRate = 0;
     this.latchK = 0; this.turnA = 0;                      // 드리프트 세팅이 들어온 정도(0~1), 회전 보조로 더해진 옆 가속도(m/s²)
     this.nose = 0; this.noseT = 0; this.latchAge = 0; this.flatT = 0; this.endT = 0; this.hbHold = 0; this.exitT = 9; this.linking = false; this.bendT = 0; this.bendS = 0;   // 드리프트 각도 조절(22차): nose = 차 머리가 가는 방향에서 왼쪽으로 돌아간 각(rad)
@@ -590,7 +590,7 @@ export class Car {
       const f = assists.follow;
       if (f && slide > 0) {                                                                    // 핸들을 놓고 차가 펴지는 동안에도 붙잡는다. 안 그러면 돌아간 차 머리 쪽으로 끌려가 출구 안쪽 벽에 닿는다
         const need = hold ? -1e9 : speed * speed * f.k * side * (0.8 + 0.4 * Math.abs(want)), have = pathK * side / speed + drift * going;
-        if (need > have) drift += Math.min(need - have, assists.driftMore ?? 16) * slide;
+        if (need > have) drift += Math.min(need - have, (assists.driftMore ?? 16) + 16 * clamp(this.hotF / 6, 0, 1)) * slide;
         // 32차: 큰 각도(Shift)로 미끄러지면 반경 5m로 말려 들어가 U턴 안쪽 벽을 박았다. 차 머리의 각도는 그대로 두고, 가는 길만 길이 굽은 만큼으로 붙잡는다. 많이 꺾을수록 더 안쪽 라인을 탄다
         // 곧은 길이나, 사이드를 계속 당길 때(제자리 돌기)는 자유롭게 둔다
         const deep = clamp((Math.abs(want) - 0.55) / 0.4, 0, 1), kT = Math.max(-1 / 60, (f.k + ((f.kIn ?? f.k) - f.k) * deep) * side), long = this.hbHold > 0.7, by = clamp((assists.bend ?? 0) * side * 150 - 0.6, 0, 1);
@@ -653,9 +653,11 @@ export class Car {
       }
     }
     // 큰 각도로 미끄러지면 타이어가 차를 세우듯 붙잡는다. 악셀을 밟고 있으면 속도가 한꺼번에 빠지지 않게 손실에 한도를 둔다
-    if (!hb && (inp.brake || 0) < 0.1 && inp.throttle > 0.1 && v0 > 5) {
-      const now = Math.hypot(this.vx, this.vy), loss = (v0 - now) / dt, lim = 0.5 + 1.2 * clamp((Ba - 0.6) / 0.6, 0, 1) + (1 - inp.throttle) * 6;
-      if (loss > lim && now > 1) { const f = (v0 - lim * dt) / now; this.vx += this.vx * (f - 1) * k; this.vy += this.vy * (f - 1) * k; }
+    // 36차: 단, 앞 코너를 돌기에 너무 빠르면(hot) 옆으로 미끄러지는 타이어가 그만큼 속도를 깎는다. 그전에는 드리프트 중에 속도가 거의 안 줄어서, 시속 110을 넘기면 바깥 벽까지 그대로 갔다
+    const f = assists.follow; this.hotF += ((on && f && f.hot || 0) - this.hotF) * Math.min(1, dt * 15); const hot = Math.min(14, this.hotF) * clamp((Ba - 0.15) / 0.3, 0, 1) * Math.min(1, this.surfMu * this.looseMu);
+    if (v0 > 5) {
+      const now = Math.hypot(this.vx, this.vy), loss = (v0 - now) / dt, lim = !hb && (inp.brake || 0) < 0.1 && inp.throttle > 0.1 ? Math.max(hot, 0.5 + 1.2 * clamp((Ba - 0.6) / 0.6, 0, 1) + (1 - inp.throttle) * 6) : 1e9, goal = Math.min(lim, Math.max(loss, hot - 12 * clamp(1 - hot / 2, 0, 1)));
+      if (goal !== loss && now > 1) { const q = (v0 - goal * dt) / now; this.vx += this.vx * (q - 1) * k; this.vy += this.vy * (q - 1) * k; }
     }
   }
 
