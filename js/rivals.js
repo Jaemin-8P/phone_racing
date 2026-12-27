@@ -23,7 +23,7 @@ function liveFor(car, p, B, paint) { const k = `${car}|${paint ?? ''}`; if (!liv
 function nameTag(name, color) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), F = '700 34px Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif'; g.font = F; const w = Math.ceil(g.measureText(name).width) + 46; c.width = w; c.height = 56; g.font = F;
   g.fillStyle = 'rgba(12,14,20,0.72)'; g.beginPath(); g.roundRect(0, 4, w, 48, 12); g.fill(); g.fillStyle = color; g.beginPath(); g.roundRect(10, 16, 10, 24, 5); g.fill(); g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(name, 30, 29);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.scale.set(0.041 * w / 56, 0.041, 1); s.center.set(0.5, 0); s.renderOrder = 9; s.layers.set(2); return s;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, sizeAttenuation: false, toneMapped: false, fog: false })); s.scale.set(0.041 * w / 56, 0.041, 1); s.userData.w = 0.041 * w / 56; s.center.set(0.5, 0); s.renderOrder = 9; s.layers.set(2); return s;
 }
 
 export class Rival {
@@ -101,7 +101,7 @@ export class Rivals {
   get list() { return [...this.map.values()]; }
   push(id, s, now) { const r = this.map.get(id); if (r) r.push(s, now); }
   update(now, dt, camera) {
-    this.now = now; const L = this.list; for (const r of L) { r.update(now, dt, this.track, this.night); r.d = r.shown ? camera.position.distanceTo(r.group.position) : 1e9; r.tag.material.opacity = clamp(1.3 - r.d / 420, 0.35, 1) * (r.d < 4 ? 0 : 1); }
+    this.now = now; const L = this.list, tk = camera.fov < 45 ? 0.56 : 1; for (const r of L) { if (r.tag.scale.y !== 0.041 * tk) r.tag.scale.set(r.tag.userData.w * tk, 0.041 * tk, 1); r.update(now, dt, this.track, this.night); r.d = r.shown ? camera.position.distanceTo(r.group.position) : 1e9; r.tag.material.opacity = clamp(1.3 - r.d / 420, 0.35, 1) * (r.d < 4 ? 0 : 1); }
     L.sort((a, b) => a.d - b.d).forEach((r, i) => r.lod(i < 2 && r.d < (r.isNear ? NEAR + 3 : NEAR)));
   }
   // 이 컴퓨터에서 달리는 차(내 차 또는 봇)가 다른 차들과 부딪혔는지. id, slot: 이 차의 번호와 출발 칸, ahead: 이번 화면에서 몇 초 나아간 때인지. 부딪히면 양쪽 다 그 자리에서 밀린다

@@ -10,7 +10,10 @@ import { LIMITS } from './data/stats.js';
 
 const SWAY = 0.35;      // 옆으로 비킬 때 쓰는 가속도: 타이어가 버티는 한계의 35%까지. 시속 200에서 이보다 급하게 꺾으면 차가 휘청거려서 시속 30~80을 잃는다(34차에 재 봄)
 const G = 9.81, ZERO = new Float64Array(1);
-const STEP = 1 / 1000, ZR = 34, ZK = 0.56, ZON = 20;      // 드리프트: 이 반경(m)보다 급한 코너에서만, 그 코너를 얼마나 덜 굽은 것으로 보고 빠르기를 정할지(드리프트가 안쪽으로 훨씬 잘 돈다), 옆으로 이만큼(m/s²) 버텨야 하는 자리부터 건다
+const STEP = 1 / 1000;
+// 드리프트로 도는 코너(37차에 사람처럼 과감하게): 반경 r(m)보다 급하게 ang(rad) 넘게 꺾이는 곳. A: 미끄러지며 안쪽으로 휘는 세기(m/s²), W: 앞뒤 이만큼(m)의 평균 굽음으로 빠르기를 정한다(짧은 코너는 길을 넓게 써서 잘라 가고, 긴 유턴은 그럴 수 없다), max: 이 속도(m/s)까지만, on: 옆으로 이만큼(m/s²) 버텨야 하는 자리부터 건다
+// link: 드리프트 코너에서 gap(m) 안에 반대로 굽는 곳. 조금 완만해도(반경 r, 각 ang) 미끄러진 채로 이어서 돈다. left: 앞 코너가 이만큼(rad) 남았을 때부터, look: 몇 초 앞에 있는 코너까지 이을지
+const DR = { r: 70, ang: 0.6, A: 54, W: 16, max: 60, on: 20, link: { r: 90, ang: 0.25, gap: 45, left: 0.15, look: 0.4 } };
 const FLAT = { mu: 1, roll: 1, name: 'asphalt' };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
@@ -116,11 +119,14 @@ export function speedPlan(track, line, env, p, use = 0.95, ub = Math.min(0.97, u
   return { v, top, a, time: T };
 }
 
-// 드리프트로 도는 속도 계획(34차). 라인이 반경 34m보다 급하게 50° 넘게 꺾이는 곳은 미끄러지며 돈다. 이 게임의 드리프트는 안쪽으로 훨씬 잘 파고들어서, 급한 코너는 그립보다 30%쯤 빨리 돈다(산길 한 판에 5~9% 빠름)
+// 드리프트로 도는 속도 계획(34차, 37차에 더 빠르게). 급한 코너는 미끄러지며 돈다. 이 게임의 드리프트는 안쪽으로 훨씬 잘 파고들어서, 급한 코너는 그립보다 훨씬 빨리 돈다
 // z: 자리마다 몇 번째 드리프트 구간인지(+ 왼쪽, − 오른쪽, 0 아님), peak: 그 구간의 가장 급한 굽음(1/m)
-export function driftPlan(track, L, env, p, use, ub) {
-  const N = track.N, K = L.k, z = new Int16Array(N), k2 = Float64Array.from(K), peak = [0]; let n = 0;
-  for (let i = 0; i < N; i++) { if (Math.abs(K[i]) < 1 / 100 || (track.open && i < 3)) continue; const g = Math.sign(K[i]); let j = i, a = 0, m = 0; while (j < N && K[j] * g > 1 / 100) { a += K[j] * g * L.len[j]; m = Math.max(m, K[j] * g); j++; } if (a > 0.87 && m > 1 / ZR) { n++; peak[n] = m; for (let q = i; q < j; q++) { z[q] = g * n; k2[q] = K[q] * ZK; } } i = j; }
+// real: 실제로 걸릴 시간을 어림할 때(37차). 달릴 때 쓰는 계획은 조금 빠르게 들어가 미끄러지며 줄이는 것이라 시간이 덜 나온다. 느릴 때는 덜 휘는 것까지 넣으면 실제와 2%쯤 차이로 맞는다
+export function driftPlan(track, L, env, p, use, ub, real = false) {
+  const N = track.N, K = L.k, z = new Int16Array(N), k2 = Float64Array.from(K), peak = [0], C = DR.link; let n = 0, side = 0, end = -1e9;      // side·end: 바로 앞 드리프트 코너의 방향과 끝난 자리
+  // 앞뒤 W(m)의 평균 굽음에서 드리프트로 낼 수 있는 빠르기를 구하고, 속도 계획이 그 빠르기를 내도록 굽음을 바꿔 적는다
+  const W = real ? 9 : DR.W, bent = (i, g) => { let a = 0, d = 0; for (const s of [1, -1]) for (let j = s > 0 ? i : track.ix(i - 1), e = 0; e < W; ) { a += K[j] * L.len[j]; e += L.len[j]; d += L.len[j]; const n = track.ix(j + s); if (n === j) break; j = n; } const k = Math.max(2e-3, a * g / d); let A = real ? 38 : DR.A; if (real) for (let n = 0; n < 6; n++) A = 22 + 16 * clamp((Math.sqrt(A / k) - 12) / 16, 0, 1); return g * env.lat(Math.min(75, Math.sqrt(A / k))) * k / A; };
+  for (let i = 0; i < N; i++) { if (Math.abs(K[i]) < 1 / 100 || (track.open && i < 3)) continue; const g = Math.sign(K[i]); let j = i, a = 0, m = 0; while (j < N && K[j] * g > 1 / 100) { a += K[j] * g * L.len[j]; m = Math.max(m, K[j] * g); j++; } const big = a > DR.ang && m > 1 / DR.r, link = !big && g === -side && (i - end) * track.spacing < C.gap && a > C.ang && m > 1 / C.r; if (big || link) { n++; peak[n] = m; for (let q = i; q < j; q++) { z[q] = g * n; k2[q] = bent(q, g); } side = g; end = j; } i = j; }
   return { z, peak, n, plan: speedPlan(track, { ...L, k: k2 }, env, p, use, ub) };
 }
 
@@ -143,7 +149,7 @@ export class Bot {
     this.i = best;
     const v = Math.max(car.speed, 2), dir = car.speed > 4 ? Math.atan2(car.vy, car.vx) : car.psi, h = line.h[best], at = (m) => { let j = best, a = 0; while (a < m) { a += Math.max(0.05, line.len[j]); const q = track.ix(j + 1); if (q === j) break; j = q; } return j; };
     // 핸들: 앞길이 휜 만큼 미리 꺾고, 라인에서 벗어난 거리와 방향을 되돌린다. way: 둘레 차를 피하는 운전자(Driver)가 정해 준 옆 자리
-    const e = this.e = -(car.x - line.x[best]) * Math.sin(h) + (car.y - line.y[best]) * Math.cos(h), eh = wrap(dir - h), kf = line.k[at(v * 0.13)], w = clamp(5.2 - v * 0.03, 3.2, 5);
+    const e = this.e = -(car.x - line.x[best]) * Math.sin(h) + (car.y - line.y[best]) * Math.cos(h), eh = wrap(dir - h), kf = line.k[at(v * 0.13)], w = Math.min(clamp(5.2 - v * 0.03, 3.2, 5), 1 + v * 0.4);      // w: 라인으로 돌아가는 급하기. 아주 느릴 때는 살살(37차: 출발하자마자 핸들을 끝까지 꺾었다)
     // 비켜 갈 자리는 지금·조금 뒤·그다음 세 곳에서 보고, 그 사이의 기울기와 휜 정도까지 미리 맞춘다(한 곳만 멀리 보면, 옆에 아직 차가 있는데 먼저 돌아온다)
     let goal = 0, tilt = 0, bow = 0; if (this.way) { const ds = Math.max(2, v * 0.16), y = [0, 1, 2].map((q) => { const n = at(v * 0.05 + ds * q); return this.way(n) - line.off[n]; }); goal = y[0]; { const m = Math.min(0.35, 8 / v); tilt = clamp((y[1] - y[0]) / ds + this.wayV / v, -m, m); } bow = clamp((y[2] - 2 * y[1] + y[0]) / (ds * ds), -8 / (v * v), 8 / (v * v)); }
     const kl = goal ? kf / Math.max(0.55, 1 - kf * goal) : kf, G = this.wall; let k = kl + bow - 1.7 * w / v * (Math.sin(eh) - tilt) - w * w / (v * v) * clamp(e - goal, -2.5, 2.5);
@@ -169,11 +175,11 @@ export class Bot {
 // ── 봇 실력(34차). 33차에는 봇마다 성격이 하나씩 정해져 있었다. 이제는 실력이 높을수록 그 작전들(안쪽 찌르기, 되받아치기, 막기, 속이기, 드리프트…)을 트랙과 상황에 맞게 골라 쓴다
 // use·ub: 옆으로 버티는 한계와 브레이크를 몇 %까지 쓰는지, react: 남의 움직임을 알아채는 데 걸리는 시간(초), gap: 지나갈 때 비우는 옆 간격(m), head: 앞차와 두는 시간 간격(초), wait: 출발 반응(초), quick: 옆으로 비키는 빠르기
 // sense: 코너마다 작전을 제대로 떠올릴 확률, dare: 앞차와 몇 초 차이까지 안쪽을 찌르는지, cross: 안쪽이 막히면 바깥으로 돌아 되받아치기, round: 빠른 코너에서 바깥으로 지나가기, hold: 뒤차가 붙으면 안쪽 지키기, feint: 반대쪽으로 속이기
-// burst: 앞차가 속도를 줄여 막을 때 옆으로 꺾으며 가속하기, give: 안쪽을 내줬을 때 물러나는 정도, drift: 급한 코너를 미끄러지며 돌 확률, yield: 빠른 차가 붙으면 비켜 준다, oops: 가끔 브레이크를 늦게 밟는다, view: 고속도로에서 몇 초 앞까지 보고 길을 고르는지, pass: 고속도로에서 옆 차보다 이만큼(m/s)까지만 빠르게 지나간다
+// burst: 앞차가 속도를 줄여 막을 때 옆으로 꺾으며 가속하기, give: 안쪽을 내줬을 때 물러나는 정도, drift: 급한 코너를 미끄러지며 돌 확률, slide: 미끄러지며 도는 맵에서는 힘을 이만큼만 쓴다(드리프트가 워낙 빨라서, 다 쓰면 사람이 따라갈 수 없다. 37차), yield: 빠른 차가 붙으면 비켜 준다, oops: 가끔 브레이크를 늦게 밟는다, view: 고속도로에서 몇 초 앞까지 보고 길을 고르는지, pass: 고속도로에서 옆 차보다 이만큼(m/s)까지만 빠르게 지나간다
 export const LEVELS = [
-  { name: '쉬움', note: '안전하게 달리고, 붙으면 비켜 줘요. 가끔 실수해요', view: 1.8, pass: 16, use: 0.55, ub: 0.53, react: 0.50, gap: 1.1, head: 0.50, wait: 0.45, quick: 0.8, give: 0.08, sense: 0.3, dare: 0.12, cross: 0, round: 0, hold: 0, feint: 0, burst: 0, drift: 0, yield: 1, oops: 1 },
-  { name: '보통', note: '추월하고 막기도 하지만 때를 놓칠 때가 있어요', view: 2.7, pass: 27, use: 0.74, ub: 0.72, react: 0.34, gap: 0.8, head: 0.32, wait: 0.28, quick: 1, give: 0.03, sense: 0.6, dare: 0.3, cross: 0.5, round: 1, hold: 0.5, feint: 0.25, burst: 0.5, drift: 0.5 },
-  { name: '고수', note: '한계까지 달리고, 상황에 맞는 작전을 골라 써요', view: 4.2, pass: 99, use: 0.955, ub: 0.95, react: 0.20, gap: 0.55, head: 0.20, wait: 0.14, quick: 1.4, give: 0, sense: 1, dare: 0.5, cross: 1, round: 1, hold: 1, feint: 0.6, burst: 1, drift: 1 },
+  { name: '쉬움', note: '안전하게 달리고, 붙으면 비켜 줘요. 가끔 실수해요', view: 1.8, pass: 16, use: 0.55, ub: 0.53, react: 0.50, gap: 1.1, head: 0.50, wait: 0.35, quick: 0.8, give: 0.08, sense: 0.3, dare: 0.12, cross: 0, round: 0, hold: 0, feint: 0, burst: 0, drift: 0, slide: 1, yield: 1, oops: 1 },
+  { name: '보통', note: '추월하고 막기도 하지만 때를 놓칠 때가 있어요', view: 2.7, pass: 27, use: 0.74, ub: 0.72, react: 0.34, gap: 0.8, head: 0.32, wait: 0.2, quick: 1, give: 0.03, sense: 0.6, dare: 0.3, cross: 0.5, round: 1, hold: 0.5, feint: 0.25, burst: 0.5, drift: 0.5, slide: 1 },
+  { name: '고수', note: '한계까지 달리고, 상황에 맞는 작전을 골라 써요', view: 4.2, pass: 99, use: 0.955, ub: 0.95, react: 0.20, gap: 0.55, head: 0.20, wait: 0.1, quick: 1.4, give: 0, sense: 1, dare: 0.5, cross: 1, round: 1, hold: 1, feint: 0.6, burst: 1, drift: 1, slide: 0.92 },
 ];
 // 슬립스트림(32차): 앞차 바로 뒤에서는 공기 저항이 준다. gap 앞차 뒤끝까지(m), side 옆으로 어긋난 거리(m), v 앞차 속도(m/s). 돌려주는 값: 줄어드는 비율(최대 0.35)
 export const towOf = (gap, side, v) => (gap > 42 || gap < -0.5 || v < 14 ? 0 : 0.35 * (1 - clamp(gap - 4, 0, 38) / 38) * clamp((2.3 - side) / 1.6, 0, 1) * clamp((v - 14) / 12, 0, 1));
@@ -184,19 +190,31 @@ export function slipstream(car, boxes) {
   return k;
 }
 
+// 드리프트로 도는 차인지: 사이드가 있고, F1 서킷을 달리는 서킷차가 아니다
+const slides = (p, track) => !!p.handbrake && p.cls !== 'formula' && !(p.cls === 'circuit' && track.def.cls === 'f1');
+// 봇 빠르기 맞추기(37차): 같은 난이도의 봇은 어떤 차를 타든, 드리프트를 하든 안 하든, ref 차로 달렸을 때와 한 바퀴 시간이 같아지게 쓰는 힘(use)을 정한다. 그전에는 차와 드리프트 때문에 한 바퀴에 7~18%까지 벌어졌다
+function match(track, line, envs, level, car, ref, drift) {
+  const key = `${level}|${car}|${ref}|${drift ? 1 : 0}`, M = (envs.match ||= {}); if (M[key]) return M[key]; const T = LEVELS[level];
+  const spec = (k) => (M[k] ||= applyTire({ ...CARS[k], tire: { ...CARS[k].tire } }, 'semi')), time = (k, u, dr) => { const id = `${k}|${u.toFixed(3)}|${dr ? 1 : 0}|${level}`, p = spec(k), e = (envs[k] ||= envelope(p)), ub = Math.min(0.97, T.ub * Math.sqrt(u / T.use)); if (M[id]) return M[id]; let plan = null, slow = 1; if (dr) { const d = driftPlan(track, line, e, p, u, ub, true); if (d.n) { plan = d.plan; slow = p.driven === 'all' ? 0.934 : 0.965; } } return (M[id] = (plan || speedPlan(track, line, e, p, u, ub)).time * slow); };      // slow: 어림한 시간에 견준 실제 시간(그립을 1로. 15개 맵·차에서 재 본 값, 네 바퀴 굴림이 조금 더 빠르다)
+  const can = slides(spec(ref), track), t = T.drift > 0 && can ? time(ref, T.use * T.slide, true) * T.drift + time(ref, T.use, false) * (1 - T.drift) : time(ref, T.use, false);      // 맞출 시간: 이 난이도로 모는 ref 차
+  let u = T.use * (drift ? T.slide : 1), a = 0.4, t0 = time(car, u, drift); for (let n = 0; n < 3 && Math.abs(t0 / t - 1) > 0.002; n++) { const v = clamp(u * (t0 / t) ** (1 / a), 0.4, 0.97); if (Math.abs(v - u) < 0.002) break; const t1 = time(car, v, drift); a = clamp(Math.log(t0 / t1) / Math.log(v / u), 0.12, 0.6); u = v; t0 = t1; }
+  return (M[key] = u);
+}
+
 export class Driver {
   // line: 레코드 라인. 혼자일 때는 가장 빠른 라인(own)으로 달리고, 추월하거나 막을 때는 안쪽(inside)·늦은 꼭짓점(late)·바깥(outside) 라인으로 갈아탄다
-  // info: { id, car, level 0~2, use(시험할 때만) }
+  // info: { id, car, level 0~2, ref 빠르기를 맞출 차(사람이 고른 차, 없으면 안 맞춤), use(시험할 때만) }
   constructor(info, track, line, envs) {
     const p = applyTire({ ...CARS[info.car], tire: { ...CARS[info.car].tire } }, 'semi'), T = this.T = { ...LEVELS[info.level ?? 2] }, env = (envs[info.car] ||= envelope(p)), r = () => Math.random() * 2 - 1; this.id = info.id; this.p = p; this.env = env; this.car = new Car(p); this.track = track; this.base = line; this.C = corners(track);
-    T.use = info.use ?? Math.min(0.97, T.use + 0.022 * r()); T.dare *= 1 + 0.2 * r(); T.react *= 1 + 0.12 * r(); this.use = T.use; this.ub = Math.min(0.97, T.ub);      // 같은 실력끼리도 조금씩 다르다
+    const lv = info.level ?? 2, can = slides(p, track); let dr = (info.drift ?? Math.random() < T.drift) && can; if (!dr && can && T.drift && info.drift === undefined && info.ref && match(track, line, envs, lv, info.car, info.ref, false) > 0.9) dr = true; this.drifts = dr;      // 그립으로는 한계까지 써야 따라갈 수 있는 맵이면 모두 드리프트로 돈다(37차)
+    T.use = info.use ?? Math.min(0.97, (info.ref ? match(track, line, envs, lv, info.car, info.ref, dr) : T.use * (dr ? T.slide : 1)) * (1 + (info.ref ? 0.012 : 0.023) * r())); T.dare *= 1 + 0.2 * r(); T.react *= 1 + 0.12 * r(); { const brk = (u) => Math.min(0.97, T.ub * (info.ref ? Math.sqrt(u / LEVELS[lv].use) : 1)), g = dr && info.ref ? Math.max(T.use, Math.min(match(track, line, envs, lv, info.car, info.ref, false), LEVELS[lv].use)) : T.use; this.uD = [T.use, brk(T.use)]; this.uG = [g, brk(g)]; [this.use, this.ub] = this.uD; }      // 같은 실력끼리도 조금씩 다르다
     this.L = { own: T.yield ? styleLine(track, line, 'outside') : line, inside: styleLine(track, line, 'inside'), late: styleLine(track, line, 'late'), outside: styleLine(track, line, 'outside') }; this.P = {}; this.D = {}; this.Z = {};
-    this.drifts = (info.drift ?? Math.random() < T.drift) && !!p.handbrake && p.cls !== 'formula' && !(p.cls === 'circuit' && track.def.cls === 'f1'); for (const k in this.L) { this.P[k] = speedPlan(track, this.L[k], env, p, T.use, this.ub); if (this.drifts) this.zones(k); } if (this.drifts && !this.Z.own.n) this.drifts = false;      // 드리프트가 더 빠른 급한 코너가 없는 맵에서는 그립으로만
+    for (const k in this.L) { this.P[k] = speedPlan(track, this.L[k], env, p, ...this.uG); if (this.drifts) this.zones(k); } if (this.drifts && !this.Z.own.n) this.drifts = false;      // 드리프트가 더 빠른 급한 코너가 없는 맵에서는 그립으로만
     this.key = 'own'; this.bot = new Bot(track, p, { use: T.use, line: this.L.own, env, plan: this.P.own });
-    this.wait = T.wait + Math.random() * 0.2; this.acc = 0; this.idx = 0; this.done = false; this.lapT = null; this.best = null; this.near = new Map(); this.seen = new Map(); this.side = []; this.ahead = []; this.behind = []; this.keep = []; this.bot.way = (j) => this.lane(j); this.t = 0; this.assist = this.drifts ? { ...makeAssists(true, p, { tires: 'semi' }), kickMax: 0 } : GRIP_ASSIST;      // kickMax 0: 악셀을 뗐다 밟는 것만으로는 드리프트가 안 걸리게(36차). 코너 도중에 저절로 걸리면 핸들을 놓고 똑바로 갔다
+    this.wait = T.wait + Math.random() * 0.1; this.acc = 0; this.idx = 0; this.done = false; this.lapT = null; this.best = null; this.near = new Map(); this.seen = new Map(); this.side = []; this.ahead = []; this.behind = []; this.keep = []; this.bot.way = (j) => this.lane(j); this.t = 0; this.assist = this.drifts ? { ...makeAssists(true, p, { tires: 'semi' }), kickMax: 0 } : GRIP_ASSIST;      // kickMax 0: 악셀을 뗐다 밟는 것만으로는 드리프트가 안 걸리게(36차). 코너 도중에 저절로 걸리면 핸들을 놓고 똑바로 갔다
     this.fb = {}; this.clear();
   }
-  clear() { this.goal = 0; this.shift = 0; this.sv = 0; this.stuck = 0; this.back = 0; this.hold = 0; this.home = 0; this.lane0 ??= null; this.homeT = 0; this.rest = 0; this.slip = 0; this.slipIn = 14 + Math.random() * 16; this.follow = 0; this.squeeze = 0; this.pull = 0; this.dr = null; this.pick = null; this.plan = null; this.planT = 0; this.drRest = 1; this.slideOn = this.drifts; this.tac = null; this.asked = null; this.fake = null; this.cn = -1; this.moved = null; this.movedT = 0; this.dice = [0, 0, 0, 0].map(Math.random); this.held = 0; this.car.tow = 0; this.near.clear(); this.seen.clear(); this.side.length = this.ahead.length = this.behind.length = this.keep.length = 0; this.inp = null; this.key = 'own'; this.bot.line = this.L.own; this.bot.plan = this.slideOn ? this.D.own : this.P.own; this.lows = new Map(); }
+  clear() { this.goal = 0; this.shift = 0; this.sv = 0; this.stuck = 0; this.back = 0; this.hold = 0; this.home = 0; this.lane0 ??= null; this.homeT = 0; this.rest = 0; this.slip = 0; this.slipIn = 14 + Math.random() * 16; this.follow = 0; this.squeeze = 0; this.pull = 0; this.dr = null; this.uturn = null; this.wrongT = 0; this.pick = null; this.plan = null; this.planT = 0; this.drRest = 1; this.slideOn = this.drifts; this.tac = null; this.asked = null; this.fake = null; this.cn = -1; this.moved = null; this.movedT = 0; this.dice = [0, 0, 0, 0].map(Math.random); this.held = 0; this.car.tow = 0; this.near.clear(); this.seen.clear(); this.side.length = this.ahead.length = this.behind.length = this.keep.length = 0; this.inp = null; this.key = 'own'; this.bot.line = this.L.own; this.bot.plan = this.slideOn ? this.D.own : this.P.own; [this.use, this.ub] = this.slideOn ? this.uD : this.uG; this.lows = new Map(); }
   place(s) { this.t = 0; this.lane0 = this.track.lateral(s.i, s.x, s.y); this.car.reset(s.x, s.y, s.psi); this.car.z = s.z; this.idx = this.bot.i = s.i; this.clear(); this.shift = this.goal = this.track.lateral(s.i, s.x, s.y) - this.bot.line.off[s.i]; }
   // 라인 갈아타기: 지금 있는 자리에서 새 라인으로 부드럽게 옮겨 간다(옆으로 벗어난 거리로 바꿔 적고, 그 거리를 천천히 없앤다)
   take(k) { if (this.key === k || this.dr) return; const i = this.idx, d = this.bot.line.off[i] - this.L[k].off[i]; this.shift += d; this.goal += d; this.key = k; this.bot.line = this.L[k]; this.bot.plan = this.slideOn ? this.D[k] : this.P[k]; }
@@ -216,7 +234,7 @@ export class Driver {
       let q = S[h], pos = h * sp + (o.x - q.x) * q.tx + (o.y - q.y) * q.ty, ds = rel(pos); if (ds < -45 || ds > reach) continue;
       let c = Math.min(1, Math.abs(Math.cos(o.psi) * q.tx + Math.sin(o.psi) * q.ty)), la = track.lateral(h, o.x, o.y), va = o.vx * q.tx + o.vy * q.ty, vl = o.vx * q.nx + o.vy * q.ny, X = o.x, Y = o.y, m = this.seen.get(o.id); if (!m || this.t - m.L[m.L.length - 1].t > 0.3) this.seen.set(o.id, (m = { wild: 0, a: 0, L: [] })); m.L.push({ t: this.t, pos, la, va, vl, c });
       { const R = T.react * (Math.abs(ds) < 8 ? 0.6 : 1); while (m.L.length > 1 && m.L[1].t <= this.t - R) m.L.shift(); const p = m.L[0], age = this.t - p.t; if (m.pt !== undefined && p.t > m.pt) m.a += (clamp((p.va - m.pv) / (p.t - m.pt), -26, 8) - m.a) * Math.min(1, (p.t - m.pt) * 9); m.pt = p.t; m.pv = p.va;
-        if (age > 0.02) { la = p.la + clamp(p.vl, -3.5, 3.5) * Math.min(age, 0.35); ({ va, vl, c } = p); pos = p.pos + va * age; if (m.a < -4 && va > 0) { const u = Math.min(age, va / -m.a); pos += 0.5 * m.a * u * u; va = Math.max(0, va + m.a * u); } const g = Math.round(pos / sp); h = track.open ? clamp(g, 0, N - 1) : track.ix(g); q = S[h]; ds = rel(pos); X = q.x + q.nx * la + q.tx * (pos - g * sp); Y = q.y + q.ny * la + q.ty * (pos - g * sp); } }
+        if (age > 0.02) { la = p.la + clamp(p.vl, -3.5, 3.5) * Math.min(age, 0.35); ({ va, vl, c } = p); pos = p.pos + va * age; if (m.a < -4 && va > 0) { const u = Math.min(age, va / -m.a); pos += 0.5 * m.a * u * u; va = Math.max(0, va + m.a * u); } else if (m.a > 2) { pos += 0.5 * m.a * age * age; va += m.a * age; } const g = Math.round(pos / sp); h = track.open ? clamp(g, 0, N - 1) : track.ix(g); q = S[h]; ds = rel(pos); X = q.x + q.nx * la + q.tx * (pos - g * sp); Y = q.y + q.ny * la + q.ty * (pos - g * sp); } }
       const n = Math.sqrt(1 - c * c), hl = o.g.L / 2 * c + o.g.W / 2 * n, hw = o.g.L / 2 * n + o.g.W / 2 * c, off = o.road ? ZERO : (o.drv ? o.drv.bot.line : this.base).off; if (Math.abs(ds) < 26) { const D2 = (X - car.x) ** 2 + (Y - car.y) ** 2 - (la - this.lat) ** 2; ds = Math.sign(ds) * Math.sqrt(Math.max(0, D2)); }      // 굽은 길 안쪽에서는 가운데 선으로 잰 거리보다 훨씬 가깝다
       const roll = o.road ? 0 : (off[track.ix(h + 2)] - off[track.ix(h - 2)]) / (4 * sp) * va; if (o.road) m.wild = 0; else m.wild = Math.max(m.wild * Math.exp(-dt / 3.5), Math.min(4, Math.max(0, Math.min(Math.abs(vl - roll), Math.abs(vl)) - (o.drv ? 1.6 : 0.35) - 0.4 * Math.abs(roll))));      // wild: 라인을 따라가지 않고 옆으로 움직이는 정도(m/s). 막으려고 왔다 갔다 하는 차
       const rest = o.road ? la : la - off[h], e = { id: o.id, drv: o.drv, road: o.road, ds, h, hl, hw, lat: la, va, vl, wild: m.wild, a: m.a, want: o.road ? o.want : la, rel: la - this.bot.line.off[h], gap: Math.abs(ds) - l - hl, apart: Math.abs(la - this.lat) - w - hw, at: o.road ? () => o.want : o.drv ? (j) => o.drv.free(j) : (j) => off[j] + rest };      // at(j): 이 차가 앞으로 j번 자리를 지날 때의 옆 자리. 봇끼리는 서로 어느 라인으로 갈지 안다
@@ -247,7 +265,7 @@ export class Driver {
     // 갈 수 있는 자리들을 견주어 고른다: 라인에서 덜 벗어나고, 하던 대로 가고, 아무와도 안 겹치는 자리. 다음 코너의 안쪽으로 지나가는 편이 조금 더 좋다
     const C = [this.home, this.goal], inn = this.K && this.K.d < v * 4 ? this.K.q.g : 0; for (const k of L) for (const x of k.dv > 8 ? [0.05, Math.min(2.4, k.dv * 0.055), Math.min(4.2, k.dv * 0.085)] : [0.05]) C.push(k.y + k.need + x - off[k.e], k.y - k.need - x - off[k.e]); const wait = T.sense >= 1 && this.follow < 7 && !this.long && !tac;
     for (const c of C) {
-      let cost = 0.36 * Math.abs(c - this.home) + 0.3 * Math.abs(c - this.goal), hit = null, late = null;
+      let cost = (this.lane0 !== null ? 3.5 : 0.36) * Math.abs(c - this.home) + 0.3 * Math.abs(c - this.goal), hit = null, late = null;
       for (const k of L) { const my = clamp(off[k.e] + c, -k.E, k.E), pass = Math.sign(my - k.y) || 1; let lack = k.need - Math.abs(my - k.y); if (k.near) lack = Math.max(lack, k.need - (clamp(off[k.o.h] + c, -k.Eh, k.Eh) - k.o.lat) * pass);      // 빨리 다가가는 차는 지금 있는 자리에서도 비켜 있어야 한다(라인이 그 차 쪽으로 휘는 곳)
         const clear = w + k.o.hw + 0.2 - (this.lat - k.o.lat) * pass, r2 = Math.min(rate * 1.35, rate + Math.max(0, (off[k.e] - off[i]) * pass) / Math.max(0.5, k.t)), move = (x, r) => (x > 0 ? (x < r * r / 2 / aw ? Math.sqrt(2 * x / aw) : x / r + r / 2 / aw) + 0.12 : 0), tc = Math.max(move(clear, r2), move(w + k.o.hw + 0.2 - (off[k.e] + this.shift - k.y) * pass, rate)); k.tc = tc;      // 비키는 데 걸리는 시간. 지금은 비켜 있어도 라인이 그 차 쪽으로 휘면, 만나는 자리에서 모자란 만큼 옮겨야 한다
          if (k.dv > 8) cost += 0.62 * Math.max(0, lack + Math.min(4.2, k.dv * 0.085)); if (lack > 0.12) { cost += (9 + 5 * lack) / (1 + 0.35 * Math.min(k.t, 8)); hit = hit || k; } else { if (tc > k.t) { cost += (k.near ? 3.2 : 1.6) * (tc - k.t); late = late || { k, tc }; } if (inn && pass !== inn && k.dv < 8 && !(tac && tac.kind === 'round')) cost += 0.6; if (k.dv > 8) cost += 5 * k.bend * my; }      // 서 있거나 느린 차는 급한 코너에서 안쪽으로 붙어 지나가면 아주 천천히 돌아야 하니 바깥쪽이 낫다
@@ -278,7 +296,9 @@ export class Driver {
     let tight = 0; for (const o of side) { const j = track.ix(i + Math.round((3 + v * 0.45) / sp)), room = o.lat > this.lat ? o.lat - o.hw + this.edge(j, 0.1) : this.edge(j, 0.1) - o.lat - o.hw; if (room < 2 * w + 0.35 || o.apart < 0.12) tight = Math.max(tight, o.ds > -1.5 ? 1 : 0.3); } this.squeeze += clamp(tight - this.squeeze, -dt * 1.5, dt * 5); if (this.squeeze > 0.1 && side.length) cap = Math.min(cap, v - 3.5 * this.squeeze);
     // 바로 앞차가 갑자기 세게 멈춰도 박지 않을 만큼 떨어져서 따라간다(35차: 급정거는 벌칙이 아니고, 박으면 뒤차 잘못). 알아챌 때까지 벌어지는 속도 차이를 생각한 거리라, 반응이 느린 봇일수록 멀리 떨어진다. 옆으로 빠져나가는 중이거나 앞차가 봇이면(봇은 일부러 멈추지 않는다) 더 붙는다. panic: 이대로면 박으니 끝까지 밟는다
     let panic = false; if (v > 12) for (const o of ahead) { if (o.gap > 30) break; if (o.road || Math.abs(this.lat - o.lat) > w + o.hw + 0.1) continue; const r = v - o.va, safe = (1.5 + Math.min(v, 22) * T.react) * Math.min(o.drv ? 0.5 : 1, Math.abs(this.goal + off[i] - o.lat) > w + o.hw + 0.1 ? 0.35 + T.react : 1); cap = Math.min(cap, o.gap < safe ? Math.max(0, o.va - 2.5, o.va - (safe - o.gap) * 0.8) : o.va + (o.gap - safe) * 1.8); panic = r > 1 && r * r / 2 / Math.max(0.5, o.gap - 0.8) + Math.max(0, -o.a) * 0.8 > 0.55 * bot.env.brk(v); break; }
-    // 비키는 움직임: 갑자기 꺾지 않고 부드럽게.
+    // 출발하고 시속 30까지는 옆으로 비키지 않고 똑바로 나간다(37차: 거의 안 움직일 때 핸들을 끝까지 꺾어서 헛바퀴만 돌았다)
+    if (this.t < 4 && v < 9) { this.goal = this.shift = this.lat - off[i]; this.sv = 0; this.keep.length = 0; }
+    // 비키는 움직임: 갑자기 꺾지 않고 부드럽게
     const roll = (off[track.ix(i + 3)] - off[i]) / (3 * sp) * v, far = this.goal - this.shift, top = Math.min(Math.sqrt(1.5 * aw * Math.abs(far)), Math.abs(far) * 4), wantV = clamp(Math.sign(far) * top, Math.min(0, -sway - Math.max(0, roll)), Math.max(0, sway - Math.min(0, roll))); { const q = aw * dt; this.sv += clamp(wantV - this.sv, -q, q); } this.shift += this.sv * dt; { const j = track.ix(i + Math.round((4 + v * 0.3) / sp)), E = this.edge(j, w + 0.25), a = -E - off[j], b = E - off[j]; if (this.shift < a) { this.shift = a; this.sv = Math.max(0, this.sv); } else if (this.shift > b) { this.shift = b; this.sv = Math.min(0, this.sv); } }
     bot.panic = panic; this.capT = cap; bot.wayV = this.sv; this.held = lead && lead.gap < 4 + v * 0.4 && cap < free * 0.88 && v > 3 ? this.held + dt : Math.max(0, this.held - dt * 1.5);      // capT: 앞차 때문에 줄이는 속도, held: 앞차에 막혀 있던 시간
     // 라인에서 벗어나 달리면 도는 길이 더 급해진다. 그만큼 미리 줄인다
@@ -287,7 +307,7 @@ export class Driver {
       if (k < 0.004) continue; const vm = Math.sqrt(bot.env.lat(Math.min(v, 50)) * this.use * (track.rain ? 0.72 : 1) * 0.96 / k); cap = Math.min(cap, Math.sqrt(vm * vm + 2 * ab * Math.max(0, D - 3)));
     }
     // 벽 지키기(36차): 지금부터 핸들을 끝까지 반대로 꺾어도 길 끝에 닿을 것 같으면(1.3초 앞까지 그려 본다), 다른 차를 피하는 것보다 먼저 길 안쪽으로 돌리고 줄인다
-    bot.wall = null; if (!this.dr && v > 7) { const A = (0.97 - 0.27 * clamp((Math.abs(bot.e) - 0.5) / 1.2, 0, 1)) * bot.env.lat(v) * track.surfaceAt(i, car.x, car.y).mu; for (const g of [1, -1]) { let o = g * this.lat, q = g * this.vl; for (let t = 0.1; t < 1.35; t += 0.1) { const j = track.ix(i + Math.round(v * t / sp)), u = Math.min(v, Math.max(bot.plan.top[j], v - ab * t)); if (this.slideOn && this.Z[this.key].z[j]) break; q += (-A - g * S[j].curv * u * u) * 0.1; o += q * 0.1; if (o > Math.min(S[j].hw + 0.3, (g > 0 ? track.wallL : track.wallR)[j] - 0.3) - w) { bot.wall = { g, t }; break; } } if (bot.wall) break; } }
+    bot.wall = null; if (!this.dr && v > 7) { const A = (0.97 - 0.27 * clamp((Math.abs(bot.e) - 0.5) / 1.2, 0, 1)) * bot.env.lat(v) * track.surfaceAt(i, car.x, car.y).mu; for (const g of [1, -1]) { let o = g * this.lat, q = g * this.vl; for (let t = 0.1; t < 1.35; t += 0.1) { const j = track.ix(i + Math.round(v * t / sp)), u = Math.min(v, Math.max(bot.plan.top[j], v - ab * t)); if (this.slideOn && this.Z[this.key].z[j]) break; q += (-A - g * S[j].curv * u * u) * 0.1; o += q * 0.1; const W = (g > 0 ? track.wallL : track.wallR)[j]; if (o > Math.min(S[j].hw + clamp((W - S[j].hw - 3) * 0.5, 0.3, 1.6), W - 0.3) - w) { bot.wall = { g, t }; break; } } if (bot.wall) break; } }
     if (this.slideOn && !this.dr && this.Z[this.key].z[i]) cap = Math.min(cap, Math.max(v, this.P[this.key].top[track.ix(i + Math.round(v * 0.07 / sp))]));      // 36차: 앞차 때문에 느려져서 드리프트를 안 거는 급한 코너에서는, 드리프트 빠르기까지 밟지 않는다(그립으로는 못 돌고 밀려 나갔다)
     bot.cap = this.done ? Infinity : cap; this.L2 = L; this.hit = this.hwy ? this.plan && this.plan.hit : best.hit;
   }
@@ -401,34 +421,41 @@ export class Driver {
       const sp = track.spacing, left = (track.N - 1 - this.idx) * sp - 12, fast = v > this.P[this.key].top[track.ix(this.idx + Math.round(v * 0.45 / sp))] * 0.97;
       inp = { throttle: v < 14 && !track.open ? inp.throttle * 0.4 : 0, brake: fast ? 0.9 : track.open ? (v > 1 ? clamp(v * v / 2 / Math.max(2, left) / bot.env.brk(Math.max(8, v)) * 1.15, 0.3, 1) : 0) : v > 20 ? 0.35 : 0, steer: inp.steer, handbrake: track.open && v < 1 ? 1 : 0 };
     }
-    else { if (this.drifts) inp = this.slide(inp, dt); inp = this.jam(inp, dt, v, cap); }
+    else { if (this.drifts) inp = this.slide(inp, dt); inp = this.about(this.jam(inp, dt, v, cap), dt, others); }
     const surf = (i, x, y) => track.surfaceAt(this.idx, x, y), ground = track.hilly ? (x, y, o) => track.groundAt(this.idx, x, y, o) : undefined, cars = race.traffic && !this.done ? race.traffic.close(this.idx * track.spacing) : null; this.acc += dt; let n = 0;
     while (this.acc >= STEP && n < 120) { car.step(STEP, inp, this.assist, surf, ground); collideWalls(car, track, this.idx); collideWalls.c.on = false; if (race.hits && !this.done) race.rivals.collide(car, this.id, slot, n * STEP); if (cars && cars.length) race.traffic.collide(car, cars); this.acc -= STEP; n++; } if (n >= 120) this.acc = 0;
     if (this.stuck > 6) this.respawn(others); this.inp = inp;
   }
-  zones(key) { const { plan, ...z } = driftPlan(this.track, this.L[key], this.env, this.p, this.use, this.ub); this.Z[key] = z; this.D[key] = plan; }
+  zones(key) { const { plan, ...z } = driftPlan(this.track, this.L[key], this.env, this.p, ...this.uD); this.Z[key] = z; this.D[key] = plan; }
   // 다음 급한 코너를 드리프트로 돌지 그립으로 돌지. 옆에 누가 있거나 앞차에 바짝 붙었으면 그립으로 조심해서 돈다. 이미 드리프트 빠르기로 들어가는 중이면 그대로 가되, 거의 선 차가 앞을 막고 있으면 걸지 않고 줄인다(36차)
   choose(dt) {
     const { bot, v, side, ahead, track } = this, o = ahead[0], G = this.P[this.key], n = track.ix(this.idx + Math.round((4 + v * 0.35) / track.spacing)), late = v > G.top[n] * 1.05, near = !!o && o.gap < 4 + v * 0.3 + Math.max(0, v - o.va) * 1.2, clear = !side.length && !near; this.free0 = clear ? (this.free0 || 0) + dt : 0;
-    const want = (late && !(near && o.va < (o.drv ? 2 : 6))) || !!this.dr || (this.slideOn ? clear : this.free0 > 0.5); if (want !== this.slideOn) { this.slideOn = want; bot.plan = want ? this.D[this.key] : this.P[this.key]; }
+    const want = (late && !(near && o.va < (o.drv ? 2 : 6))) || !!this.dr || (this.slideOn ? clear : this.free0 > 0.5); if (want !== this.slideOn) { this.slideOn = want; bot.plan = want ? this.D[this.key] : this.P[this.key]; [this.use, this.ub] = want ? this.uD : this.uG; }
   }
   // 드리프트: 급한 코너마다 사이드로 뒤를 밀고, 악셀과 핸들로 각도를 잡은 채 돌아 나온다. 사람이 드리프트 모드에서 하는 조작 그대로다
+  // 37차: 코너에 훨씬 빠르게 들어가고, S자에서는 펴지 않고 바로 반대쪽 드리프트로 넘기고, 그립으로는 길 밖으로 나갈 것 같으면 사이드를 당겨서 돌아 나온다
   slide(inp, dt) {
-    const { car, bot, track, side, ahead } = this, sp = track.spacing, L = bot.line, K = L.k, v = car.speed, i = bot.i, A = this.assist, Z = this.Z[this.key]; A.bend = track.bend(this.idx, Math.max(15, v * 0.7)); A.follow = track.follow(this.idx, car, this.fb); this.drRest = Math.max(0, this.drRest - dt);
-    const h = Math.atan2(car.vy, car.vx); { const w = wrap(h - (this.h0 ?? h)) / Math.max(1e-3, dt) / Math.max(4, v); this.kn = (this.kn || 0) + (clamp(w, -0.2, 0.2) - (this.kn || 0)) * Math.min(1, dt * 12); this.h0 = h; } let d = this.dr;
+    const { car, bot, track } = this, sp = track.spacing, L = bot.line, K = L.k, v = car.speed, i = bot.i, A = this.assist, Z = this.Z[this.key], C = DR.link; A.bend = track.bend(this.idx, Math.max(15, v * 0.7)); A.follow = track.follow(this.idx, car, this.fb); this.drRest = Math.max(0, this.drRest - dt);
+    const h = Math.atan2(car.vy, car.vx), nose0 = car.nose || 0; { const w = wrap(h - (this.h0 ?? h)) / Math.max(1e-3, dt) / Math.max(4, v); this.kn = (this.kn || 0) + (clamp(w, -0.2, 0.2) - (this.kn || 0)) * Math.min(1, dt * 12); this.h0 = h; }
+    // turn: 0.5초쯤 앞의 가야 할 자리로 가려면 얼마나 휘어야 하는지(1/m, + 왼쪽), next: 곧 s와 반대쪽으로 도는 드리프트 코너가 나오는지
+    const turn = () => { const far = clamp(v * 0.5, 7, 20); let j = i, l = 0; while (l < far) { l += Math.max(0.5, L.len[j]); j = track.ix(j + 1); if (track.open && j >= track.N - 1) break; } const g = track.samples[j], y = this.lane(j), tx = g.x + g.nx * y - car.x, ty = g.y + g.ny * y - car.y; return 2 * Math.sin(wrap(Math.atan2(ty, tx) - h)) / Math.max(3, Math.hypot(tx, ty)); };
+    const next = (s) => { let n = i, l = 0; while (l < v * C.look + 2) { const z = Z.z[n]; if (z && Math.sign(z) !== s) return true; l += Math.max(0.5, L.len[n]); n = track.ix(n + 1); } return false; }, flick = (s) => (this.dr = { s, t: 0, on: true, link: true, a: 1 });
+    let d = this.dr;
     if (!d) {
-      if (car.driftLatched) return { ...inp, steer: clamp(inp.steer, -0.11, 0.11) };      // 드리프트가 풀리는 동안은 핸들을 거의 놓아 둔다(크게 꺾으면 반대로 또 미끄러진다)
-      if (!this.slideOn || v < 9 || v > 40 || this.drRest > 0 || car.dir < 0) return inp;
-      const j = track.ix(i + Math.round(v * 0.03 / sp)), z = Z.z[j]; if (!z || Math.abs(K[j]) * v * v < Math.min(ZON, 0.9 * bot.env.lat(v))) return inp;      // 코너가 이만큼 급해지는 자리에서 건다. 완만한 곳에서 일찍 걸면 안쪽 벽으로 파고든다
-      d = this.dr = { s: Math.sign(z), t: 0, on: false, a: clamp(0.3 + Z.peak[Math.abs(z)] * 8, 0.4, 0.85) };
+      const W = bot.wall; if (W && W.t > 0.2 && v > 14 && v < DR.max && car.dir > 0) { const s = -W.g; d = this.dr = { s, t: 0, on: car.driftLatched && nose0 * s > 0.2, link: car.driftLatched, a: 0.9 }; bot.wall = null; }      // 그립으로는 길 밖으로 나간다: 드리프트가 더 잘 도니 사이드를 당긴다
+      else if (car.driftLatched) { const s = Math.sign(nose0); if (s && turn() * s * v * v < -5 && next(s)) d = flick(-s); else return { ...inp, steer: clamp(inp.steer, -0.11, 0.11) }; }      // 드리프트가 풀리는 동안은 핸들을 거의 놓아 둔다(크게 꺾으면 반대로 또 미끄러진다). 바로 반대로 도는 코너면 그쪽 드리프트로 넘긴다
+      else {
+        if (!this.slideOn || v < 9 || v > DR.max || this.drRest > 0 || car.dir < 0) return inp;
+        const j = track.ix(i + Math.round(v * 0.03 / sp)), z = Z.z[j]; if (!z || Math.abs(K[j]) * v * v < Math.min(DR.on, 0.9 * bot.env.lat(v))) return inp;      // 코너가 이만큼 급해지는 자리에서 건다. 완만한 곳에서 일찍 걸면 안쪽 벽으로 파고든다
+        d = this.dr = { s: Math.sign(z), t: 0, on: false, a: clamp(0.3 + Z.peak[Math.abs(z)] * 8, 0.4, 0.85) };
+      }
     }
-    d.t += dt; const nose = (car.nose || 0) * d.s;
-    if (!d.on) { if (car.driftLatched && (nose > 0.34 || d.t > 0.4)) d.on = true; else return { throttle: 0.3, brake: 0, steer: -d.s * d.a, handbrake: 1 }; }      // 사이드가 먹은 다음에(36차: 차가 이미 돌아가 있으면 사이드를 당기지도 않고 끝내서 그대로 밀려 나갔다)
+    d.t += dt; if (!d.on) { if (car.driftLatched && (nose0 * d.s > 0.34 || d.t > 0.4)) d.on = true; else return { throttle: 0.3, brake: 0, steer: -d.s * d.a, handbrake: 1 }; }      // 사이드가 먹은 다음에(36차: 차가 이미 돌아가 있으면 사이드를 당기지도 않고 끝내서 그대로 밀려 나갔다)
     // 0.5초 뒤에 지날 자리의 길 방향까지 얼마나 더 돌아야 하는지. 거의 다 돌았으면 핸들을 놓는다(34차: 전에는 코너가 덜 굽어지면 바로 놓아서 바깥 벽으로 갔다). 바로 반대로 꺾이는 S자에서는 그 사이에서 가장 많이 돌아야 하는 자리까지 본다(36차)
     let q = i, l = 0, left = -9; while (l < v * 0.5) { l += Math.max(0.5, L.len[q]); const n = track.ix(q + 1); if (n === q) break; q = n; left = Math.max(left, wrap(L.h[q] - h) * d.s); }
-    if (left < 0.03 || d.t > 9 || v < 6 || !car.driftLatched) { this.dr = null; this.drRest = 0.5; return inp; }
-    let j = i; l = 0; const look = clamp(v * 0.5, 7, 20); while (l < look) { l += Math.max(0.5, L.len[j]); j = track.ix(j + 1); if (track.open && j >= track.N - 1) break; } const g = track.samples[j], y = this.lane(j), tx = g.x + g.nx * y - car.x, ty = g.y + g.ny * y - car.y, req = 2 * Math.sin(wrap(Math.atan2(ty, tx) - h)) / Math.max(3, Math.hypot(tx, ty)) * d.s;
-    let a = clamp(0.52 + (req - this.kn * d.s) * 7, 0.3, 1); if (nose > 0.95) a = Math.min(a, 0.3); const e = Math.min(bot.plan.top[i], bot.plan.top[track.ix(i + 3)], bot.cap) - v;
+    const k = turn(); if (d.t > 0.3 && left < C.left && k * d.s < 0 && car.driftLatched && next(d.s)) { d = flick(-d.s); left = 1; }      // S자: 핸들을 반대로 꺾어 그대로 반대쪽 드리프트로
+    if ((left < 0.03 && !(d.link && d.t < 0.35)) || d.t > 9 || v < 6 || !car.driftLatched) { this.dr = null; this.drRest = 0.5; return inp; }
+    const nose = nose0 * d.s; let a = clamp(0.52 + (k - this.kn) * d.s * 7 + 0.12 * Math.max(0, -bot.e * d.s - 0.5), 0.3, 1); if (nose > 0.95) a = Math.min(a, 0.3); if (d.link && nose < 0.15) a = Math.max(a, 0.9); const e = Math.min(bot.plan.top[i], bot.plan.top[track.ix(i + 3)], bot.cap) - v;      // 라인보다 바깥으로 밀리면 더 꺾는다
     const near = v - this.capT; if (near > 0.4) return { throttle: 0, brake: clamp(near * 0.4, 0.15, 1), steer: -d.s * Math.min(a, 0.6), handbrake: 0 };      // 앞차에 가까워지면 각도보다 브레이크가 먼저다
     return { throttle: clamp(0.65 + e * 0.25, 0.12, 1), brake: e < -3 ? clamp((-e - 3) * 0.2, 0, 0.5) : 0, steer: -d.s * a, handbrake: 0 };
   }
@@ -440,6 +467,15 @@ export class Driver {
     this.stuck = v < 1.5 && this.back <= 0 && !(this.hit && close && this.stuck > 3) ? this.stuck + dt : v < 1.5 ? this.stuck + dt * 0.15 : 0;
     if (car.dir < 0) return { throttle: 0.6, brake: 0, steer: inp.steer, handbrake: 0 };      // 다시 앞으로
     if (cap < 0.6 && v < 1.5) return { throttle: 0, brake: 0, steer: inp.steer, handbrake: 1 }; return inp;
+  }
+  // 뒤로 돌아갔을 때(37차): 부딪혀서 차 머리가 길 반대쪽을 보면, 멈춘 다음 자리가 넓은 쪽으로 핸들을 끝까지 꺾어 돌아선다. 막히면 조금 물러났다가 다시 돌고, 7초 안에 못 돌아서면 길로 되돌린다
+  about(inp, dt, others) {
+    const { car, track } = this, s = track.samples[this.idx], e = wrap(Math.atan2(s.ty, s.tx) - car.psi), far = Math.abs(e), v = car.speed; let u = this.uturn;
+    if (!u) { this.wrongT = far > 1.9 ? (this.wrongT || 0) + dt : 0; if (this.wrongT < 0.25) return inp; u = this.uturn = { s: far < 2.6 ? Math.sign(e) : track.lateral(this.idx, car.x, car.y) > 0 ? 1 : -1, t: 0, stop: 0, back: 0 }; this.dr = null; }
+    u.t += dt; if (far < 0.8) { this.uturn = null; this.wrongT = 0; return inp; } if (u.t > 7) { this.respawn(others); return inp; }
+    if (u.back > 0) { u.back -= dt; return { throttle: 0, brake: 0.8, steer: u.s, handbrake: 0 }; }
+    if (car.dir < 0) return { throttle: 0.7, brake: 0, steer: -u.s, handbrake: 0 }; if (v > 6) return { throttle: 0, brake: 1, steer: 0, handbrake: 0 };
+    u.stop = v < 0.7 ? u.stop + dt : 0; if (u.stop > 0.5) { u.stop = 0; u.back = 1.1; } return { throttle: v < 4.5 ? 0.6 : 0.1, brake: 0, steer: -u.s, handbrake: 0 };
   }
   // 끼어서 못 움직이면 길 위의 빈자리로
   respawn(others) {

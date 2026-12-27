@@ -6,12 +6,13 @@ import { CARS, applyTire } from './data/cars.js';
 import { MAPS, WET } from './data/maps.js';
 import { buildTrack } from './track.js';
 import { buildWorld, toV3, preload } from './scene.js';
+import { topU } from './world/kit.js';
 import { buildCar, loadCarModel } from './carmodel.js';
 import { makeAssists } from './assists.js';
 import { keyboardStep } from './keyboard.js';
 import { CarAudio } from './audio.js';
 import { PhoneLink } from './net.js';
-import { Minimap } from './minimap.js';
+import { Minimap, RoadMask } from './minimap.js';
 import { Recorder } from './recorder.js';
 import { SkidMarks, Smoke, Sparks, GMeter, RaceLine } from './effects.js';
 import { Turns } from './turns.js';
@@ -35,7 +36,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', rules: [] };
+const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, topTilt: 58, topZoom: 1, tipTop: false, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', rules: [], room: {} };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -115,7 +116,7 @@ async function loadMap(key) {
 let mapLeft = false;
 function hudSize() {
   if (navi) navi.resize(settings.naviScale); const k = mapLeft ? Math.min(settings.mapScale, Math.max(0.6, (innerHeight * 0.44 - (race ? 190 : 152)) / 190)) : settings.mapScale;
-  if (track) minimap = new Minimap($('minimap'), track, 220 * k, 190 * k); document.body.classList.toggle('mapLeft', mapLeft);
+  if (track) minimap = new Minimap($('minimap'), track, 220 * k, 190 * k, settings.camera === 'top' ? topUp() : undefined); document.body.classList.toggle('mapLeft', mapLeft);      // 위에서 보는 시점이면 미니맵도 화면과 같은 방향으로
   $('hud').style.setProperty('--navi-b', `${settings.navi ? 60 + 176 * settings.naviScale : 56}px`);
 }
 
@@ -231,9 +232,16 @@ phone = new PhoneLink({
 function wink(side, on) { if (view && view.popup) view.popup.hold(side, on); }
 const tellPhone = () => phone.send && phone.send({ type: 'car', wink: !!(view && view.popup) });      // 폰의 윙크 버튼은 그런 차일 때만 보인다
 
-function toggleCamera() {
-  settings.camera = settings.camera === 'chase' ? 'cockpit' : 'chase';
+// 위에서 보는 시점과 나머지 시점은 맵 셰이더가 다르다. 처음 바꿀 때 그 셰이더가 준비될 때까지(1초쯤) 지금 시점으로 계속 달리다가 넘어간다
+let camWait = false;
+const warmView = (top) => world.cut.warm(top, renderer, scene, camera, post.on && post.c ? post.c.readBuffer : null);
+async function toggleCamera() {
+  if (camWait) return; const next = { chase: 'cockpit', cockpit: 'top' }[settings.camera] || 'chase', from = settings.camera;
+  if (playing && world && (next === 'top') !== world.cut.on) { camWait = true; const t = setTimeout(() => note('시점을 준비하는 중이에요', 1.5), 350); await warmView(next === 'top'); clearTimeout(t); camWait = false; if (settings.camera !== from) return; }
+  if (playing && next === 'cockpit') setTimeout(() => { if (playing && settings.camera === 'cockpit') warmView(true); }, 1500);      // 다음에 C를 누르면 위에서 보는 시점이니 미리 준비해 둔다
+  settings.camera = next; camInit = false; hudSize();
   if (settings.camera === 'cockpit' && playing && !settings.tipLook) { settings.tipLook = true; note('차 안에서는 마우스로 화면을 끌면 둘러볼 수 있어요', 4.5); }
+  if (settings.camera === 'top' && playing && !settings.tipTop) { settings.tipTop = true; note('위에서 보는 시점: 화면이 돌지 않아 멀미가 덜해요. 마우스 휠로 높이를 바꿔요', 5.5); }
   save();
 }
 const PANELS = ['phonePanel', 'settings', 'helpPanel', 'multi', 'rankPanel'], panelOpen = () => PANELS.some((p) => !$(p).hidden);
@@ -291,7 +299,7 @@ function bindSettings() {
     syncers.push(() => { el.checked = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.checked; if (k === 'comfort' && el.checked) settings.rail = Math.max(settings.rail, 0.8); onSetting(k); });
   }
-  for (const k of ['rail', 'fov', 'fovIn', 'counterLevel', 'naviAlpha', 'naviScale', 'mapScale']) {
+  for (const k of ['rail', 'fov', 'fovIn', 'counterLevel', 'naviAlpha', 'naviScale', 'mapScale', 'topTilt', 'topZoom']) {
     const el = $('set-' + k);
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('input', () => { settings[k] = Number(el.value); onSetting(k); });
@@ -340,7 +348,7 @@ function needBot() {
   if (botKey === key) return bot;
   const L = botLine(), env = envelope(params), S = track.samples; bot = new Bot(track, params, { use: 0.97, line: L, env });
   // 길에 그리는 모범답(34차): 타이어 한계의 96%까지 쓰는 빠르기. 드리프트 모드에서는 급한 코너를 미끄러지며 도는 빠르기로 보여 준다
-  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92) : null, P = D ? D.plan : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
+  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92, true) : null, P = D ? D.plan : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
   botKey = key;
   if (raceLine) raceLine.dispose();
   raceLine = new RaceLine(scene, track, L, (i) => (D && D.z[i]) || P.v[i] ** 2 * Math.abs(L.k[i]) > env.half(P.v[i]) * track.surfaceAt(i, L.x[i], L.y[i]).mu * Math.min(1, Math.max(0.35, 1 + S[i].kv * P.v[i] ** 2 / 9.81)));
@@ -424,10 +432,26 @@ $('tBot').addEventListener('click', (e) => { toggleBot(); e.currentTarget.blur()
 // ── 카메라
 let camYaw = 0, camInit = false, fovKick = 0, shake = 0, camLookZ = 0;
 const camPos = new THREE.Vector3();
+// 위에서 보는 시점(37차): 화면이 절대 돌지 않아서 멀미가 덜하다. 출발하는 쪽(산길·고속도로는 도착점 쪽)이 늘 화면 위다. 빠를수록 멀리서 보고, 가는 쪽을 더 많이 보여 준다
+function topUp() { const S = track.samples, a = S[track.startI || 0], b = S[track.open ? track.finishI : 0]; return track.open && Math.hypot(b.x - a.x, b.y - a.y) > 300 ? Math.atan2(b.y - a.y, b.x - a.x) : Math.atan2(a.ty, a.tx); }
+const top = { d: 0, u: 0, r: 0, z: 0, mask: null, ring: null };
+function topCamera(dt) {
+  const a = topUp(), ux = Math.cos(a), uy = Math.sin(a), tilt = settings.topTilt * Math.PI / 180, v = car.speed, D0 = (57 + v * 1.55) * settings.topZoom, px = car.x + car.vx * lead(), py = car.y + car.vy * lead(), fov = 38, q = Math.max(1, 1.6 / camera.aspect);
+  if (!camInit) { top.d = D0; top.u = top.r = 0; top.z = car.z; camInit = true; } const f = (k) => 1 - Math.exp(-dt * k);
+  top.d += (D0 - top.d) * f(0.8); const D = top.d * q, lu = clamp((car.vx * ux + car.vy * uy) * 0.75, -0.29 * D, 0.2 * D), lr = clamp((car.vx * uy - car.vy * ux) * 0.75, -0.33 * D * camera.aspect / 1.6, 0.33 * D * camera.aspect / 1.6);
+  top.u += (lu - top.u) * f(1.5); top.r += (lr - top.r) * f(1.5); top.z += (car.z - top.z) * f(4);
+  const cx = px + ux * top.u + uy * top.r, cy = py + uy * top.u - ux * top.r, c = Math.cos(tilt), s = Math.sin(tilt), near = Math.max(1, D * 0.25);
+  camera.position.copy(toV3(cx - ux * D * c, cy - uy * D * c, top.z + D * s)); camera.up.set(ux, 0, -uy); camera.lookAt(toV3(cx, cy, top.z));
+  if (Math.abs(camera.fov - fov) > 0.01 || Math.abs(camera.near - near) > 0.5) { camera.fov = fov; camera.near = near; camera.updateProjectionMatrix(); }
+  (top.mask ||= new RoadMask(topU)).update(track, px, py, trackIdx);
+  if (!top.ring) { const m = (top.ring = new THREE.Mesh(new THREE.RingGeometry(3.3, 3.75, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.8, depthWrite: false, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }))); m.renderOrder = 3; scene.add(m); }      // 내 차 둘레의 노란 고리
+  top.ring.position.copy(view.group.position); top.ring.position.y += 0.12; top.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+}
 function updateCamera(dt) {
-  const cockpit = settings.camera === 'cockpit', p = params;
+  const cockpit = settings.camera === 'cockpit', above = settings.camera === 'top', p = params;
+  topU.topB.value.w = above ? 1 : 0; world.cut.set(above); if (scene.fog && world) scene.fog.density = world.sky.fogD * (above ? 0.25 : 1); if (top.ring) top.ring.visible = above && !!(race || traffic || world.night);
   if (mapLeft !== (cockpit && view.mirrors.midRight)) { mapLeft = !mapLeft; hudSize(); }
-  view.setInside(cockpit); document.body.classList.toggle('inside', cockpit && settings.cleanHud); post.glow = cockpit ? 0.26 : 0.42;
+  view.setInside(cockpit); document.body.classList.toggle('inside', (cockpit || above) && settings.cleanHud); post.glow = cockpit ? 0.26 : 0.42;
   // 차 안 시야각: 자동이면 운전석 쪽 거울과 룸미러가 딱 들어오는 만큼(차마다 다름)
   const fovIn = cockpit ? (settings.fovAuto ? view.mirrors.bestFov(camera.aspect) : settings.fovIn) : 0;
   const near = cockpit ? clamp(0.085 / Math.tan(fovIn / 114.6), 0.05, 0.15) : 0.6;      // 가까운 쪽 한계를 멀리 둘수록 먼 길 바닥이 깜빡이지 않는다. 차 안에서는 시야가 넓을수록 당겨서 천장을 뚫고 보이지 않게
@@ -448,6 +472,7 @@ function updateCamera(dt) {
     if (Math.abs(camera.fov - fovIn) > 0.01) { camera.fov = fovIn; camera.updateProjectionMatrix(); }
     return;
   }
+  if (above) { topCamera(dt); return; }
   // 3인칭: 차 머리와 진행 방향을 섞고, '레일' 비율만큼 도로 방향을 따라간다
   const velYaw = car.speed > 3 ? Math.atan2(car.vy, car.vx) : car.psi;
   let target = lerpAngle(car.psi, velYaw, 0.55);
@@ -606,6 +631,7 @@ function saveRecord() {
 }
 // 차 안 둘러보기(27차): 마우스로 끌면 고개가 돌아가고, 놓으면 다시 앞을 본다. 숙이면 페달 밟는 발과 기어봉이 보인다
 const look = { yaw: 0, pitch: 0, id: -1, wait: 0 };
+addEventListener('wheel', (e) => { if (!playing || settings.camera !== 'top' || panelOpen() || e.target.closest('.panel, #panel, #garage, #result')) return; settings.topZoom = clamp(settings.topZoom * Math.exp(e.deltaY * 0.0009), 0.55, 1.8); save(); sync(); }, { passive: true });      // 위에서 볼 때: 휠로 높이
 addEventListener('pointerdown', (e) => { if (e.button || !playing || settings.camera !== 'cockpit' || e.target.closest('button, input, select, label, a, .panel, #panel, #garage, #result')) return; look.id = e.pointerId; });
 addEventListener('pointermove', (e) => { if (e.pointerId !== look.id) return; look.yaw = clamp(look.yaw + e.movementX * 0.0042, -2.2, 2.2); look.pitch = clamp(look.pitch - e.movementY * 0.0042, isFormula() ? -0.17 : -1.1, 0.5); });
 for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => { if (e.pointerId === look.id) { look.id = -1; look.wait = 0.35; } });
@@ -681,7 +707,7 @@ function frame(now) {
   const loose = car.wheels.filter((w) => LOOSE[w.surface]).length / 4;
   rough = car.wheels.reduce((a, w) => a + ({ grass: 1, gravel: 1, dirt: 0.5, shoulder: 0.7, cobble: 0.45, kerb: 0.5 }[w.surface] || 0), 0) / 4;
   if (car.air) rough = 0;
-  world.follow(view.group.position, Math.cos(camYaw), -Math.sin(camYaw));
+  if (settings.camera === 'top') { const a = topUp(), k = 1 / 60; world.follow(view.group.position, clamp((Math.cos(a) * top.u + Math.sin(a) * top.r) * k, -1, 1), clamp((-Math.sin(a) * top.u + Math.cos(a) * top.r) * k, -1, 1)); } else world.follow(view.group.position, Math.cos(camYaw), -Math.sin(camYaw));
   updateCamera(dt);
   world.animate(now / 1000, dt, camera, vel3.set(car.vx, 0, -car.vy));
 
@@ -692,7 +718,7 @@ function frame(now) {
 
   // HUD
   minimap.draw([...(traffic ? traffic.dots() : []), ...(race ? race.rivals.dots() : []), { x: car.x, y: car.y, psi: car.psi, color: carColor, me: true }]);
-  if (settings.navi) navi.tick(car, trackIdx, dt, turns);
+  if (settings.navi) navi.tick(car, trackIdx, dt, turns, settings.camera === 'top');
   recorder.push(dt, car, inp, autopilot ? 'bot' : usePhone ? 'phone' : usePad ? 'pad' : 'keyboard', assists, trackIdx);
   // 미끄러짐 표시: 그립 한계(rho 1)를 넘은 만큼 자국, 많이 넘으면 연기. 흙길은 달리기만 해도 먼지
   {
@@ -781,6 +807,6 @@ window.__game = {
   get car() { return car; }, get track() { return track; }, get params() { return params; }, get world() { return world; }, get lap() { return lap; }, get traffic() { return traffic; }, get turns() { return turns; }, post, pace, gpu, camera, get trackIdx() { return trackIdx; }, get playing() { return playing; }, get bot() { return bot; },
   settings, keys, skids, renderer, scene, garage, get view() { return view; }, get phone() { return phone; },
   pick(map, carKey, extra = {}) { Object.assign(settings, extra); if (map) settings.map = map; if (carKey && carKey !== settings.car) { settings.car = carKey; loadCar(carKey); garage.setCarView(view); } applySetup(); sync(); showInfo(); garage.refresh(); },
-  start, openGarage, toggleBot, needBot, enter, room, rank, menu, saveSpot, goSpot, get race() { return race; }, get flow() { return flow; }, get spot() { return spot; }, get simT() { return simT; }, get held() { return held; }, get paused() { return paused; }, set paused(v) { paused = v; },
+  start, openGarage, toggleBot, needBot, enter, room, rank, menu, saveSpot, goSpot, get race() { return race; }, get flow() { return flow; }, get spot() { return spot; }, get minimap() { return minimap; }, get top() { return topU.topB.value; }, get simT() { return simT; }, get held() { return held; }, get paused() { return paused; }, set paused(v) { paused = v; },
   place(i, kmh = 0) { resetToTrack(i); const v = kmh / 3.6; car.vx = Math.cos(car.psi) * v; car.vy = Math.sin(car.psi) * v; for (const w of car.wheels) w.omega = v / params.wheelRadius; let g = 1; while (g < params.gears.length && v / params.wheelRadius * params.gears[g - 1] * params.finalDrive * 9.55 > params.redline * 0.85) g++; car.gear = g; },
 };

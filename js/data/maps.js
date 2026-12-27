@@ -20,6 +20,7 @@ const ROOM = {
 for (const k in PLACES) { const p = PLACES[k], r = ROOM[p.edge]; if (!r) continue; p.room = r; p.w0 = p.w; if (p.w) p.w = +Math.min(Math.max(r.hi, p.w), Math.max(r.lo, p.w * r.k)).toFixed(2); p.version = 2; if (p.edge === 'highway') p.lanes = 5; }
 for (const k in WOOD) if (PLACES[k]) PLACES[k].wood = WOOD[k];
 // 고속도로 양 끝(27차): 길을 더 이어서 터널로 들어가게. 서해안은 도착한 섬 너머로 다리가 계속 이어져 건너편 땅까지 간다
+for (const p of Object.values(PLACES)) if (p.cls === 'touge') p.pre = 56;      // 산길: 출발선 앞 길을 56m 늘려서 여덟 대가 10m씩 떨어져 선다(37차: 2.6m씩이라 거의 붙어 있었다). 기록과는 상관없다
 Object.assign(PLACES.geumgang, { lead: 380, tail: 420 }); Object.assign(PLACES.seohae, { lead: 380, tail: 1900, tailSl: -0.006, island: 1, land2: 460 });
 
 PLACES.gwangan.beach = 105;      // 광안리 모래사장: 물가에서 이만큼(m)은 모래

@@ -1,16 +1,17 @@
 // 멀티플레이 경기 진행(28차): 출발선에 줄 서기 → 빨간불 다섯 개 → 꺼지면 출발 → 순위 → 결과. 봇 상대도 여기서 달린다
 import { CARS } from './data/cars.js';
-import { Driver, slipstream } from './bot.js';
+import { Driver, LEVELS, slipstream } from './bot.js';
 import { Rivals, FLAG, TAG } from './rivals.js';
 import { NF, RULES } from './room.js';
+import { GRID } from './track.js';
 
 const $ = (id) => document.getElementById(id), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const fmt = (t) => (t == null ? '-' : `${Math.floor(t / 60)}:${(t % 60).toFixed(3).padStart(6, '0')}`);
 const HOLD = 2;                                                                        // 부정 출발 벌칙(초)
 
-// k번째 출발 자리. 두 줄로 엇갈려 선다. 서킷은 길에 그려진 출발 칸(stadium.js)에 맞추고, 산길처럼 출발선 앞이 짧으면 간격을 좁힌다
+// k번째 출발 자리. 두 줄로 엇갈려 선다. 서킷은 길에 그려진 출발 칸(stadium.js)에 맞춰 12m씩, 산길은 10m씩 떨어져 선다(37차에 넓혔다)
 export function gridSlot(track, k, n) {
-  const gap = track.open ? clamp((track.startI * track.spacing - 6) / Math.max(1, n - 1), 2.6, 8) : 8, back = (track.open ? 3.2 : 11.4) + k * gap;
+  const gap = track.open ? clamp((track.startI * track.spacing - 6) / Math.max(1, n - 1), 2.6, 10) : GRID, back = (track.open ? 3.2 : 11.4) + k * gap;
   const i = track.open ? Math.max(1, track.startI - Math.round(back / track.spacing)) : track.ix(track.N - Math.round(back / track.spacing)), s = track.samples[i], lat = (k % 2 ? -1 : 1) * (track.open ? clamp(s.hw * 0.45, 1.2, 3.0) : Math.min(4.2, s.hw * 0.5));
   return { i, x: s.x + s.nx * lat, y: s.y + s.ny * lat, z: s.z, psi: Math.atan2(s.ty, s.tx) };
 }
@@ -83,7 +84,8 @@ export class Race {
   }
   // 내 차를 출발 자리에
   place(reset) { const s = gridSlot(this.track, this.mine.slot, this.cfg.cars.length); reset(s); this.way = new Way(this.track, s.i); this.slot = s; $('race').hidden = false; $('podium').hidden = true; $('lights').hidden = true; this.big('다른 사람을 기다리는 중'); this.board(); }
-  light(l) { this.t0 = l.at; this.go = l.go; this.phase = 'lights'; if (this.traffic && this.room.isHost) { this.traffic.slow = this.traffic.calm = true; this.traffic.reset(this.track.startI * this.track.spacing, 45); } this.onN = this.wasOut = undefined; this.big('준비'); $('lights').hidden = false; this.g.note('빨간불 다섯 개가 켜졌다가 한꺼번에 꺼지면 출발! 꺼지기 전에 악셀을 밟으면 2초 늦게 풀려요', 6); if (this.judge.any) this.flash(`룰: ${this.cfg.rules.map((k) => RULES[k].name).join(' · ')}`, '', 7); }
+  light(l) { this.t0 = l.at; this.go = l.go; this.phase = 'lights'; if (this.traffic && this.room.isHost) { this.traffic.slow = this.traffic.calm = true; this.traffic.reset(this.track.startI * this.track.spacing, 45); } this.onN = this.wasOut = undefined; this.big('준비'); $('lights').hidden = false; this.g.note('빨간불 다섯 개가 켜졌다가 한꺼번에 꺼지면 출발! 꺼지기 전에 악셀을 밟으면 2초 늦게 풀려요', 6); const t = [this.crew(), this.judge.any ? `룰: ${this.cfg.rules.map((k) => RULES[k].name).join(' · ')}` : ''].filter(Boolean).join('   '); if (t) this.flash(t, '', 7); }
+  crew() { const B = this.cfg.cars.filter((c) => c.bot); return B.length ? `${LEVELS[B[0].level]?.name || ''} 봇 ${B.length}대` : ''; }      // 봇 난이도: 출발할 때와 결과 창에(37차)
   big(t, sec = 0) { $('big').textContent = t; this.bigT = sec; }
   flash(t, cls = '', sec = 3.2) { const e = $('judge'); e.textContent = t; e.className = cls; this.flashT = sec; }
   // 심판이 알림: 내 것은 크게, 다른 차의 벌칙은 작게
@@ -169,15 +171,16 @@ export class Race {
   // 봇은 방장 컴퓨터에서 달린다. 그래서 방장은 다 끝날 때까지 자리를 지킨다
   get keep() { return this.room.isHost && this.bots.length > 0 && this.done && !this.over; }
   clock() { const run = this.phase === 'run' && !this.done && this.lapT != null; $('rNow').textContent = run ? fmt(Math.max(0, this.time - this.lapT)) : this.done ? fmt(this.last ?? this.mine.fin) : '-'; $('rBest').textContent = fmt(this.best); }
+  // 순위판. 시간은 1등이 아니라 바로 위 차보다 몇 초 늦은지(37차)
   board() {
-    let L = this.order(); const all = L.length, pos = L.indexOf(this.mine) + 1, now = this.room.now(); $('rPos').textContent = pos; $('rOf').textContent = `/${all}`; $('rLap').textContent = this.track.open ? '도착점까지' : `랩 ${clamp(this.way ? this.way.lap + 1 : 1, 1, this.total)}/${this.total}`;
-    const head = L[0], box = $('rList'); let from = 0; if (document.body.classList.contains('mapLeft') && all > 3) { from = clamp(pos - 2, 0, all - 3); L = L.slice(from, from + 3); }      // 차 안에서 전체 맵이 왼쪽에 오는 차는 자리가 좁아서 내 앞뒤만 보여 준다
+    let L = this.order(); const O = L, all = L.length, pos = L.indexOf(this.mine) + 1, now = this.room.now(); $('rPos').textContent = pos; $('rOf').textContent = `/${all}`; $('rLap').textContent = this.track.open ? '도착점까지' : `랩 ${clamp(this.way ? this.way.lap + 1 : 1, 1, this.total)}/${this.total}`;
+    const box = $('rList'); let from = 0; if (document.body.classList.contains('mapLeft') && all > 3) { from = clamp(pos - 2, 0, all - 3); L = L.slice(from, from + 3); }      // 차 안에서 전체 맵이 왼쪽에 오는 차는 자리가 좁아서 내 앞뒤만 보여 준다
     while (box.children.length < L.length) { const e = document.createElement('li'); e.append(document.createElement('i'), document.createElement('span'), document.createElement('u'), document.createElement('em')); box.append(e); } while (box.children.length > L.length) box.lastChild.remove();
-    L.forEach((c, q) => { const i = from + q, e = box.children[q], [dot, n, pen, gap] = e.children; e.className = c === this.mine ? 'me' : ''; dot.style.background = c.color; if (n.textContent !== c.name) n.textContent = c.name; let g = ''; if (this.phase === 'run' || this.over) { if (c.fin != null) g = i ? `+${(c.fin - head.fin).toFixed(1)}` : fmt(c.fin); else if (c.fin === null) g = '중단'; else if (i && head.k != null && c.k != null && c.k >= 0) { const at = head.hist[c.k & 4095], mine = c.hist[c.k & 4095]; if (at && mine && mine >= at && mine - at < 600) g = `+${(mine - at).toFixed(1)}`; } } if (gap.textContent !== g) gap.textContent = g; const w = c.pen ? `+${c.pen}초` : ''; if (pen.textContent !== w) pen.textContent = w; });
+    L.forEach((c, q) => { const i = from + q, up = O[i - 1], e = box.children[q], [dot, n, pen, gap] = e.children; e.className = c === this.mine ? 'me' : ''; dot.style.background = c.color; if (n.textContent !== c.name) n.textContent = c.name; let g = ''; if (this.phase === 'run' || this.over) { if (c.fin != null) g = up ? `+${(c.fin - up.fin).toFixed(1)}` : fmt(c.fin); else if (c.fin === null) g = '중단'; else if (up && up.k != null && c.k != null && c.k >= 0) { const at = up.hist[c.k & 4095], mine = c.hist[c.k & 4095]; if (at && mine && mine >= at && mine - at < 600) g = `+${(mine - at).toFixed(1)}`; } } if (gap.textContent !== g) gap.textContent = g; const w = c.pen ? `+${c.pen}초` : ''; if (pen.textContent !== w) pen.textContent = w; });
   }
   podium() {
-    const L = this.order(), box = $('podList'); box.textContent = ''; $('podTitle').textContent = this.mine.fin == null ? '경기 끝' : `${L.indexOf(this.mine) + 1}위!`; $('podSub').textContent = this.over ? (this.room.isHost ? '대기실에서 바로 다시 시작할 수 있어요' : '방장이 다시 시작하면 또 달려요') : this.keep ? '봇은 방장 컴퓨터에서 달려요. 다 들어올 때까지 잠깐만 기다려 주세요' : this.mine.pen ? `벌칙 ${this.mine.pen}초를 더한 기록이에요. 다른 차가 다 들어와야 순위가 정해져요` : '아직 달리는 차가 있어요'; $('podBack').disabled = this.keep;
-    L.forEach((c, i) => { const e = document.createElement('li'); if (c === this.mine) e.className = 'me'; const a = document.createElement('b'); a.textContent = c.fin === undefined && !this.over ? '–' : i + 1; const d = document.createElement('i'); d.style.background = c.color; const n = document.createElement('span'); n.textContent = c.name; const k = document.createElement('small'); k.textContent = CARS[c.car].short; n.append(k); const t = document.createElement('em'); t.textContent = c.fin != null ? (i ? `+${(c.fin - L[0].fin).toFixed(3)}` : fmt(c.fin)) : this.over ? '중단' : '달리는 중'; const q = document.createElement('u'); q.textContent = [c.pen ? `벌칙 +${c.pen}초` : '', c.best ? `최고 랩 ${fmt(c.best)}` : ''].filter(Boolean).join(' · '); e.append(a, d, n, t, q); box.append(e); }); $('podium').hidden = false;
+    const L = this.order(), box = $('podList'); box.textContent = ''; $('podTitle').textContent = this.mine.fin == null ? '경기 끝' : `${L.indexOf(this.mine) + 1}위!`; $('podSub').textContent = (this.crew() ? `${this.crew()}와 달렸어요. ` : '') + (this.over ? (this.room.isHost ? '대기실에서 바로 다시 시작할 수 있어요' : '방장이 다시 시작하면 또 달려요') : this.keep ? '봇은 방장 컴퓨터에서 달려요. 다 들어올 때까지 잠깐만 기다려 주세요' : this.mine.pen ? `벌칙 ${this.mine.pen}초를 더한 기록이에요. 다른 차가 다 들어와야 순위가 정해져요` : '아직 달리는 차가 있어요'); $('podBack').disabled = this.keep;
+    L.forEach((c, i) => { const e = document.createElement('li'); if (c === this.mine) e.className = 'me'; const a = document.createElement('b'); a.textContent = c.fin === undefined && !this.over ? '–' : i + 1; const d = document.createElement('i'); d.style.background = c.color; const n = document.createElement('span'); n.textContent = c.name; const k = document.createElement('small'); k.textContent = CARS[c.car].short; n.append(k); const t = document.createElement('em'); t.textContent = c.fin != null ? (i ? `+${(c.fin - L[i - 1].fin).toFixed(3)}` : fmt(c.fin)) : this.over ? '중단' : '달리는 중'; const q = document.createElement('u'); q.textContent = [c.pen ? `벌칙 +${c.pen}초` : '', c.best ? `최고 랩 ${fmt(c.best)}` : ''].filter(Boolean).join(' · '); e.append(a, d, n, t, q); box.append(e); }); $('podium').hidden = false;
   }
   dispose() { if (this.traffic) this.traffic.mode(null); this.room.extra = null; this.world.signal(0); this.rivals.dispose(); for (const i of ['race', 'lights', 'podium']) $(i).hidden = true; $('race').classList.remove('towing'); $('big').textContent = ''; $('judge').textContent = ''; $('rList').textContent = ''; }
 }

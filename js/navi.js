@@ -18,7 +18,7 @@ export class Navi {
   resize(k) { const d = Math.min(2, window.devicePixelRatio || 1) * k, c = this.c; this.dpr = d; c.width = Math.round(this.w * d); c.height = Math.round(this.h * d); c.style.width = `${Math.round(this.w * k)}px`; c.style.height = `${Math.round(this.h * k)}px`; }
 
   // 1초에 30번만 다시 그린다(눈에는 똑같고, 그래픽이 일을 반만 한다)
-  tick(car, idx, dt, turns) { this.lag = (this.lag || 0) + dt; if (this.lag < 1 / 32) return; const d = this.lag; this.lag = 0; this.draw(car, idx, d, turns); }
+  tick(car, idx, dt, turns, flat = false) { this.flat = flat; this.lag = (this.lag || 0) + dt; if (this.lag < 1 / 32) return; const d = this.lag; this.lag = 0; this.draw(car, idx, d, turns); }
   // car: { x, y, psi, speed }, idx: 지금 트랙 위치, turns: 다음 코너 화살표(왼쪽 아래에 작게)
   draw(car, idx, dt, turns = null) {
     const { g, t, w, h, n, p } = this, N = t.N, open = !!t.open;
@@ -39,7 +39,7 @@ export class Navi {
     }
     const at = Math.floor(idx * n / N), ahead = Math.min(n - 1, Math.round(700 / STEP));
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.clearRect(0, 0, w, h);
+    g.clearRect(0, 0, w, h); if (this.flat) { this.text(g, idx, dt, turns); return; }      // 위에서 보는 시점: 도는 지도는 빼고 코너 화살표와 남은 거리만
     g.save();
     g.beginPath(); g.roundRect(0, 0, w, h, 16); g.clip();
     const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, 'rgba(10,16,26,0.15)'); bg.addColorStop(0.35, 'rgba(10,16,26,0.62)'); bg.addColorStop(1, 'rgba(10,16,26,0.72)');
@@ -61,7 +61,10 @@ export class Navi {
     g.beginPath(); g.moveTo(0, -15); g.lineTo(10.5, 11); g.lineTo(0, 5.5); g.lineTo(-10.5, 11); g.closePath();
     g.fillStyle = '#ffd23f'; g.strokeStyle = '#111'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke(); g.fill();
     g.restore();
-    if (turns) turns.draw(g, idx, dt, 8, h - 8);
+    this.text(g, idx, dt, turns);
+  }
+  text(g, idx, dt, turns) {
+    const { w, t } = this, N = t.N, open = !!t.open, h = this.flat ? 46 : this.h; if (turns) turns.draw(g, idx, dt, this.flat ? (open ? 44 : w / 2 - 58) : 8, h - 8);      // 위에서 볼 때는 차를 가리지 않게 맨 위에
     if (open) { const left = (N - 1 - idx) * t.spacing; g.font = '600 12px system-ui, "Malgun Gothic", sans-serif'; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillStyle = '#eef0f4'; g.fillText(left > 950 ? `도착까지 ${(left / 1000).toFixed(1)}km` : `도착까지 ${Math.max(0, Math.round(left / 10) * 10)}m`, w - 12, h - 12); }
   }
 }

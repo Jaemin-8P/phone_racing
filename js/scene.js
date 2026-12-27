@@ -1,6 +1,6 @@
 // 맵 화면 만들기: 하늘·빛 → 땅 → 길과 길가 → 시설 → 건물 → 나무 → 명물. 부분별 코드는 js/world/ 에 있다. 차 모양은 js/carmodel.js
 import * as THREE from 'three';
-import { toV3, Occ } from './world/kit.js';
+import { toV3, Occ, Cutaway } from './world/kit.js';
 import { addSky, Rain } from './world/sky.js';
 import { loadTextures, makeMats } from './world/mats.js';
 import { buildLand } from './world/land.js';
@@ -56,12 +56,12 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
   buildPlants(ctx); lap('나무');
   buildHalos(ctx);
   const rain = sky.rain > 0 ? new Rain(root, sky.rain, new THREE.Vector3(...sky.horC.clone().multiplyScalar(sky.night ? 6 : 1.25).toArray()).addScalar(sky.night ? 0.12 : 0.05)) : null;
-  root.traverse((o) => { if (o.isLight) o.layers.enable(1); });
+  root.traverse((o) => { if (o.isLight) o.layers.enable(1); }); const cut = new Cutaway(root);      // cut: 위에서 볼 때 길을 가리는 것 잘라 내기
   let lx = 1e9, lz = 1e9, lk = 1;
   const sun = sky.sun, sdir = sky.dir, sx = new THREE.Vector3(), sy = new THREE.Vector3(), c = new THREE.Vector3(), vel = new THREE.Vector3();
   sx.crossVectors(new THREE.Vector3(0, 1, 0), sdir).normalize(); sy.crossVectors(sdir, sx);
   return {
-    root, sun, night: sky.night || sky.lamp > 0.6, exposure: sky.exp, fog: scene.fog, sky, ctx, times: marks, wet: sky.wet, rainAmt: sky.rain,
+    root, sun, cut, night: sky.night || sky.lamp > 0.6, exposure: sky.exp, fog: scene.fog, sky, ctx, times: marks, wet: sky.wet, rainAmt: sky.rain,
     animate(t, dt, cam, v) { uTime.value = t % 3600; for (const f of ctx.anim || []) f(t, dt, cam); if (rain && cam) rain.update(dt, cam.position, v || vel); if (cam && Math.hypot(cam.position.x - lx, cam.position.z - lz) > 6) { lx = cam.position.x; lz = cam.position.z; for (const l of lods) { const d = Math.hypot(l.x - lx, l.z - lz); l.m.visible = d >= l.near && d < (l.far || 1e9) * (l.fix ? 1 : lk); } } if (ctx.waterMesh && cam) ctx.waterMesh.position.y = ctx.land.sea; },
     // 그림자는 차 앞쪽 160m만 선명하게. 그림자 점 간격에 맞춰 옮겨서 가장자리가 떨리지 않게 한다
     follow(pos, fx = 0, fz = 0) { const q = 160 / sun.shadow.mapSize.x; c.set(pos.x + fx * 48, pos.y, pos.z + fz * 48); const a = Math.round(c.dot(sx) / q) * q - c.dot(sx), b = Math.round(c.dot(sy) / q) * q - c.dot(sy); c.addScaledVector(sx, a).addScaledVector(sy, b); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(sdir, 420); },
@@ -72,7 +72,7 @@ export async function buildWorld(scene, track, renderer, opt = {}) {
     mirrorPass(on) { if (ctx.mirror) ctx.mirror.uniforms.uMirK.value = on ? 0 : 0.9; },      // 백미러를 그리는 동안은 바닥 반사를 끈다(반사 그림이 앞쪽 카메라 기준이라)
     // 맵을 바꿀 때 메모리 비우기
     dispose() {
-      scene.remove(root); const seen = new Set();
+      scene.remove(root); cut.dispose(); const seen = new Set();
       root.traverse((o) => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.dispose(); } if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (!seen.has(m)) { seen.add(m); for (const k of ['map', 'emissiveMap', 'alphaMap', 'roughnessMap']) if (m[k] && m[k] !== tex.trees) m[k].dispose(); m.dispose(); } });
       mats.dispose(); sky.dispose(); if (sat) sat.dispose(); if (ctx.mirror) ctx.mirror.dispose();
       scene.environment = null; scene.fog = null;

@@ -194,10 +194,10 @@ function pathFromGeo(geo, spacing) {
   return out;
 }
 
-// 열린 길의 양 끝을 곧게 늘인다(27차): 출발 전 lead m, 도착 뒤 tail m. 길이 뚝 끊겨 보이지 않게 하는 구간이라 기록과는 상관없다
+// 열린 길의 양 끝을 곧게 늘인다(27차): 출발 전 lead m(산길은 pre m), 도착 뒤 tail m. 길이 뚝 끊겨 보이지 않게 하는 구간이라 기록과는 상관없다
 // 맵에 0~1로 적힌 자리(물, 명물)는 늘어난 길이에 맞춰 옮긴다. tailSl: 늘어난 끝의 경사
 function longer(pts, def, ds) {
-  const n = pts.length, k = Math.round(40 / ds), a = Math.round((def.lead || 0) / ds), b = Math.round((def.tail || 0) / ds), P = [], Q = [], dir = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y); return [x / l, y / l, (q[2] - p[2]) / l]; };
+  const n = pts.length, k = Math.round(40 / ds), a = Math.round(((def.lead || 0) + (def.pre || 0)) / ds), b = Math.round((def.tail || 0) / ds), P = [], Q = [], dir = (p, q) => { const x = q[0] - p[0], y = q[1] - p[1], l = Math.hypot(x, y); return [x / l, y / l, (q[2] - p[2]) / l]; };
   const d0 = dir(pts[k], pts[0]), d1 = dir(pts[n - 1 - k], pts[n - 1]), ez = 120; for (let i = a; i > 0; i--) { const s = i * ds; P.push([pts[0][0] + d0[0] * s, pts[0][1] + d0[1] * s, pts[0][2] + d0[2] * ez * (1 - Math.exp(-s / ez)), pts[0][3]]); }
   const e = pts[n - 1], g = def.tailSl || 0; for (let i = 1; i <= b; i++) { const s = i * ds; Q.push([e[0] + d1[0] * s, e[1] + d1[1] * s, e[2] + (d1[2] - g) * ez * (1 - Math.exp(-s / ez)) + g * s, e[3]]); }
   const N = n + a + b, f = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : (a + u * (n - 1)) / (N - 1)); if (def.water) def.water = def.water.map(([t, s, u, v, d]) => [t, s, f(u), f(v), d]); if (def.marks) def.marks = def.marks.map(([m, u, ...r]) => [m, f(u), ...r]);
@@ -271,7 +271,7 @@ export function buildTrack(def, geo, spacing) {
   spacing ??= long > 17000 ? 3 : long > 11000 ? 2.5 : 2;                    // 아주 긴 길은 조금 성기게
   const k = def.scale || 1;
   let pts = real ? pathFromGeo(geo, spacing) : def.poly ? pathFromPoly(def, spacing) : pathFromPoints(def.points, k, spacing);
-  if (real && !geo.closed && (def.lead || def.tail)) pts = longer(pts, def, spacing);
+  if (real && !geo.closed && (def.lead || def.tail || def.pre)) pts = longer(pts, def, spacing);
   const open = real && !geo.closed, half = (def.width ?? def.w ?? 12) / 2;
   if (real && def.room) pts = roomy(pts, def, spacing, open);
   const N = pts.length;
@@ -331,7 +331,7 @@ export function buildTrack(def, geo, spacing) {
     ...walls,                  // wallL/wallR: 중심선에서 벽 안쪽 면까지 거리, kerbL/R·paveL/R·gravL/R: 길 바깥 띠의 폭, typeL/R: 벽 종류
     def, samples, N, length: (open ? N - 1 : N) * spacing, spacing, half, hilly, zone, open, ix,
     // 열린 길의 출발선·도착선 위치(샘플 번호). 닫힌 길은 0
-    startI: open ? Math.min(N - 2, Math.round((24 + (def.lead || 0)) / spacing)) : 0, finishI: open ? Math.max(1, N - 1 - Math.round(((def.after ?? 130) + (def.tail || 0)) / spacing)) : 0,
+    startI: open ? Math.min(N - 2, Math.round((24 + (def.lead || 0) + (def.pre || 0)) / spacing)) : 0, finishI: open ? Math.max(1, N - 1 - Math.round(((def.after ?? 130) + (def.tail || 0)) / spacing)) : 0,
     rain: 0,                   // 0 마름, 1 비(노면이 젖음), 0.5 약한 비
     // 가장 가까운 중심선 점 찾기(hint 근처만 탐색해서 빠르게)
     nearest(x, y, hint = -1) {
@@ -402,6 +402,7 @@ const RAIN2 = { mu: 0.93, roll: 1.03, name: 'wet', loose: 0.98 };          // �
 
 // ── 길 가장자리(23차): 서킷 종류마다 다른 연석·포장 런오프·자갈밭·벽
 // 벽 종류: 0 없음 1 가드레일 2 콘크리트 3 콘크리트+철망 4 타이어 벽 5 산길 가드레일 6 바위·옹벽 7 산울타리 8 짚단 9 돌담 10 다리 난간 11 중앙분리대 12 도시 난간
+export const GRID = 12;      // 서킷 출발 칸 사이(m). 두 줄로 엇갈려 서니까 같은 줄 앞차까지는 이것의 두 배(37차: 8m에서 넓혔다)
 export const WALL = { none: 0, armco: 1, concrete: 2, fence: 3, tyres: 4, rail: 5, rock: 6, hedge: 7, bale: 8, stone: 9, bridge: 10, median: 11, city: 12 };
 const EDGE = {
   gp: { kerb: 1.4, straight: 8.5, inner: 9, out: [12, 0.55, 46], pave: 0.6, grav: true, wall: WALL.armco, pit: WALL.fence, outside: 'grass' },

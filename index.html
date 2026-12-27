@@ -293,7 +293,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <label class="range">전체 맵 크기: 작게 <input type="range" id="set-mapScale" min="0.7" max="1.8" step="0.05"> 크게</label>
     <label><input type="checkbox" id="set-showG"> G 미터 (차가 받는 힘)</label>
     <label><input type="checkbox" id="set-showTires"> 타이어 색 (초록 여유 · 노랑 한계 · 빨강 미끄러짐)</label>
-    <label><input type="checkbox" id="set-cleanHud"> 차 안 시점에서는 G 미터·타이어를 숨기고 내비를 작게</label>
+    <label><input type="checkbox" id="set-cleanHud"> 차 안과 위에서 보는 시점에서는 G 미터·타이어를 숨기고 내비를 작게</label>
     <h3>시야</h3>
     <label class="range">차 밖 시야각 <input type="range" id="set-fov" min="55" max="100" step="1"> <span id="fovVal" class="key"></span></label>
     <label><input type="checkbox" id="set-fovAuto"> 차 안 시야각 자동 <span id="fovRec" class="key"></span></label>
@@ -303,6 +303,9 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <label><input type="checkbox" id="set-mirrorWin"> 화면에 안 들어오는 사이드미러는 가장자리에 작은 창으로</label>
     <label class="range">카메라 따라가기: 차 방향 <input type="range" id="set-rail" min="0" max="1" step="0.05"> 도로 방향(레일)</label>
     <label><input type="checkbox" id="set-comfort"> 멀미 방지 모드 (흔들림·쏠림 끄기, 카메라 부드럽게)</label>
+    <p class="hint">그래도 어지러우면 <b>C</b>를 눌러 <b>위에서 보는 시점</b>으로 바꿔 보세요. 화면이 아예 돌지 않아요.</p>
+    <label class="range sub">위에서 볼 때 각도: 비스듬히 <input type="range" id="set-topTilt" min="48" max="90" step="1"> 똑바로 아래</label>
+    <label class="range sub">위에서 볼 때 높이: 가까이 <input type="range" id="set-topZoom" min="0.55" max="1.8" step="0.05"> 멀리</label>
     <h3>화질</h3>
     <p id="gpuLine" class="hint"></p>
     <div id="gpuHow" hidden><p class="hint">부드럽게 돌아가면 그대로 두면 돼요. <b>끊길 때만</b>: 주소 복사를 누르고 → 새 탭 주소창에 붙여넣고 Enter → 노란 줄의 항목을 <b>Enabled</b>로 → 오른쪽 아래 <b>Relaunch</b>. 그 항목이 안 보이면 안 해도 돼요.</p><button id="gpuCopy" class="btn">주소 복사</button> <code id="gpuUrl"></code></div>

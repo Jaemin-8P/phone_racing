@@ -180,6 +180,42 @@ export function patch(mat, o) {
   return mat;
 }
 
+// ── 위에서 보는 시점(37차): 카메라와 길 사이에 있는 건물·나무를 길이 보이게 잘라 낸다
+// topT: 차 둘레 길 지도(R 길 높이, B 길인지. js/minimap.js의 RoadMask), topB: 지도의 왼쪽 위 자리(x, z)·1/크기·켜짐, topH: 높이의 시작과 범위(m)·차가 있는 길 높이
+export const topU = { topT: { value: null }, topB: { value: new THREE.Vector4(0, 0, 1, 0) }, topH: { value: new THREE.Vector3(0, 128, 0) } };
+const CUT = `if ( topB.w > 0.5 && vW.y > topH.z - 60.0 ) {
+	vec3 rd = vW - cameraPosition; vec2 sl = rd.xz / max( 1e-3, - rd.y ); float h = topH.z; vec4 t = vec4( 0.0 );
+	for ( int n = 0; n < 3; n ++ ) { t = textureLod( topT, ( vW.xz + sl * ( vW.y - h ) - topB.xy ) * topB.z, 0.0 ); if ( t.r < 0.002 ) break; h = topH.x + t.r * topH.y; }
+	if ( t.b > 0.5 && vW.y > h + 2.2 ) { vec4 s = textureLod( topT, ( vW.xz - topB.xy ) * topB.z, 0.0 ); if ( s.b < 0.5 || vW.y > topH.x + s.r * topH.y + 3.5 ) discard; }
+}`;
+// 맵 재질마다 '자르는 셰이더'와 '그냥 셰이더'를 따로 둔다. 다른 시점에서는 자르기 코드가 아예 없어서 느려지지 않는다
+const CS = { on: false }, wraps = new WeakMap();      // 켜져 있는지, 이미 손본 재질(맵이 바뀌어도 계속 쓰는 재질이 있어서 두 번 손보면 안 된다)
+export class Cutaway {
+  get on() { return CS.on; }
+  constructor(root) { this.root = root; this.mats = new Map(); this.done = {}; this.extra = []; root.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) this.wrap(m); }); }
+  wrap(mat) {
+    if (wraps.has(mat)) { this.mats.set(mat, wraps.get(mat)); return; } if (!(mat.isMeshBasicMaterial || mat.isMeshLambertMaterial || mat.isMeshStandardMaterial || mat.isMeshPhongMaterial)) return;
+    const old = mat.onBeforeCompile, own = mat.customProgramCacheKey, key = own === THREE.Material.prototype.customProgramCacheKey ? old.toString() : own.call(mat);
+    const build = (on) => (sh, r) => {
+      old.call(mat, sh, r); if (!on()) return; Object.assign(sh.uniforms, topU); let v = sh.vertexShader, f = sh.fragmentShader;
+      if (!v.includes('varying vec3 vW;')) { v = v.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 wq = vec4( transformed, 1.0 );\n#ifdef USE_INSTANCING\nwq = instanceMatrix * wq;\n#endif\nvW = ( modelMatrix * wq ).xyz; }'); f = f.replace('#include <common>', '#include <common>\nvarying vec3 vW;'); }
+      sh.vertexShader = v; sh.fragmentShader = f.replace('void main() {', `uniform sampler2D topT; uniform vec4 topB; uniform vec3 topH;\nvoid main() {\n${CUT}`);
+    }, name = (on) => () => key + (on() ? '|cut' : ''), now = () => CS.on, w = { build, name };
+    mat.onBeforeCompile = build(now); mat.customProgramCacheKey = name(now); wraps.set(mat, w); this.mats.set(mat, w);
+  }
+  set(on) { this.done[on] ||= Promise.resolve(); if (on === CS.on) return; CS.on = on; for (const m of this.mats.keys()) m.needsUpdate = true; }
+  // on 쪽 셰이더를 미리 만들어 둔다: 달리는 중에 시점을 바꿔도 화면이 멈추지 않게. target: 지금 그리는 그림판(밤에는 번짐 때문에 다르다)
+  warm(on, renderer, scene, camera, target = null) {
+    return (this.done[on] ||= (async () => {
+      const seen = new Set(), twin = new Map(), L = [], yes = () => on;
+      this.root.traverse((o) => { if (!o.isMesh) return; for (const m of [].concat(o.material)) { const w = this.mats.get(m); if (!w) continue; const g = o.geometry.attributes, k = [m.uuid, !!o.isInstancedMesh, !!o.instanceColor, o.receiveShadow, g.color ? g.color.itemSize : 0, !!g.uv, !!g.uv1, !!g.normal].join(); if (seen.has(k)) continue; seen.add(k);
+        let c = twin.get(m); if (!c) { const u = m.userData; m.userData = {}; c = m.clone(); m.userData = u; c.onBeforeCompile = w.build(yes); c.customProgramCacheKey = w.name(yes); twin.set(m, c); this.extra.push(c); } L.push(Object.create(o, { material: { value: c } })); } });
+      const all = { traverse(f) { L.forEach(f); }, traverseVisible() {} }, was = renderer.getRenderTarget(); renderer.setRenderTarget(target); let p; try { p = renderer.compileAsync(all, camera, scene); } finally { renderer.setRenderTarget(was); } await Promise.race([p, new Promise((ok) => setTimeout(ok, 8000))]);
+    })().catch((e) => console.warn(e)));
+  }
+  dispose() { for (const c of this.extra) c.dispose(); this.extra.length = 0; }
+}
+
 // ── 안개: 멀수록 하늘 지평선 색으로 서서히(물리적으로 지수 함수). 톤 매핑 전에 섞어서 하늘 색과 정확히 맞춘다
 const C = THREE.ShaderChunk;
 if (!C.prFog) {
