@@ -448,6 +448,8 @@ function buildEdges(S, N, ds, def, ix, open) {
     return false;
   };
   const corner = def.edge === 'gp' ? 1 / 260 : 1 / 190, slope = 0.32 * ds, slope2 = 0.8 * ds;
+  // 고속도로의 갓길 없는 구간(38차): 2km마다 1km쯤 오른쪽 갓길이 사라진다. 늘 넓으면 갓길로만 달려서 아무도 안 만나고 이긴다. slim: [시작, 끝] 길을 따라 몇 m
+  const slim = out.slim = []; if (def.edge === 'highway') { const end = (N - 1) * ds - (def.tail || 0) - 450; for (let k = 0; ; k++) { const a = (def.lead || 0) + 820 + k * 2050 + 240 * Math.sin(k * 2.4), b = Math.min(end, a + 960 + 180 * Math.cos(k * 1.7)); if (b - a < 400) break; slim.push([a, b]); } }
   for (const [nm, side] of [['L', 1], ['R', -1]]) {
     const off = new Float32Array(N), kb = new Float32Array(N), pv = new Float32Array(N), gr = new Uint8Array(N), ty = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
@@ -455,6 +457,7 @@ function buildEdges(S, N, ds, def, ix, open) {
       let o = E.straight;
       if (isC) o = outer ? Math.min(E.out[2], E.out[0] + need[i] * E.out[1] + v[i] * E.out[1] * 0.12) : E.inner;
       off[i] = o + (def.edge === 'highway' && side > 0 ? -1.9 : 0);          // 고속도로 왼쪽은 중앙분리대가 바로 옆
+      if (side < 0) for (const [a, b] of slim) { const u = Math.min(1, Math.max(0, Math.min(i * ds - a, b - i * ds) / 75 + 1)); off[i] -= 2.2 * u * u * (3 - 2 * u); }
     }
     // 넓은 곳에서 좁은 곳으로 서서히(코너 탈출 쪽도 넉넉하게)
     for (let q = 1; q < 2 * N; q++) { const i = q % N; if (open && i === 0) continue; off[i] = Math.max(off[i], off[ix(i - 1)] - slope); }

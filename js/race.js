@@ -146,8 +146,8 @@ export class Race {
   others(a) { const now = this.time; if (this.traffic) { this.traffic.lag = 0.15 + clamp((this.room.rtt ?? 200) / 2000, 0, 0.4); this.traffic.take(a, this.when(a[1], now), now); } }
   // 고속도로의 다른 차들이 살펴볼, 달리는 차들(방장만). s: 길을 따라 몇 m, lat: 옆, far: 다른 컴퓨터에서 달리는 차인지
   drivers(car, idx) {
-    if (!this.traffic || !this.room.isHost) return; const t = this.track, now = this.time, at = (c, i, far) => { const q = t.samples[i], x = c.x - q.x, y = c.y - q.y; return { s: i * t.spacing + x * q.tx + y * q.ty, lat: x * q.nx + y * q.ny, v: c.vx * q.tx + c.vy * q.ty, far }; };
-    this.traffic.slow = now < this.go; this.traffic.calm = now < this.go + 8; const L = [at(car, idx, false)]; for (const r of this.rivals.list) if (r.drv) L.push(at(r.drv.car, r.drv.idx, false)); else if (r.shown) L.push(at(r, r.idx, true)); return (this.R = L);
+    if (!this.traffic) return; const t = this.track, now = this.time, at = (c, i, far) => { const q = t.samples[i], x = c.x - q.x, y = c.y - q.y; return { s: i * t.spacing + x * q.tx + y * q.ty, lat: x * q.nx + y * q.ny, v: c.vx * q.tx + c.vy * q.ty, far }; };
+    this.traffic.slow = now < this.go; this.traffic.calm = now < this.go + 8; const L = [at(car, idx, false)]; for (const r of this.rivals.list) if (r.drv) L.push({ ...at(r.drv.car, r.drv.idx, false), id: r.id, car: r.drv.done ? null : r.drv.car }); else if (r.shown) L.push({ ...at(r, r.idx, true), id: r.id }); this.traffic.ghost = this.done || this.ghostT > 0; return (this.R = L);
   }
   // 내가 결승선(또는 출발선)을 지남
   line(t) {

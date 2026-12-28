@@ -48,10 +48,10 @@ const settings = (() => {
     if (!MAPS[s.map]) s.map = DEFAULTS.map;
     if (!CARS[s.car]) s.car = DEFAULTS.car;
     // 주행 모드는 차종마다 따로 기억한다(21차). 서킷형은 날개와 타이어로 붙어 달리는 차라서 처음엔 그립 모드
-    if (!s.modeBy) s.modeBy = { mountain: s.mode, city: s.mode, circuit: 'grip' };
+    if (!s.modeBy) s.modeBy = { mountain: s.mode, city: s.mode, circuit: 'grip' }; { const o = s.modeBy; if (o.mountain) s.modeBy = { light: o.mountain, sport: o.mountain, turbo: o.city ?? o.mountain, gt: o.circuit, super: o.circuit }; }      // 38차: 종류를 빠르기별로 다시 나눔
     s.mode = s.modeBy[CARS[s.car].cls] ?? s.mode;
     return s;
-  } catch (e) { return { ...DEFAULTS, modeBy: { mountain: 'grip', city: 'grip', circuit: 'grip' } }; }
+  } catch (e) { return { ...DEFAULTS, modeBy: {} }; }
 })();
 let solo = null;      // 방에 있는 동안 원래 내 맵·날씨·시간(방에서는 방장이 고른 것을 쓰고, 저장은 내 것으로 한다)
 const save = () => { try { localStorage.setItem('pr-settings', JSON.stringify(solo ? { ...settings, ...solo } : settings)); } catch (e) {} };
@@ -415,7 +415,7 @@ function saveSpot() {
 }
 function goSpot() {
   if (flow !== 'train') return; if (!spot) { note('먼저 T를 눌러 연습할 자리를 저장하세요', 2.5); return; } if (autopilot) toggleBot(); hideResult();
-  resetToTrack(spot.i); Object.assign(car, spot.c); car.wheels.forEach((w, k) => { w.omega = spot.w[k]; }); lap.timing = lap.halfway = false; lap.done = false; held = 0.8; spot.t0 = null; trainBar();
+  resetToTrack(spot.i); Object.assign(car, spot.c); car.wheels.forEach((w, k) => { w.omega = spot.w[k]; }); lap.timing = lap.halfway = false; lap.done = false; held = 0.8; spot.t0 = null; trainBar(); if (traffic) traffic.works.heal();
 }
 function trainStep() {      // 구간 끝을 지났는지
   if (!spot || spot.t0 == null) return; const N = track.N; let k = trackIdx - spot.end; if (!track.open) { if (k > N / 2) k -= N; if (k < -N / 2) k += N; }
@@ -684,7 +684,7 @@ function frame(now) {
     acc -= STEP; simT += STEP; n++;
   }
   if (n >= 120) acc = 0;
-  impact = Math.max(impact, struck); struck = 0;                                        // 다른 사람이 내 차를 박았다고 알려 옴
+  impact = Math.max(impact, struck, traffic && traffic.on ? traffic.bang || 0 : 0); struck = 0; if (traffic && traffic.on) { const w = traffic.works.ahead(traffic.ps, traffic.plat); if (w) note(`${Math.max(1, Math.round(w[0] / 100)) * 100}m 앞 ${w[1] ? `공사 · ${w[1] > 0 ? '왼쪽' : '오른쪽'} 끝 차로가 막혀요` : '부터 갓길이 없어요'}`.replace('앞 부터', '앞부터'), 4); }                                        // 다른 사람이 내 차를 박았다고 알려 옴
   { // 벽에 닿음: 불꽃, 긁히는 소리, 흔들림, 살짝 멈칫
     const c = collideWalls.c, on = c.on; c.on = false;
     if (on && car.speed > 3) sparks.emit(c.x, c.y, car.z, c.nx, c.ny, car.vx, car.vy, Math.max(impact, 0.25));

@@ -5,7 +5,7 @@ import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
 import { LAPS } from './data/stats.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 37, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 38, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
 const LONG = NF * 48;                                                                      // 한 번에 받는 가장 긴 위치 묶음(차 8대 + 밀었다는 소식 + 고속도로의 다른 차들)
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
@@ -32,7 +32,7 @@ export class Room {
   create(me, set = {}) {
     this.leave(true);
     return new Promise((ok, no) => {
-      let tries = 0, done = false, bad; this.giveUp = () => { done = true; clearTimeout(bad); no(new Error('')); }; const open = (code) => { if (done) return; done = true; this.giveUp = null; this.isHost = true; this.id = 0; this.off = 0; this.next = 1; this.state = { ...DEF, ...set, code, phase: 'lobby', n: 0, players: [{ id: 0, name: cleanName(me.name) || '방장', car: me.car, mode: me.mode, color: 0, ready: true, host: true, in: true, ping: 0 }] }; this.beatAt = 0; this.timer = setInterval(() => this.tick(), 500); this.sync(); this.tell(); ok(code); };
+      let tries = 0, done = false, bad; this.giveUp = () => { done = true; clearTimeout(bad); no(new Error('')); }; const open = (code) => { if (done) return; done = true; this.giveUp = null; this.isHost = true; this.id = 0; this.off = 0; this.next = 1; this.state = { ...DEF, ...set, code, phase: 'lobby', n: 0, players: [{ id: 0, name: cleanName(me.name) || '방장', car: me.car, mode: me.mode, color: 0, ready: true, host: true, in: true, ping: 0 }] }; this.fit(); this.beatAt = 0; this.timer = setInterval(() => this.tick(), 500); this.sync(); this.tell(); ok(code); };
       const go = () => {
         let code = ''; for (let i = 0; i < 4; i++) code += ABC[Math.floor(Math.random() * ABC.length)];
         const relay = this.relay = new RelayHost(code, { join: (c) => this.welcome(c), cast: (bus, from, a) => this.heard(from, a) });
@@ -154,7 +154,7 @@ export class Room {
   all(d) { for (const c of this.conns.values()) if (c.open && c.pid !== undefined) c.send(d); }
   sync() { if (!this.state) return; if (this.isHost) this.all({ t: 'room', s: this.state }); this.on.room(this.state); }
   // 차 종류를 정해 두었으면 맞지 않는 차는 그 종류의 첫 차로
-  fit() { const S = this.state; if (S.cls === 'all') return; for (const p of S.players) if (CARS[p.car].cls !== S.cls) { p.car = Object.keys(CARS).find((k) => CARS[k].cls === S.cls); if (!p.host) p.ready = false; } }
+  fit() { const S = this.state; if (S.cls !== 'all' && !Object.values(CARS).some((c) => c.cls === S.cls)) S.cls = 'all'; if (S.cls === 'all') return; for (const p of S.players) if (CARS[p.car].cls !== S.cls) { p.car = Object.keys(CARS).find((k) => CARS[k].cls === S.cls); if (!p.host) p.ready = false; } }
   setMe(o) { const m = this.me; if (!m) return; if (this.isHost) { Object.assign(m, o); m.ready = true; this.fit(); this.sync(); } else { const t = performance.now(), w = this.want; Object.assign(m, o); this.want = { t, o: { ...(w && t - w.t < 2500 ? w.o : null), ...o } }; this.host.send({ t: 'me', ...o }); this.on.room(this.state); } }
   // 손님이 고른 것은 방장의 답을 기다리지 않고 내 화면에 바로 보여 준다. 그사이 온 옛날 소식이 되돌려 놓지 않게 2.5초까지 붙잡는다
   hold() { const w = this.want, m = this.me; if (!w || !m) return; if (performance.now() - w.t > 2500 || Object.entries(w.o).every(([k, v]) => m[k] === v)) this.want = null; else Object.assign(m, w.o); }

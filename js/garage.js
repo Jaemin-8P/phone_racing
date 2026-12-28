@@ -126,7 +126,7 @@ export class Garage {
     if (MAPS[m].cls === 'f1') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
     // 차 설명
     $('carName').textContent = c.name; $('carTag').textContent = c.tag;
-    $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력 · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
+    $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력${c.real.ps !== c.ps ? `(실제 ${c.real.ps})` : ''} · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
     const G = groupOf(k), bars = $('bars'); bars.textContent = '';
     for (const [name, f, txt] of BARS) { const v = G.map((q) => f(SPEC[q])), lo = Math.min(...v), hi = Math.max(...v), t = hi > lo ? (f(s) - lo) / (hi - lo) : 1; const r = el('div', 'bar'); r.append(el('span', '', name)); const i = el('i'); i.append(el('u')); i.firstChild.style.width = `${18 + t * 82}%`; r.append(i, el('em', '', txt(s))); bars.append(r); }
     const tr = $('traits'); tr.textContent = '';
