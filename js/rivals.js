@@ -37,7 +37,7 @@ export class Rival {
     this.ready = Promise.all([carFile(car), carFile('driver'), live && live.ready, plateReady]).then(([f, d]) => {
       if (this.dead) return; const G = f.groups; put(near, G.body, M); put(near, G.badge, M, { cast: false }); put(near, G.cabin, M, { cast: false }); if (G.pillar) put(near, G.pillar, M); if (G.pod) put(near, G.pod, M); const P = plates(car, B, both);
       put(far, G.bodyL || G.body, { ...M, tail: M.tailIn }); for (const w of this.wheels) { put(w.n, G.wheel, M); put(w.cal, G.caliper, M); put(w.f, G.wheelL || G.wheel, M); }
-      const dr = new THREE.Group(); dr.position.set(-(B.eye[0] - B.xF), B.eye[1], B.eye[2]); near.add(dr); put(dr, d.groups.helmet, M); if (!F) put(dr, d.groups.torso, M); if (F) { const h = dr.clone(); far.add(h); } this.plates = P;
+      const dr = new THREE.Group(); dr.position.set(-(B.eye[0] - B.xF), B.eye[1], B.eye[2]); near.add(dr); put(dr, d.groups.helmet, M); if (!F) put(dr, d.groups.torso, M); if (F) { const h = dr.clone(); far.add(h); } this.plates = P; this.isNear = undefined;
     }).catch((e) => console.error(e));
   }
   // 받은 상태: { t(경기 시계, 초), x, y, z, psi, vx, vy, r(도는 빠르기), at(빨라지는 정도), steer, flags, ack(칸 번호 → 어디까지 받았는지) }.
@@ -89,7 +89,8 @@ export class Rival {
   // 충돌 계산에 쓰는 상자(차체 가운데). ahead: 화면에 보이는 때보다 몇 초 뒤의 자리인지
   box(ahead = 0) { const c = this.bx ||= { g: this.g }; c.psi = this.psi + this.w * ahead; c.x = this.x + this.vx * ahead + this.cx * Math.cos(c.psi); c.y = this.y + this.vy * ahead + this.cx * Math.sin(c.psi); c.vx = this.vx; c.vy = this.vy; return c; }
   solid(ahead) { const c = this.by ||= { m: this.g.m, I: this.I }; c.x = this.x + this.vx * ahead; c.y = this.y + this.vy * ahead; c.vx = this.vx; c.vy = this.vy; c.w = this.w; return c; }
-  lod(near) { if (this.isNear === near) return; this.isNear = near; this.near.visible = near; this.far.visible = !near; for (const w of this.wheels) { w.n.visible = w.cal.visible = near; w.f.visible = !near; } }
+  lod(near) { if (this.isNear === near) return; this.isNear = near; for (const m of this.plates || []) { m.userData.x0 ??= m.position.x; m.position.x = m.userData.x0 + (near ? 0 : m.rotation.y < 0 ? -0.03 : 0.03); }      // 멀리서 쓰는 가벼운 몸은 번호판 자리의 홈이 메워져 있어서, 판을 3cm 내놓는다(39차)
+    this.near.visible = near; this.far.visible = !near; for (const w of this.wheels) { w.n.visible = w.cal.visible = near; w.f.visible = !near; } }
   dispose() { this.dead = true; this.group.removeFromParent(); this.tag.removeFromParent(); this.tag.material.map.dispose(); this.tag.material.dispose(); for (const k in this.M) this.M[k].dispose(); if (this.plates) { this.plates[0].material.dispose(); for (const m of this.plates) m.geometry.dispose(); } }
 }
 const TMP = new THREE.Vector3(), TF = new THREE.Vector3(), TZ = new THREE.Vector3(), TX = new THREE.Vector3(), MB = new THREE.Matrix4();

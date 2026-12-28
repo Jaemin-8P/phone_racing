@@ -228,7 +228,7 @@ phone = new PhoneLink({
   onOpen: () => tellPhone(),
 });
 
-// 팝업 헤드라이트가 달린 차(AE86): Q 왼쪽, E 오른쪽. 누르고 있는 동안만 반대로 움직인다(윙크)
+// 팝업 헤드라이트가 달린 차(AE86·로드스터 NA·RX-7): Q 왼쪽, E 오른쪽. 누르고 있는 동안만 반대로 움직인다(윙크)
 function wink(side, on) { if (view && view.popup) view.popup.hold(side, on); }
 const tellPhone = () => phone.send && phone.send({ type: 'car', wink: !!(view && view.popup) });      // 폰의 윙크 버튼은 그런 차일 때만 보인다
 
@@ -684,7 +684,7 @@ function frame(now) {
     acc -= STEP; simT += STEP; n++;
   }
   if (n >= 120) acc = 0;
-  impact = Math.max(impact, struck, traffic && traffic.on ? traffic.bang || 0 : 0); struck = 0; if (traffic && traffic.on) { const w = traffic.works.ahead(traffic.ps, traffic.plat); if (w) note(`${Math.max(1, Math.round(w[0] / 100)) * 100}m 앞 ${w[1] ? `공사 · ${w[1] > 0 ? '왼쪽' : '오른쪽'} 끝 차로가 막혀요` : '부터 갓길이 없어요'}`.replace('앞 부터', '앞부터'), 4); }                                        // 다른 사람이 내 차를 박았다고 알려 옴
+  impact = Math.max(impact, struck, traffic && traffic.on ? traffic.bang || 0 : 0); struck = 0;// 다른 사람이 내 차를 박았다고 알려 옴
   { // 벽에 닿음: 불꽃, 긁히는 소리, 흔들림, 살짝 멈칫
     const c = collideWalls.c, on = c.on; c.on = false;
     if (on && car.speed > 3) sparks.emit(c.x, c.y, car.z, c.nx, c.ny, car.vx, car.vy, Math.max(impact, 0.25));

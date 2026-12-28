@@ -149,10 +149,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .trait b { display: block; font-size: 12.5px; } .trait span { display: block; padding-left: 15px; position: relative; color: #d3d9e4; }
 .trait span::before { position: absolute; left: 0; font-weight: 800; } .trait .up::before { content: "+"; color: var(--good); } .trait .down::before { content: "−"; color: #ffb35c; }
 
-#carStrip { flex: 1; min-width: 0; display: flex; gap: 14px; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
-.gName { line-height: 16px; height: 16px; font-size: 11.5px; font-weight: 700; color: var(--dim); margin: 0 0 4px 3px; } .gRow { display: flex; gap: 5px; }
-.carGroup { flex: 1 1 0; min-width: min-content; }
-.carCard { flex: 1 1 0; min-width: 66px; max-width: 120px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--text); background: rgba(255, 255, 255, 0.045); border: 1.5px solid transparent; border-radius: 10px; padding: 2px 2px 6px; cursor: pointer; white-space: nowrap; }
+#carStrip { flex: 1; min-width: 0; display: grid; gap: 7px; align-content: end; }
+.clsTabs { display: flex; gap: 5px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+.clsTab { flex: none; font: inherit; font-size: 13px; font-weight: 700; color: #c3cad6; background: rgba(255, 255, 255, 0.07); border: 0; border-radius: 999px; padding: 5px 13px; cursor: pointer; white-space: nowrap; } .clsTab i { font-style: normal; font-size: 11px; font-weight: 600; opacity: 0.65; margin-left: 5px; }
+.clsTab:hover { background: rgba(255, 255, 255, 0.14); } .clsTab.on { color: #062430; background: var(--accent); }
+.clsSay { flex: 0 1 auto; min-width: 0; margin-left: 8px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carGroup { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; } .carGroup[hidden] { display: none; }
+.carCard { flex: 0 1 138px; min-width: 92px; font: inherit; font-size: 13px; font-weight: 700; color: var(--text); background: rgba(255, 255, 255, 0.045); border: 1.5px solid transparent; border-radius: 12px; padding: 3px 4px 6px; cursor: pointer; white-space: nowrap; } .carCard small { display: block; font-size: 11px; font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; }
 .carCard .carPic { width: 100%; aspect-ratio: 224 / 104; display: block; background: url(../assets/cars/thumbs.webp) no-repeat; background-size: 100% auto; } .carCard:hover { background: rgba(255, 255, 255, 0.1); } .carCard.on { border-color: var(--accent); background: rgba(76, 201, 240, 0.12); }
 .goBox { flex: none; width: 212px; display: grid; gap: 5px; }
 .goBox label { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--dim); } .goBox label.off { opacity: 0.35; pointer-events: none; }
@@ -164,7 +167,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #resList div { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-top: 1px solid var(--line); color: var(--dim); } #resList b { color: var(--text); font-variant-numeric: tabular-nums; }
 .resBtns { display: grid; gap: 8px; margin-top: 14px; } #result[hidden] { display: none; }
 #loading { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: #0f1115; text-align: center; } #loading b { display: block; font-size: 30px; } #loading span { color: var(--dim); }
-@media (max-height: 760px) { #garage { padding: 12px 16px; gap: 8px 16px; } .mapCard { padding: 4px 9px; } .trait { padding: 5px 10px; } }
+@media (max-height: 760px) { #garage { padding: 12px 16px; gap: 8px 16px; } .carCard { flex-basis: 116px; } .mapCard { padding: 4px 9px; } .trait { padding: 5px 10px; } }
 
 /* 차 안 시점: 계기판과 거울이 보이게 화면 표시를 줄인다 */
 .inside #gPanel, .inside #tires { display: none; }
@@ -223,7 +226,7 @@ kbd { font: inherit; font-size: 11px; font-weight: 700; line-height: 1; color: v
 .lbSet .rules { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font-size: 12.5px; color: var(--dim); } #r-rules { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 6px; } .lbSet .chk { justify-content: flex-start; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); color: var(--text); cursor: pointer; } .lbSet .chk input { margin: 0; accent-color: var(--accent); } .lbSet .chk:has(input:disabled) { cursor: default; opacity: 0.75; } #ruleHint { margin: 1px 0 2px; font-size: 11.5px; line-height: 1.45; color: var(--dim); word-break: keep-all; } #ruleHint[hidden] { display: none; }
 .lbSet select, #train select { font: inherit; font-size: 12.5px; color: var(--text); background: #1d212a; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; } .lbSet label > select { width: 101px; padding-right: 0; } .lbSet .wide, .lbSet .rules, #ruleHint { grid-column: 1 / -1; } select:disabled { opacity: 0.6; } .lbSet select[hidden] { display: none; }
 #roomHint { margin: 0 2px; font-size: 12.5px; line-height: 1.5; color: #fff; word-break: keep-all; } .lbFoot { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; } .lbFoot .link { flex: none; padding: 1px 2px; }
-.carGroup.off { opacity: 0.3; pointer-events: none; } #go:disabled { filter: grayscale(0.8) brightness(0.7); cursor: default; } .guest .mapCard, .guest #mapTabs { cursor: default; }
+.carGroup.off, .clsTab.off { opacity: 0.3; pointer-events: none; } #go:disabled { filter: grayscale(0.8) brightness(0.7); cursor: default; } .guest .mapCard, .guest #mapTabs { cursor: default; }
 
 /* ── 방 만들기·들어가기 ── */
 #multi .card { max-width: 600px; } .lead { margin: 0 0 14px; font-size: 14px; line-height: 1.6; color: #d3d9e4; word-break: keep-all; }

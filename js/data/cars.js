@@ -71,10 +71,10 @@ const MAX_STEER = { mountain: 0.95, city: 0.95, circuit: 0.95, formula: 0.75 }; 
 // 차 종류(38차에 빠르기별로 다시 나눔): 같은 종류끼리는 직선도 한 바퀴도 비슷한 빠르기라서 실력으로 겨룬다
 export const CLASSES = {
   light: { name: '라이트', desc: '130마력쯤. 가볍고 얌전해서 실력이 그대로 드러나요' },
-  sport: { name: '스포츠', desc: '200마력쯤. 가벼운 몸으로 코너를 이어 가요' },
-  turbo: { name: '터보', desc: '250~300마력. 산길과 도시에서 가장 재미있는 힘' },
-  gt: { name: 'GT', desc: '500~600마력. 넓고 빠른 코스' },
-  super: { name: '슈퍼카', desc: '700마력쯤. 직선도 코너도 가장 빠른 도로용 차' },
+  sport: { name: '스포츠', desc: '180~220마력. 가벼운 몸으로 코너를 이어 가요' },
+  turbo: { name: '터보', desc: '250~290마력. 산길과 도시에서 가장 재미있는 힘' },
+  gt: { name: 'GT', desc: '490~640마력. 넓고 빠른 코스에 어울려요' },
+  super: { name: '슈퍼카', desc: '720~800마력. 직선도 코너도 가장 빠른 도로용 차' },
   formula: { name: '포뮬러', desc: '서킷 전용 괴물. 무게와 출력이 모두 같음' },
 };
 
@@ -83,10 +83,10 @@ export const CARS = {
   ae86: mk({
     name: 'Toyota AE86 (Sprinter Trueno)', short: 'AE86', cls: 'light', feel: 'mountain', year: '1983~87',
     color: 0xf2f2ee, color2: 0x17181b,
-    tag: '가장 가볍고 가장 약한 차. 속도를 잃지 않는 운전이 전부',
+    tag: '작고 가볍고 힘은 약한 차. 속도를 잃지 않는 운전이 전부',
     traits: [
-      ['970kg · 폭 1.63m, 가장 작고 가벼움', '좁은 길에서 여유가 있고 방향 전환이 빨라요', ''],
-      ['128마력', '악셀을 끝까지 밟아도 겁나지 않아요', '오르막과 직선에서 가장 느려요'],
+      ['970kg · 폭 1.63m, 가장 좁음', '좁은 길에서 여유가 있고 방향 전환이 빨라요', ''],
+      ['128마력', '악셀을 끝까지 밟아도 겁나지 않아요', '오르막과 직선에서 느려요'],
       ['좁은 타이어', '낮은 속도에서도 뒤가 잘 흘러요', '코너 그립이 낮아요'],
       ['팝업 헤드라이트', 'Q·E 키(폰은 윙크 버튼)로 윙크해요', ''],
     ],
@@ -100,10 +100,49 @@ export const CARS = {
     gears: [3.587, 2.022, 1.384, 1.000, 0.861], finalDrive: 4.30, shiftTime: 0.24,   // [공개] T50 5단
     driven: 'rear', lsd: { preload: 60, ramp: 0.40, viscous: 120 }, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
   }),
+  roadster: mk({
+    name: 'Eunos Roadster (NA 1.6)', short: '로드스터 NA', cls: 'light', feel: 'mountain', year: '1989~97',
+    color: 0x1f4a35, color2: 0x17181b,
+    tag: '손발에 딱 붙는 2인승. 가볍고 솔직해요',
+    traits: [
+      ['955kg · 앞뒤 무게 52:48', '방향 전환이 가볍고 미끄러져도 잡기 쉬워요', ''],
+      ['짧은 휠베이스 2.27m', '좁은 산길에서 재빨라요', '빠른 속도에서는 조금 예민해요'],
+      ['120마력 자연흡기', '악셀을 마음껏 밟아도 돼요', '오르막과 직선에서 느려요'],
+      ['팝업 헤드라이트', 'Q·E 키(폰은 윙크 버튼)로 윙크해요', ''],
+    ],
+    mass: 955, frontWeight: 0.52, wheelbase: 2.265, trackF: 1.41, trackR: 1.43, length: 3.97, width: 1.675, height: 1.235, // [공개]
+    clearance: 0.125, cgHeight: 0.46, gripK: 0.95, rollFront: 0.60, izK: 0.84,
+    wheelRadius: 0.289, tireWidth: 0.185, wheelInertia: 0.9,        // 185/60R14
+    CdA: 0.66,                                                      // [공개] Cd 0.38
+    engine: '1.6L 자연흡기 4기통', ps: 120, sound: { cyl: 4 }, redline: 7200, launchRpm: 4800,
+    torqueCurve: [[1000, 98], [2000, 115], [3000, 124], [4000, 131], [5000, 136], [5500, 137], [6000, 134], [6500, 130], [7000, 118], [7200, 110]],
+    engineInertia: 0.10, engineBrake: 36,
+    gears: [3.136, 1.888, 1.330, 1.000, 0.814], finalDrive: 4.30, shiftTime: 0.20,
+    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 140 }, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+  }),
+  swift: mk({
+    name: 'Suzuki Swift Sport (ZC33S)', short: '스위프트', cls: 'light', feel: 'city', year: '2017~25',
+    color: 0x1f62b8, color2: 0x17181b,
+    tag: '970kg에 터보. 앞바퀴로 끌고 가는 꼬마 로켓',
+    traits: [
+      ['1.4L 터보 230Nm', '낮은 회전부터 힘이 나서 코너를 나올 때 빨라요', '높은 회전에서는 힘이 빠져요'],
+      ['앞바퀴굴림', '곧게 잘 나가고 스핀이 잘 안 나요', '코너에서 많이 밟으면 앞이 밀려요. 드리프트는 사이드로만 걸려요'],
+      ['970kg', '브레이크와 방향 전환이 가벼워요', ''],
+    ],
+    mass: 970, frontWeight: 0.62, wheelbase: 2.45, trackF: 1.51, trackR: 1.515, length: 3.89, width: 1.735, height: 1.50, // [공개]
+    clearance: 0.12, cgHeight: 0.52, gripK: 0.98, rollFront: 0.52, izK: 0.88,
+    wheelRadius: 0.304, tireWidth: 0.195, wheelInertia: 1.2,        // 195/45R17
+    CdA: 0.70,
+    engine: '1.4L 터보 4기통', ps: 140, sound: { cyl: 4, turbo: 1 }, redline: 6300, launchRpm: 3000,
+    torqueCurve: [[1000, 120], [1500, 165], [2000, 210], [2500, 230], [3500, 230], [4000, 222], [4500, 208], [5000, 194], [5500, 179], [6000, 152], [6300, 135]],
+    engineInertia: 0.11, engineBrake: 34,
+    gears: [3.615, 2.047, 1.518, 1.156, 0.918, 0.794], finalDrive: 3.944, shiftTime: 0.20,   // [공개] 6단
+    driven: 'front', lsd: { preload: 40, ramp: 0.34, viscous: 150 }, driftPush: 2.3,
+  }),
   mx5: {
     name: 'Mazda MX-5 (ND 2.0)', short: 'MX-5', cls: 'sport', feel: 'mountain', year: '2016~',
     color: 0x9b1520,
-    tag: '앞뒤 무게가 딱 반반, 다루기 가장 쉬운 차',
+    tag: '앞뒤 무게가 딱 반반, 다루기 쉬운 차',
     traits: [
       ['1,062kg 가벼운 차체', '방향을 빨리 바꾸고 적은 힘으로도 잘 나가요', ''],
       ['앞뒤 무게 50:50 · 짧은 차체', '미끄러져도 예측하기 쉬워요', '고속에서는 덜 안정적이에요'],
@@ -166,6 +205,44 @@ export const CARS = {
     handbrake: true,               // 손으로 당기는 사이드브레이크 [공개]
     handbrakeTorque: 2600,         // Nm, 뒷바퀴 합계(잠글 수 있을 만큼) [추정]
   },
+  gr86: mk({
+    name: 'Toyota GR86 (ZN8)', short: 'GR86', cls: 'sport', feel: 'mountain', year: '2021~',
+    color: 0x1d4fa0, color2: 0x17181b,
+    tag: '낮게 깔린 엔진, 드리프트 입문의 교과서',
+    traits: [
+      ['2.4L 박서 엔진', '엔진이 낮게 깔려서 코너에서 덜 기울어요', ''],
+      ['앞뒤 53:47 · 휠베이스 2.58m', '드리프트 각도를 잡고 버티기 쉬워요', '셋 중 가장 무거워요(1,270kg)'],
+      ['250Nm 자연흡기', '중간 회전에서 힘이 고르게 나와요', ''],
+    ],
+    mass: 1270, frontWeight: 0.53, wheelbase: 2.575, trackF: 1.52, trackR: 1.55, length: 4.265, width: 1.775, height: 1.31, // [공개]
+    clearance: 0.13, cgHeight: 0.445, gripK: 1.01, rollFront: 0.58,
+    wheelRadius: 0.315, tireWidth: 0.215, wheelInertia: 1.3,        // 215/40R18
+    CdA: 0.60,
+    engine: '2.4L 자연흡기 4기통 박서', ps: 235, sound: { cyl: 4 }, redline: 7500, launchRpm: 4500,
+    torqueCurve: [[1000, 165], [2000, 205], [3000, 238], [3700, 250], [4500, 243], [5500, 241], [6500, 240], [7000, 236], [7500, 218]],
+    engineInertia: 0.13, engineBrake: 46,
+    gears: [3.626, 2.189, 1.541, 1.213, 1.000, 0.767], finalDrive: 4.10, shiftTime: 0.20,   // [공개] 6단
+    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 }, driftPush: 3.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+  }),
+  ek9: mk({
+    name: 'Honda Civic Type R (EK9)', short: '시빅 EK9', cls: 'sport', feel: 'city', year: '1997~2000',
+    color: 0xf1eee2, color2: 0xb3121a,
+    tag: '8,800rpm까지 도는 앞바퀴굴림의 전설',
+    traits: [
+      ['1.6L 자연흡기 8,200rpm', '높은 회전에서 끝까지 힘이 나요', '낮은 회전에서는 힘이 없어요'],
+      ['앞바퀴굴림 + LSD', '코너를 나올 때 앞바퀴가 안쪽으로 끌어당겨요', '드리프트는 사이드로만 걸려요'],
+      ['1,070kg', '브레이크를 늦게 밟아도 잘 서요', '뒤가 가벼워서 브레이크 밟으며 꺾으면 뒤가 돌아요'],
+    ],
+    mass: 1070, frontWeight: 0.62, wheelbase: 2.62, trackF: 1.48, trackR: 1.48, length: 4.18, width: 1.695, height: 1.36, // [공개]
+    clearance: 0.135, cgHeight: 0.48, gripK: 1.01, rollFront: 0.50, izK: 0.88,
+    wheelRadius: 0.298, tireWidth: 0.195, wheelInertia: 1.0,        // 195/55R15
+    CdA: 0.68,
+    engine: '1.6L 자연흡기 4기통(VTEC)', ps: 185, sound: { cyl: 4 }, redline: 8800, launchRpm: 5500,
+    torqueCurve: [[1000, 98], [2000, 122], [3000, 138], [4000, 147], [5000, 148], [5800, 147], [6200, 154], [7000, 159], [7500, 160], [8200, 158.5], [8600, 148], [8800, 138]],
+    engineInertia: 0.09, engineBrake: 44,
+    gears: [3.230, 2.105, 1.458, 1.107, 0.848], finalDrive: 4.40, shiftTime: 0.18,   // [공개] 5단
+    driven: 'front', lsd: { preload: 60, ramp: 0.42, viscous: 170 }, driftPush: 2.6,
+  }),
   s15: mk({
     name: 'Nissan Silvia S15 Spec-R', short: '실비아 S15', cls: 'turbo', feel: 'mountain', year: '1999~2002',
     color: 0x2f6fb5,
@@ -183,9 +260,28 @@ export const CARS = {
     torqueCurve: [[1000, 140], [2000, 185], [3000, 235], [4000, 266], [4800, 275], [5600, 275], [6400, 274], [7000, 240], [7300, 215]],
     engineInertia: 0.15, engineBrake: 45,
     gears: [3.626, 2.200, 1.541, 1.213, 1.000, 0.767], finalDrive: 3.692, shiftTime: 0.22,   // [공개] 6단
-    driven: 'rear', lsd: { preload: 40, ramp: 0.38, viscous: 130 }, driftPush: 2.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 40, ramp: 0.38, viscous: 130 }, driftPush: 3.2, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
   }),
 
+  rx7: mk({
+    name: 'Mazda RX-7 (FD3S)', short: 'RX-7', cls: 'turbo', feel: 'mountain', year: '1991~2002',
+    color: 0xe0ae1c, color2: 0x17181b,
+    tag: '작고 가벼운 로터리 엔진, 앞뒤 무게 50:50',
+    traits: [
+      ['로터리 트윈터보', '높은 회전까지 막힘없이 돌아요', '낮은 회전에서는 반응이 늦어요'],
+      ['앞뒤 무게 50:50 · 키 1.23m', '코너가 빠르고 방향 전환이 날카로워요', '한계를 넘으면 순식간에 돌아요'],
+      ['팝업 헤드라이트', 'Q·E 키(폰은 윙크 버튼)로 윙크해요', ''],
+    ],
+    mass: 1270, frontWeight: 0.50, wheelbase: 2.425, trackF: 1.46, trackR: 1.46, length: 4.285, width: 1.76, height: 1.23, // [공개]
+    clearance: 0.13, cgHeight: 0.43, gripK: 1.00, rollFront: 0.58, izK: 0.82,
+    wheelRadius: 0.320, tireWidth: 0.235, tireWidthR: 0.255, wheelInertia: 1.4,        // 235/45R17 · 255/40R17
+    CdA: 0.62, ClA: 0.05, aeroFront: 0.40,
+    engine: '1.3L 로터리 트윈터보', ps: 280, sound: { cyl: 4, turbo: 1, rotary: 1 }, redline: 8000, launchRpm: 5000,
+    torqueCurve: [[1000, 120], [2000, 205], [2500, 255], [3500, 290], [4500, 306], [5000, 314], [6000, 310], [6500, 302.5], [7000, 285], [7500, 262], [8000, 232]],
+    engineInertia: 0.10, engineBrake: 34,
+    gears: [3.483, 2.015, 1.391, 1.000, 0.719], finalDrive: 4.30, shiftTime: 0.22,   // [공개] 5단
+    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 }, driftPush: 3.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+  }),
   // ───────── 도시형: 순간가속과 트랙션의 4륜 ─────────
   gryaris: mk({
     name: 'Toyota GR Yaris (2024)', short: 'GR 야리스', cls: 'turbo', feel: 'city', year: '2024~',
@@ -205,7 +301,7 @@ export const CARS = {
     engineInertia: 0.14, engineBrake: 42,
     gears: [3.538, 2.238, 1.535, 1.162, 0.919, 0.767], finalDrive: 3.941, shiftTime: 0.28, driveEff: 0.82,   // [공개·환산] 6단
     driven: 'all', split: 0.52, driftSplit: 0.72, center: { preload: 100, ramp: 0.7, viscous: 900 },
-    lsdF: { preload: 30, ramp: 0.28, viscous: 110 }, lsd: { preload: 40, ramp: 0.35, viscous: 130 }, driftPush: 3,
+    lsdF: { preload: 30, ramp: 0.28, viscous: 110 }, lsd: { preload: 40, ramp: 0.35, viscous: 130 }, driftPush: 1.8,
   }),
   evox: mk({
     name: 'Mitsubishi Lancer Evolution X', short: '란에보 X', cls: 'turbo', feel: 'city', year: '2007~16',
@@ -225,7 +321,7 @@ export const CARS = {
     engineInertia: 0.17, engineBrake: 52,
     gears: [3.655, 2.368, 1.754, 1.322, 1.008, 0.775], finalDrive: 4.062, shiftTime: 0.10, driveEff: 0.86,   // 듀얼클러치 6단
     driven: 'all', split: 0.5, driftSplit: 0.62, center: { preload: 140, ramp: 0.65, viscous: 1000 },
-    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 3,
+    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 2.1,
   }),
   ioniq5n: mk({
     name: 'Hyundai Ioniq 5 N', short: '아이오닉 5 N', cls: 'gt', feel: 'circuit', year: '2023~',
@@ -245,7 +341,7 @@ export const CARS = {
     engineInertia: 0.03, engineBrake: 190, driveEff: 0.94,
     gears: [1], finalDrive: 10.65, reverseGear: 0.6, shiftTime: 0,
     driven: 'all', split: 0.62, driftSplit: 0.95, center: { preload: 200, ramp: 0.55, viscous: 900 },
-    lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 }, driftPush: 0.5, holdDecel: 8,
+    lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 }, driftPush: 0, holdDecel: 8,
     boost: 0.3,                                                     // 전기모터는 원래 저속 힘이 커서 출발 부스트를 덜 받는다
   }),
 
@@ -267,26 +363,7 @@ export const CARS = {
     torqueCurve: [[1000, 250], [2000, 310], [3000, 365], [4000, 405], [5000, 440], [6300, 465], [7500, 455], [8500, 434], [9000, 405]],
     engineInertia: 0.12, engineBrake: 70,
     gears: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84], finalDrive: 4.55, shiftTime: 0.05,   // [공개 + 최종감속 추정] PDK 7단
-    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 0, holdDecel: 5,
-  }),
-  '720s': mk({
-    name: 'McLaren 720S', short: '720S', cls: 'super', feel: 'circuit', year: '2017~22',
-    color: 0xe8641b,
-    tag: '톤당 500마력, 직선의 지배자',
-    traits: [
-      ['720마력 · 1,419kg', '직선 가속과 최고속이 가장 강해요', '악셀을 거칠게 밟으면 헛바퀴가 돌아요'],
-      ['키 1.2m, 엔진이 가운데', '무게가 가운데 몰려 방향 전환이 날카로워요', '한계를 넘으면 순식간에 돌아요'],
-      ['매끈한 차체 · 작은 날개', '공기저항이 적어요', '고속 코너는 날개 큰 차보다 약해요'],
-    ],
-    mass: 1419, frontWeight: 0.42, wheelbase: 2.67, trackF: 1.674, trackR: 1.629, length: 4.543, width: 1.93, height: 1.196, // [공개]
-    clearance: 0.107, cgHeight: 0.41, gripK: 1.05, rollFront: 0.55, izK: 0.76, brakeK: 1.35, launchCtl: true,
-    wheelRadius: 0.342, tireWidth: 0.245, tireWidthR: 0.305, wheelInertia: 1.9,
-    CdA: 0.80, ClA: 0.63, aeroFront: 0.42,
-    engine: '4.0L 트윈터보 V8', ps: 720, sound: { cyl: 8, turbo: 1 }, redline: 8200, launchRpm: 3800,
-    torqueCurve: [[1000, 320], [2000, 480], [3000, 640], [4000, 700], [5500, 770], [6500, 762], [7500, 674], [8200, 585]],
-    engineInertia: 0.16, engineBrake: 75,
-    gears: [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69], finalDrive: 3.31, shiftTime: 0.05,
-    driven: 'rear', lsd: { preload: 40, ramp: 0.32, viscous: 140 }, driftPush: 0, holdDecel: 5,
+    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 2.1, holdDecel: 5,
   }),
   m4: mk({
     name: 'BMW M4 Competition (G82)', short: 'M4', cls: 'gt', feel: 'circuit', year: '2020~',
@@ -305,10 +382,87 @@ export const CARS = {
     torqueCurve: [[1000, 300], [2000, 520], [2750, 650], [5500, 650], [6250, 573], [6800, 522], [7200, 485]],
     engineInertia: 0.2, engineBrake: 65,
     gears: [5.000, 3.200, 2.143, 1.720, 1.313, 1.000, 0.823, 0.640], finalDrive: 3.154, reverseGear: 3.478, shiftTime: 0.10,   // [공개]
-    driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 }, driftPush: 0.5, holdDecel: 4,
+    driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 }, driftPush: 0.9, holdDecel: 4,
   }),
 
-  // team: 이 게임에서 만든 가상 팀 [이름, 엠블럼(js/data/brands.js)]
+  gtr: mk({
+    name: 'Nissan GT-R (R35)', short: 'GT-R', cls: 'gt', feel: 'circuit', year: '2017~25',
+    color: 0x3a2d6b, color2: 0x17181b,
+    tag: '570마력을 네 바퀴로 땅에 꽂는 차',
+    traits: [
+      ['똑똑한 4륜구동', '출발과 코너 탈출, 젖은 길에서 강해요', '드리프트로 길게 이어 가긴 어려워요'],
+      ['3.8L 트윈터보 637Nm', '어느 회전에서나 힘이 넘쳐요', ''],
+      ['1,752kg', '', '무거워서 빠르게 이어지는 코너에서 버거워요'],
+    ],
+    mass: 1752, frontWeight: 0.53, wheelbase: 2.78, trackF: 1.59, trackR: 1.60, length: 4.71, width: 1.895, height: 1.37, // [공개]
+    clearance: 0.105, cgHeight: 0.48, gripK: 1.04, rollFront: 0.56, brakeK: 1.1, launchCtl: true,
+    wheelRadius: 0.355, tireWidth: 0.255, tireWidthR: 0.285, wheelInertia: 2.0,        // 255/40R20 · 285/35R20
+    CdA: 0.66, ClA: 0.25, aeroFront: 0.42,                          // [공개] Cd 0.26
+    engine: '3.8L 트윈터보 V6', ps: 570, sound: { cyl: 6, turbo: 1 }, redline: 7100, launchRpm: 3800, vmax: 315 / 3.6,
+    torqueCurve: [[1000, 280], [2000, 420], [2800, 570], [3300, 637], [5800, 637], [6300, 612], [6800, 589], [7000, 565], [7100, 540]],
+    engineInertia: 0.19, engineBrake: 66,
+    gears: [4.056, 2.301, 1.595, 1.248, 1.001, 0.796], finalDrive: 3.70, shiftTime: 0.08, driveEff: 0.86,   // [공개] 듀얼클러치 6단
+    driven: 'all', split: 0.60, driftSplit: 0.72, center: { preload: 140, ramp: 0.65, viscous: 1000 },
+    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 1.1, holdDecel: 4,
+  }),
+  '720s': mk({
+    name: 'McLaren 720S', short: '720S', cls: 'super', feel: 'circuit', year: '2017~22',
+    color: 0xe8641b,
+    tag: '톤당 500마력, 직선의 지배자',
+    traits: [
+      ['720마력 · 1,419kg', '가속도 최고속도 무서울 만큼 빨라요', '악셀을 거칠게 밟으면 헛바퀴가 돌아요'],
+      ['키 1.2m, 엔진이 가운데', '무게가 가운데 몰려 방향 전환이 날카로워요', '한계를 넘으면 순식간에 돌아요'],
+      ['매끈한 차체 · 작은 날개', '공기저항이 적어요', '고속 코너는 날개 큰 차보다 약해요'],
+    ],
+    mass: 1419, frontWeight: 0.42, wheelbase: 2.67, trackF: 1.674, trackR: 1.629, length: 4.543, width: 1.93, height: 1.196, // [공개]
+    clearance: 0.107, cgHeight: 0.41, gripK: 1.05, rollFront: 0.55, izK: 0.76, brakeK: 1.35, launchCtl: true,
+    wheelRadius: 0.342, tireWidth: 0.245, tireWidthR: 0.305, wheelInertia: 1.9,
+    CdA: 0.80, ClA: 0.63, aeroFront: 0.42,
+    engine: '4.0L 트윈터보 V8', ps: 720, sound: { cyl: 8, turbo: 1 }, redline: 8200, launchRpm: 3800,
+    torqueCurve: [[1000, 320], [2000, 480], [3000, 640], [4000, 700], [5500, 770], [6500, 762], [7500, 674], [8200, 585]],
+    engineInertia: 0.16, engineBrake: 75,
+    gears: [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69], finalDrive: 3.31, shiftTime: 0.05,
+    driven: 'rear', lsd: { preload: 40, ramp: 0.32, viscous: 140 }, driftPush: 0, holdDecel: 5,
+  }),
+  pista: mk({
+    name: 'Ferrari 488 Pista', short: '488 피스타', cls: 'super', feel: 'circuit', year: '2018~20',
+    color: 0xb5100e, color2: 0xf3f1ea,
+    tag: '엔진이 가운데 있는 트랙용 슈퍼카',
+    traits: [
+      ['1,385kg · 앞뒤 42:58', '가벼워서 브레이크와 방향 전환이 좋아요', '한계를 넘으면 순식간에 돌아요'],
+      ['보닛을 뚫은 공기 통로', '빠를수록 앞바퀴가 땅에 붙어서 빠른 코너가 좋아요', '공기 저항이 조금 커요'],
+      ['3.9L 트윈터보 V8', '높은 회전까지 힘이 계속 늘어요', '낮은 회전에서는 한 박자 늦어요'],
+    ],
+    mass: 1385, frontWeight: 0.415, wheelbase: 2.65, trackF: 1.679, trackR: 1.649, length: 4.605, width: 1.975, height: 1.206, // [공개]
+    clearance: 0.107, cgHeight: 0.41, gripK: 1.05, rollFront: 0.55, izK: 0.76, brakeK: 1.4, launchCtl: true,
+    wheelRadius: 0.343, tireWidth: 0.245, tireWidthR: 0.305, wheelInertia: 1.9,        // 245/35R20 · 305/30R20
+    CdA: 0.86, ClA: 0.95, aeroFront: 0.43,
+    engine: '3.9L 트윈터보 V8', ps: 720, sound: { cyl: 8, turbo: 1 }, redline: 8200, launchRpm: 3800,
+    torqueCurve: [[1000, 330], [2000, 540], [3000, 690], [4500, 755], [6000, 757], [7000, 695], [8000, 632], [8200, 600]],
+    engineInertia: 0.15, engineBrake: 75,
+    gears: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], finalDrive: 4.44, shiftTime: 0.04,   // [공개] 듀얼클러치 7단
+    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 150 }, driftPush: 0, holdDecel: 5,
+  }),
+  gt2rs: mk({
+    name: 'Porsche 911 GT2 RS (991.2)', short: '911 GT2 RS', cls: 'super', feel: 'circuit', year: '2017~19',
+    color: 0x9a9ea4, color2: 0x15171a,
+    tag: '뒷바퀴 두 개로 700마력을 받아 내는 911',
+    traits: [
+      ['엔진이 뒤에 · 뒤 무게 61%', '출발과 코너 탈출에서 잘 안 헛돌아요', '한계를 넘으면 뒤가 추처럼 돌아요'],
+      ['750Nm 트윈터보', '2,500rpm부터 힘이 다 나와요', ''],
+      ['큰 뒷날개', '빠른 코너에서 안정적이에요', '공기 저항이 커요'],
+    ],
+    mass: 1470, frontWeight: 0.39, wheelbase: 2.453, trackF: 1.588, trackR: 1.557, length: 4.549, width: 1.88, height: 1.297, // [공개]
+    clearance: 0.105, cgHeight: 0.44, gripK: 1.05, rollFront: 0.53, izK: 0.86, brakeK: 1.6, launchCtl: true,
+    wheelRadius: 0.352, tireWidth: 0.265, tireWidthR: 0.325, wheelInertia: 2.0,        // 265/35R20 · 325/30R21
+    CdA: 0.80, ClA: 0.80, aeroFront: 0.38,                          // [공개] Cd 0.35
+    engine: '3.8L 트윈터보 6기통 박서', ps: 700, sound: { cyl: 6, turbo: 1 }, redline: 7200, launchRpm: 3500,
+    torqueCurve: [[1000, 320], [2000, 600], [2500, 750], [4500, 750], [5500, 742], [6300, 728], [7000, 702.5], [7200, 680]],
+    engineInertia: 0.16, engineBrake: 72,
+    gears: [3.91, 2.29, 1.58, 1.18, 0.94, 0.79, 0.67], finalDrive: 3.96, shiftTime: 0.05,   // [공개] PDK 7단
+    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 0, holdDecel: 5,
+  }),
+  // team: 이 게임에서 만든 가상 팀 [이름, 엠블럼(js/brands.js)]
   // ───────── 포뮬러: 무게·출력은 규정대로 같고(768kg · 750kW) 공력과 타이어 성향만 다르다 ─────────
   rb19: formula({
     name: 'Red Bull RB19', short: 'RB19', team: ['노바 GP', 'e_nova'], year: '2023', color: 0x16213f, color2: 0xff6a4d,
@@ -349,11 +503,16 @@ export const CARS = {
 };
 
 // 같은 종류끼리 성능 맞추기(38차): 실제 제원 그대로면 같은 종류에서도 직선 1km가 3~4초씩 벌어져서, 아무리 잘 몰아도 느린 차로는 이길 수 없었다.
-// 접지력(grip)·출력(pow)·공기저항(cda)·최종감속(fd)에 곱하는 배율과 최고속 제한(vmax, km/h). 서서 출발해 1km 가는 시간, 최고속, 맵 19개의 랩타임이 1% 안쪽으로 같아지게 구했다
+// 접지력(grip)·출력(pow)·공기저항(cda)·최종감속(fd)에 곱하는 배율과 최고속 제한(vmax, km/h). 서서 출발해 1km 가는 시간과 최고속이 같아지게 힘을, 서킷 랩타임이 같아지게 접지력을 구했다
+// 39차: 랩타임을 계산값이 아니라 '봇이 실제로 달린 시간'으로 맞춘다. 드리프트로 도는 산길·도시에서는 앞바퀴 굴림과 4륜이 5~8%나 빨랐다(앞바퀴가 가는 쪽으로 끌어당겨서).
+// 그건 차마다의 드리프트 추진(driftPush)으로 맞췄다. 푸는 도구는 dev/cal39.mjs
 const TUNE = {
-  s15: { pow: 1.04, cda: 0.969 }, gryaris: { grip: 0.963, pow: 0.965, cda: 1.023, vmax: 243 },
-  gt3rs: { grip: 0.957, pow: 0.935, cda: 0.842, vmax: 290 }, m4: { grip: 1.086, pow: 1.052, cda: 0.871, vmax: 290 }, ioniq5n: { grip: 1.015, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290 },
+  s15: { grip: 1.012, pow: 1.04, cda: 0.969 }, evox: { grip: 0.976 }, gryaris: { grip: 0.970, pow: 0.965, cda: 1.023, vmax: 243 },
+  gt3rs: { grip: 0.946, pow: 0.935, cda: 0.842, vmax: 290 }, m4: { grip: 1.121, pow: 1.052, cda: 0.871, vmax: 290 }, ioniq5n: { grip: 0.984, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290 },
   fw45: { grip: 1.009, cda: 1.449 }, mcl38: { grip: 0.993, cda: 0.817 }, sf23: { grip: 1.016, cda: 0.883 },
+  // 39차에 들어온 차: 라이트는 AE86, 스포츠는 MX-5, 터보는 S15, GT는 M4, 슈퍼카는 720S에 맞췄다
+  roadster: { grip: 0.966, pow: 1.076, cda: 1.12 }, swift: { grip: 0.870, pow: 0.913, cda: 0.93 }, gr86: { grip: 0.953, pow: 0.923, cda: 1.323 }, ek9: { grip: 0.918, pow: 1.082, cda: 1.15 },
+  rx7: { grip: 1.008, pow: 0.882, cda: 1.267 }, gtr: { grip: 1.043, pow: 1.021, cda: 0.889, vmax: 290 }, pista: { grip: 0.970, cda: 0.945 }, gt2rs: { grip: 1.023, pow: 1.139, cda: 1.146 },
 };
 for (const [k, c] of Object.entries(CARS)) {
   const f = FEEL[c.feel], t = TUNE[k] || {};

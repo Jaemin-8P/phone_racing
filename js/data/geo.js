@@ -13,9 +13,12 @@ const get = (name, type) => (cache[name] ||= read(name, type).catch((e) => { del
 export async function loadGeo(def) { return def.geo ? (await get(def.geo === 'f1' ? 'f1.json' : 'road.json', 'json'))[def.key] : null; }
 // 실제 건물·녹지·해안선(도시 맵과 모나코)
 export async function loadCity(key) { return (await get('city.json', 'json'))[key]; }
+// 산길의 땅: mt_<맵>.bin 하나에 [높이 자료 길이, 높이 자료(gzip), 위성 사진(jpg)]이 이어 붙어 있다(39차)
+const mount = async (key) => { const b = await get(`mt_${key}.bin`, 'bin'), n = new DataView(b).getUint32(0, true); return [new Uint8Array(b, 4, n), new Uint8Array(b, 4 + n)]; };
+export async function loadPhoto(key) { return new Blob([(await mount(key))[1]], { type: 'image/jpeg' }); }
 // 실제 산 높이(가까운 곳 12m, 먼 곳 180m 격자)
 export async function loadTerrain(key) {
-  const zip = await get(`ter_${key}.bin`, 'bin');
+  const [zip] = await mount(key);
   const raw = await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const n = new DataView(raw).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n)));
   let o = 4 + n;

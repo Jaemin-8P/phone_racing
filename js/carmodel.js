@@ -22,8 +22,8 @@ export function put(parent, group, M, { cast = true, scale } = {}) {
 }
 
 // 장갑 색 [바탕, 손등]: 검은 핸들 위에서 손이 또렷이 보이게 밝은 색. 옛날 차는 갈색 가죽, 나머지는 회색 바탕에 색 손등
-const GLOVES = { ae86: [0x94694a, 0x5a3a24], mx5: [0x9c6f4c, 0x5f3d26], s15: [0xa4a9af, 0x1f6fc0], gryaris: [0xa4a9af, 0xc22026], evox: [0xa4a9af, 0xc22026], ioniq5n: [0xb3babf, 0xd8502e], gt3rs: [0xa4a9af, 0xc22026], '720s': [0xa4a9af, 0xe8731c], m4: [0xa4a9af, 0x1f8a4c] };
-const RACE = new Set(['gt3rs', '720s', 'm4']);                       // 서킷 타이어 글자를 넣는 차(포뮬러는 모두)
+const GLOVES = { ae86: [0x94694a, 0x5a3a24], mx5: [0x9c6f4c, 0x5f3d26], s15: [0xa4a9af, 0x1f6fc0], gryaris: [0xa4a9af, 0xc22026], evox: [0xa4a9af, 0xc22026], ioniq5n: [0xb3babf, 0xd8502e], gt3rs: [0xa4a9af, 0xc22026], '720s': [0xa4a9af, 0xe8731c], m4: [0xa4a9af, 0x1f8a4c], roadster: [0x94694a, 0x5a3a24], swift: [0xa4a9af, 0x1f62b8], gr86: [0xa4a9af, 0x1d4fa0], ek9: [0xe2ded2, 0xb3121a], rx7: [0xa4a9af, 0xe0ae1c], gtr: [0xa4a9af, 0x6a4fb8], pista: [0xe2ded2, 0xb5100e], gt2rs: [0xa4a9af, 0x4a4f56] };
+const RACE = new Set(['gt3rs', '720s', 'm4', 'pista', 'gt2rs']);                       // 서킷 타이어 글자를 넣는 차(포뮬러는 모두)
 const ROOM = ['dashT', 'dashK', 'leather', 'grip', 'doorM', 'cloth', 'cloth2', 'alcan', 'linerL', 'linerD', 'pillar', 'spoke', 'hubp', 'btn', 'suit', 'glove', 'gloveC', 'cuff'];
 export function buildCar(p, key, color, color2) {
   const B = BODIES[key], F = !!B.formula, live = liveryOf(key, p, B, color ?? p.color), M = carMaterials({ live, liveAll: F, color: color ?? p.color, color2: color2 ?? p.color2, metal: B.metal || 0, tyre: [p.wheelRadius, p.tireWidth, F ? 1 : 0], tape: B.tape, caliper: B.caliper, helmet: B.helmet, glove: GLOVES[key] });
@@ -160,16 +160,23 @@ class Popups {
     for (const [side, s] of [['l', -1], ['r', 1]]) { const pod = new THREE.Group(); pod.position.set(hx, q.y[1], 0); pod.scale.z = s; shell.add(pod); this.pods[side] = { pod, k: 0, held: false }; }
   }
   fill(lid, M) {
-    const q = this.q, w0 = q.z[0] + 0.012, w1 = q.z[1] - 0.012, L = q.x[1] - q.x[0] - 0.012, dy = q.y[0] - q.y[1], H = q.h * 0.94, std = (g, m) => { g.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); const o = new THREE.Mesh(g, m); o.castShadow = true; return o; };
+    // 옆벽은 뚜껑 가장자리를 그대로 따라 내린다. 보닛이 바깥으로 둥글게 처지는 차(로드스터·RX-7)에서도 벽 모서리가 뚜껑 위로 삐져나오지 않는다(39차)
+    const q = this.q, hx = this.hx, L = q.x[1] - q.x[0], H = q.h * 0.97, z0 = q.z[0], z1 = q.z[1], std = (g, m) => { g.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); const o = new THREE.Mesh(g, m); o.castShadow = true; return o; };
+    const edge = new Map(), key = (v) => v.map((n) => Math.round(n * 2e3)).join();
+    for (const m in lid) { const a = lid[m].attributes.position, ix = lid[m].index, n = ix ? ix.count : a.count, at = (i) => { const j = ix ? ix.getX(i) : i; return [a.getX(j) - hx, a.getY(j) - q.y[1], a.getZ(j)]; }; for (let i = 0; i < n; i += 3) { const t = [at(i), at(i + 1), at(i + 2)], k = t.map(key); for (let e = 0; e < 3; e++) { const f = (e + 1) % 3, back = k[f] + '|' + k[e]; if (edge.has(back)) edge.delete(back); else edge.set(k[e] + '|' + k[f], [t[e], t[f]]); } } }
+    const P = [], low = (v) => [v[0], v[1] - 0.012 - H * 1.06 * clamp(v[0] / L, 0, 1), v[2]]; let n = 0, sz = 0, sy = 0, szz = 0, szy = 0;
+    for (const [A, B] of edge.values()) { const a = low(A), b = low(B); P.push(...A, ...a, ...b, ...A, ...b, ...B); for (const v of [A, B]) if (v[0] > L - 0.006 && v[2] > z0 + 0.02 && v[2] < z1 - 0.02) { n++; sz += v[2]; sy += v[1]; szz += v[2] * v[2]; szy += v[2] * v[1]; } }
+    // 등은 뚜껑 앞변보다 덜 기울인다(그대로 따라가면 처진 눈처럼 보인다). 덜 기운 만큼 좁히고 내려서 뚜껑 밖으로 안 나오게
+    const lean = n > 2 ? (n * szy - sz * sy) / Math.max(1e-6, n * szz - sz * sz) : 0, tilt = lean * 0.5, zc = (z0 + z1) / 2, W = (z1 - z0) * (1 - Math.min(0.14, Math.abs(lean) * 0.4)) - 0.024, drop = Math.abs(lean - tilt) * W / 2, top = (n ? sy / n + lean * (zc - sz / n) : q.y[0] - q.y[1]) - drop, h = H - drop;
     for (const k in this.pods) {
-      const pod = this.pods[k].pod, g = new THREE.Group(); g.position.set(-this.hx, -q.y[1], 0); put(g, lid, M); pod.add(g);
-      const tri = (z) => { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.004, z, L, dy - 0.004, z, L, dy - H, z, 0, -0.02, z, L, dy - H, z, 0, -0.004, z], 3)); b.computeVertexNormals(); return std(b, M.paint); }; pod.add(tri(w0), tri(w1));
-      const face = std(new THREE.BoxGeometry(0.014, H - 0.004, w1 - w0), M.trim); face.position.set(L - 0.008, dy - H / 2, (w0 + w1) / 2); const lamp = std(new THREE.BoxGeometry(0.012, H - 0.040, w1 - w0 - 0.050), M.head); lamp.position.set(L - 0.001, dy - H / 2 - 0.002, (w0 + w1) / 2); const rim = std(new THREE.BoxGeometry(0.010, H - 0.024, w1 - w0 - 0.034), M.chrome); rim.position.set(L - 0.003, dy - H / 2 - 0.002, (w0 + w1) / 2); const gl = std(new THREE.BoxGeometry(0.005, H - 0.026, w1 - w0 - 0.036), M.lens); gl.position.set(L + 0.0085, dy - H / 2 - 0.002, (w0 + w1) / 2); gl.castShadow = false; gl.renderOrder = 3; pod.add(face, rim, lamp, gl);
+      const o = this.pods[k], g = new THREE.Group(); g.position.set(-hx, -q.y[1], 0); put(g, lid, M); o.pod.add(g); const box = new THREE.Group(), w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); w.computeVertexNormals(); box.add(std(w, M.paint)); o.pod.add(box); o.box = box; box.visible = o.k > 0.004;
+      const f = new THREE.Group(); f.position.set(L, top, zc); f.rotation.x = -Math.atan(tilt); box.add(f); const part = (d, hh, wd, x, m) => { const e = std(new THREE.BoxGeometry(d, hh, wd), m); e.position.set(x, -h / 2, 0); f.add(e); return e; };
+      part(0.012, h - 0.008, W, 0.002, M.trim); part(0.010, h - 0.028, W - 0.034, 0.007, M.chrome); part(0.012, h - 0.044, W - 0.050, 0.009, M.head); const gl = part(0.005, h - 0.030, W - 0.036, 0.0185, M.lens); gl.castShadow = false; gl.renderOrder = 3;
     }
   }
   hold(side, on) { for (const k of side === 'both' ? ['l', 'r'] : [side]) this.pods[k].held = on; }
   toggle() { this.up = !this.up; }
-  update(dt) { for (const k in this.pods) { const o = this.pods[k], goal = (this.up ? 1 : 0) ^ (o.held ? 1 : 0); o.k += clamp(goal - o.k, -dt / 0.13, dt / 0.13); o.pod.rotation.z = this.open * o.k; } }
+  update(dt) { for (const k in this.pods) { const o = this.pods[k], goal = (this.up ? 1 : 0) ^ (o.held ? 1 : 0); o.k += clamp(goal - o.k, -dt / 0.13, dt / 0.13); o.pod.rotation.z = this.open * o.k; if (o.box) o.box.visible = o.k > 0.004; } }
 }
 
 // 3D 모델 파일(GLB/glTF) 불러와서 차 크기에 자동으로 맞추기

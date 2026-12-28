@@ -37,14 +37,14 @@ export class CarAudio {
     this.setCar(this.kind);
   }
 
-  // 차마다 소리 성격: { cyl: 기통, turbo, ev, f1 }
+  // 차마다 소리 성격: { cyl: 기통, turbo, ev, f1, rotary }. 로터리(39차)는 낮은 소리가 적고 위로 앵앵거리며, 발을 떼면 두두두 떨린다
   setCar(kind) {
     this.kind = kind || { cyl: 4 };
     if (!this.ctx) return;
     const k = this.kind;
     this.o1.o.type = k.ev ? 'triangle' : 'sawtooth'; this.o2.o.type = k.ev ? 'sine' : 'square';
-    this.o2.g.gain.value = k.ev ? 0.5 : k.f1 ? 0.2 : k.cyl >= 8 ? 0.5 : 0.35;
-    this.o3.g.gain.value = k.ev ? 0 : k.f1 ? 0.8 : k.cyl === 3 ? 0.25 : k.cyl >= 6 ? 0.55 : 0.2;
+    this.o2.g.gain.value = k.ev ? 0.5 : k.f1 ? 0.2 : k.rotary ? 0.10 : k.cyl >= 8 ? 0.5 : 0.35;
+    this.o3.g.gain.value = k.ev ? 0 : k.f1 ? 0.8 : k.rotary ? 0.62 : k.cyl === 3 ? 0.25 : k.cyl >= 6 ? 0.55 : 0.2;
     this.o4.g.gain.value = k.ev ? 0.35 : 0;
   }
 
@@ -95,9 +95,10 @@ export class CarAudio {
       this.engGain.gain.setTargetAtTime(Math.min(1, speed / 3) * (0.02 + throttle * 0.06), t, k);
     } else {
       const f = rpm / 60 * s.cyl / 2;
-      this.o1.o.frequency.setTargetAtTime(f, t, 0.02); this.o2.o.frequency.setTargetAtTime(f / 2, t, 0.02); this.o3.o.frequency.setTargetAtTime(f * (s.f1 ? 1.5 : s.cyl === 3 ? 0.75 : 1.007), t, 0.02);
-      this.engFilter.frequency.setTargetAtTime(350 + throttle * (s.f1 ? 3600 : 1900) + rpm * (s.f1 ? 0.2 : 0.12), t, k);
-      this.engGain.gain.setTargetAtTime((0.05 + throttle * 0.11) * (s.f1 ? 0.75 : s.cyl >= 6 ? 0.85 : 1), t, k);
+      this.o1.o.frequency.setTargetAtTime(f, t, 0.02); this.o2.o.frequency.setTargetAtTime(f / 2, t, 0.02); this.o3.o.frequency.setTargetAtTime(f * (s.f1 ? 1.5 : s.rotary ? 2.012 : s.cyl === 3 ? 0.75 : 1.007), t, 0.02);
+      this.engFilter.frequency.setTargetAtTime(350 + throttle * (s.f1 ? 3600 : s.rotary ? 2700 : 1900) + rpm * (s.f1 ? 0.2 : s.rotary ? 0.17 : 0.12), t, k);
+      const brap = s.rotary && throttle < 0.15 && rpm < 3400 ? (Math.sin(t * 52) > 0 ? 1.25 : 0.45) : 1;
+      this.engGain.gain.setTargetAtTime((0.05 + throttle * 0.11) * (s.f1 ? 0.75 : s.cyl >= 6 ? 0.85 : 1) * brap, t, brap === 1 ? k : 0.012);
     }
     // 터보: 밟으면 휘파람, 떼면 '츄' 하고 바람 빼기
     const boost = s.turbo && !s.ev ? throttle * Math.min(1, rpm / 4500) : 0;

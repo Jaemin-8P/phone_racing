@@ -1,4 +1,5 @@
 // 차 모델 파일(assets/cars/<차 키>.bin) 읽기. 파일은 gzip이고, 안에는 [머리말 길이, 머리말(JSON), 숫자들]이 들어 있다
+// 포뮬러 네 대는 formula.bin 하나에 이어 붙여 둔다(39차). 맨 앞의 숫자 네 개가 차마다의 길이
 // 위치 16비트, 법선·그늘 8비트를 앞 점과의 차이로 적어 둔 것이라 차례로 더하며 푼다. 반쪽만 든 부분은 거울처럼 복사한다
 import * as THREE from 'three';
 
@@ -8,9 +9,13 @@ export function carFile(key) {
   return cache.get(key);
 }
 async function load(key) {
-  const r = await fetch(new URL(`../assets/cars/${key}.bin`, import.meta.url)); if (!r.ok) throw new Error(`차 모델 파일을 못 읽었어요: assets/cars/${key}.bin (${r.status})`);
-  return parse(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const n = PACK.indexOf(key); let body;
+  if (n < 0) body = (await get(key)).body;
+  else { const all = await (pack ||= get('formula').then((r) => r.arrayBuffer()).catch((e) => { pack = null; throw e; })), len = new Uint32Array(all, 0, PACK.length); let o = PACK.length * 4; for (let i = 0; i < n; i++) o += len[i]; body = new Blob([new Uint8Array(all, o, len[n])]).stream(); }
+  return parse(await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
+const PACK = ['rb19', 'fw45', 'mcl38', 'sf23']; let pack = null;
+async function get(name) { const r = await fetch(new URL(`../assets/cars/${name}.bin`, import.meta.url)); if (!r.ok) throw new Error(`차 모델 파일을 못 읽었어요: assets/cars/${name}.bin (${r.status})`); return r; }
 function parse(buf) {
   const B = new Uint8Array(buf), hl = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(B.subarray(4, 4 + hl))), groups = {}; let o = 4 + hl;
   for (const p of head.parts) {

@@ -68,12 +68,14 @@ export class Garage {
     for (const [k, c] of Object.entries(MAP_CLASSES)) { const b = el('button', 'tab', c.name); b.dataset.k = k; b.onclick = () => { this.tab = k; this.drawMaps(); }; $('mapTabs').append(b); }
     this.filter = 'all'; for (const [k, [name]] of Object.entries(FILTER)) { const b = el('button', 'chipBtn' + (k === 'all' ? ' on' : ''), name); b.onclick = () => { this.filter = k; document.querySelectorAll('#mapChips .chipBtn').forEach((c) => c.classList.toggle('on', c === b)); this.drawMaps(); }; $('mapChips').append(b); }
     $('mapFind').oninput = () => this.drawMaps();
-    // 차 목록(부류별). 작은 그림은 미리 그려 둔 것(assets/cars/thumbs.webp)에서 자기 줄만 보여 준다
+    // 차 목록: 빠르기별 종류 탭을 누르면 그 종류의 차만 크게(39차: 21대가 되면서 한 줄에 다 안 들어간다). 작은 그림은 미리 그려 둔 것(assets/cars/thumbs.webp)에서 자기 줄만 보여 준다
+    const ks = Object.keys(CARS), tabs = el('div', 'clsTabs'); $('carStrip').append(tabs); this.cls = CARS[this.sel.car].cls;
     for (const [cls, c] of Object.entries(CLASSES)) {
-      const g = el('div', 'carGroup'); g.dataset.cls = cls; g.style.flexGrow = Object.values(CARS).filter((q) => q.cls === cls).length; g.append(el('div', 'gName', c.name)); const row = el('div', 'gRow');
-      for (const k of Object.keys(CARS)) if (CARS[k].cls === cls) { const b = el('button', 'carCard'); b.dataset.k = k; b.title = CARS[k].name; const im = el('i', 'carPic'); im.style.backgroundPosition = `0 ${(Object.keys(CARS).indexOf(k) / (Object.keys(CARS).length - 1) * 100).toFixed(3)}%`; b.append(im, el('span', '', CARS[k].short)); b.onclick = () => this.on.car(k); row.append(b); }
-      g.append(row); $('carStrip').append(g);
+      const mine = ks.filter((k) => CARS[k].cls === cls), t = el('button', 'clsTab', c.name), g = el('div', 'carGroup'); t.append(el('i', '', String(mine.length))); t.dataset.cls = g.dataset.cls = cls; t.onclick = () => { this.cls = cls; this.drawCars(); }; tabs.append(t);
+      for (const k of mine) { const b = el('button', 'carCard'); b.dataset.k = k; b.title = CARS[k].name; const im = el('i', 'carPic'); im.style.backgroundPosition = `0 ${(ks.indexOf(k) / (ks.length - 1) * 100).toFixed(3)}%`; b.append(im, el('span', '', CARS[k].short), el('small', '', `${CARS[k].ps}마력`)); b.onclick = () => this.on.car(k); g.append(b); }
+      $('carStrip').append(g);
     }
+    tabs.append(el('span', 'clsSay')); this.drawCars();
     $('go').onclick = () => this.on.start();
     // 차 돌려보기(끌기)
     const st = $('stage');
@@ -87,7 +89,10 @@ export class Garage {
   show(flow = 'single') { this.open = true; this.home = flow === 'home'; $('home').hidden = !this.home; $('garage').hidden = this.home; $('hud').hidden = true; this.refresh(); }
   hide() { this.open = false; $('garage').hidden = $('home').hidden = true; $('hud').hidden = false; }
   // 방장이 차 종류를 정했으면 다른 종류는 고를 수 없게
-  limit(cls) { document.querySelectorAll('.carGroup').forEach((g) => g.classList.toggle('off', cls !== 'all' && g.dataset.cls !== cls)); }
+  limit(cls) { document.querySelectorAll('.carGroup, .clsTab').forEach((g) => g.classList.toggle('off', cls !== 'all' && g.dataset.cls !== cls)); if (cls !== 'all' && this.cls !== cls) { this.cls = cls; this.drawCars(); } }
+
+  // 지금 보는 종류의 차만 보여 준다
+  drawCars() { document.querySelectorAll('.clsTab').forEach((t) => t.classList.toggle('on', t.dataset.cls === this.cls)); document.querySelectorAll('.carGroup').forEach((g) => { g.hidden = g.dataset.cls !== this.cls; }); document.querySelector('.clsSay').textContent = CLASSES[this.cls].desc; }
 
   // 맵 모양 그림(SVG): 자료에 있는 간단한 윤곽선. 연습장은 직접 계산한다
   outline(key) {
@@ -133,6 +138,7 @@ export class Garage {
     for (const [what, plus, minus] of c.traits) { const d = el('div', 'trait'); d.append(el('b', '', what)); if (plus) d.append(el('span', 'up', plus)); if (minus) d.append(el('span', 'down', minus)); tr.append(d); }
     const bm = $('carBest'); bm.textContent = '';
     for (const q of bestMaps(k)) { const b = el('button', 'pick' + (q === m ? ' on' : ''), MAPS[q].name); b.onclick = () => this.on.map(q); bm.append(b); }
+    if (this.lastCar !== k) { this.lastCar = k; this.cls = c.cls; this.drawCars(); }
     document.querySelectorAll('.carCard').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
     // 고른 조합 한 줄
     const e = edge(k, m), rank = bestCars(m, 99, G).indexOf(k) + 1, far = !['f1', 'free'].includes(MAPS[m].cls) && c.cls === 'formula';

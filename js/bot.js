@@ -191,11 +191,12 @@ export function slipstream(car, boxes) {
 }
 
 // 드리프트로 도는 차인지: 사이드가 있고, F1 서킷을 달리는 서킷차가 아니다
-const slides = (p, track) => !!p.handbrake && p.cls !== 'formula' && !(p.cls === 'circuit' && track.def.cls === 'f1');
+const slides = (p, track) => !!p.handbrake && p.cls !== 'formula' && !(p.feel === 'circuit' && track.def.cls === 'f1');
 // 봇 빠르기 맞추기(37차): 같은 난이도의 봇은 어떤 차를 타든, 드리프트를 하든 안 하든, ref 차로 달렸을 때와 한 바퀴 시간이 같아지게 쓰는 힘(use)을 정한다. 그전에는 차와 드리프트 때문에 한 바퀴에 7~18%까지 벌어졌다
+const SLOW = { light: 0.961, sport: 0.963, turbo: 0.963, gt: 0.984, super: 0.992 };      // 드리프트로 달린 실제 시간 ÷ 어림한 시간(그립을 1로). 39차에 맵 7개에서 다시 쟀다(dev/ai/fit39.mjs)
 function match(track, line, envs, level, car, ref, drift) {
   const key = `${level}|${car}|${ref}|${drift ? 1 : 0}`, M = (envs.match ||= {}); if (M[key]) return M[key]; const T = LEVELS[level];
-  const spec = (k) => (M[k] ||= applyTire({ ...CARS[k], tire: { ...CARS[k].tire } }, 'semi')), time = (k, u, dr) => { const id = `${k}|${u.toFixed(3)}|${dr ? 1 : 0}|${level}`, p = spec(k), e = (envs[k] ||= envelope(p)), ub = Math.min(0.97, T.ub * Math.sqrt(u / T.use)); if (M[id]) return M[id]; let plan = null, slow = 1; if (dr) { const d = driftPlan(track, line, e, p, u, ub, true); if (d.n) { plan = d.plan; slow = p.driven === 'all' ? 0.934 : 0.965; } } return (M[id] = (plan || speedPlan(track, line, e, p, u, ub)).time * slow); };      // slow: 어림한 시간에 견준 실제 시간(그립을 1로. 15개 맵·차에서 재 본 값, 네 바퀴 굴림이 조금 더 빠르다)
+  const spec = (k) => (M[k] ||= applyTire({ ...CARS[k], tire: { ...CARS[k].tire } }, 'semi')), time = (k, u, dr) => { const id = `${k}|${u.toFixed(3)}|${dr ? 1 : 0}|${level}`, p = spec(k), e = (envs[k] ||= envelope(p)), ub = Math.min(0.97, T.ub * Math.sqrt(u / T.use)); if (M[id]) return M[id]; let plan = null, slow = 1; if (dr) { const d = driftPlan(track, line, e, p, u, ub, true); if (d.n) { plan = d.plan; slow = SLOW[p.cls] ?? 0.965; } } return (M[id] = (plan || speedPlan(track, line, e, p, u, ub)).time * slow); };      // slow: 어림한 시간에 견준 실제 시간(그립을 1로)
   const can = slides(spec(ref), track), t = T.drift > 0 && can ? time(ref, T.use * T.slide, true) * T.drift + time(ref, T.use, false) * (1 - T.drift) : time(ref, T.use, false);      // 맞출 시간: 이 난이도로 모는 ref 차
   let u = T.use * (drift ? T.slide : 1), a = 0.4, t0 = time(car, u, drift); for (let n = 0; n < 3 && Math.abs(t0 / t - 1) > 0.002; n++) { const v = clamp(u * (t0 / t) ** (1 / a), 0.4, 0.97); if (Math.abs(v - u) < 0.002) break; const t1 = time(car, v, drift); a = clamp(Math.log(t0 / t1) / Math.log(v / u), 0.12, 0.6); u = v; t0 = t1; }
   return (M[key] = u);

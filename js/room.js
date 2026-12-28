@@ -3,9 +3,8 @@
 import { CARS } from './data/cars.js';
 import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
-import { LAPS } from './data/stats.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 38, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 39, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
 const LONG = NF * 48;                                                                      // 한 번에 받는 가장 긴 위치 묶음(차 8대 + 밀었다는 소식 + 고속도로의 다른 차들)
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다
@@ -165,8 +164,9 @@ export class Room {
   start() {
     const S = this.state; if (!this.isHost || S.phase !== 'lobby') return; const rank = (id) => { const i = this.lastOrder.indexOf(id); return i < 0 ? 50 + id : i; };
     const cars = S.players.map((p) => ({ id: p.id, name: p.name, car: p.car, mode: p.mode, color: p.color })), used = cars.map((c) => c.color), n = Math.min(S.bots, MAX - cars.length), at = Math.floor(Math.random() * 6);
-    // 봇 차(37차): 사람 차와 빠르기를 맞출 수 있는 차만. 빠른 차를 탄 봇은 힘을 덜 쓰고 느린 차를 탄 봇은 더 써서, 모두 사람 차와 같은 빠르기가 된다(bot.js의 match). 고수는 남은 힘이 거의 없어서 비슷한 차만 고른다. 사람이 여럿이면 번갈아 맞춘다
-    const pick = (i) => { const ref = S.players[i % S.players.length].car, of = (k) => LAPS[k]?.[S.map] ?? 0, L = Object.keys(CARS).filter((k) => CARS[k].cls === CARS[ref].cls && of(k) <= of(ref) * [1.11, 1.065, 1.025][S.level ?? 1] && of(k) >= of(ref) * 0.91); return { car: L[(Math.floor(i / S.players.length) + at) % L.length], ref }; };
+    // 봇 차(37차): 사람 차와 같은 종류에서 돌아가며 고른다. 조금 빠른 차를 탄 봇은 힘을 덜 쓰고 느린 차를 탄 봇은 더 써서, 모두 사람 차와 같은 빠르기가 된다(bot.js의 match). 사람이 여럿이면 번갈아 맞춘다
+    // 39차: 한 종류의 차들이 실제로 달린 시간까지 1% 안쪽으로 같아져서, 맵마다 못 나오는 차를 빼던 것을 없앴다
+    const pick = (i) => { const ref = S.players[i % S.players.length].car, L = Object.keys(CARS).filter((k) => CARS[k].cls === CARS[ref].cls); return { car: L[(Math.floor(i / S.players.length) + at) % L.length], ref }; };
     for (let i = 0; i < n; i++) { let color = 0; while (used.includes(color)) color++; used.push(color); cars.push({ id: 101 + i, name: `봇 ${i + 1}`, level: S.level, ...pick(i), mode: 'grip', color, bot: true }); }
     cars.sort((a, b) => rank(a.id) - rank(b.id)); const seen = new Set(); for (const c of [...cars].sort((a, b) => !!a.bot - !!b.bot)) { c.paint = seen.has(c.car); seen.add(c.car); }      // 같은 차를 고른 사람이 있으면 뒤 사람은 자기 색으로 칠한다(봇보다 사람이 먼저)
     S.phase = 'race'; S.n++; for (const p of S.players) p.in = true; this.loaded = new Set(); this.results = []; this.racers = new Set(cars.map((c) => c.id)); this.lit = false; this.since = performance.now(); this.firstFin = this.allIn = 0; this.ended = false;

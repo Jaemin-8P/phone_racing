@@ -14,7 +14,8 @@ const PACE = { sedan: [86, 140], hatch: [82, 128], suv: [84, 130], van: [80, 118
 const KINDS = Object.keys(PACE), NEAR = 42, PL = 64, SLOTS = 96, BACK = 260, FRONT = 1150, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);       // NEAR: 이 거리(m) 안의 차만 자세한 모양, SLOTS: 멀티플레이에서 길 위에 둘 수 있는 차, BACK·FRONT: 달리는 사람 둘레로 차가 있는 범위(m)
 const rng = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 // ── 공사 구간과 갓길 고장차(38차). 맨 왼쪽(중앙분리대 옆)과 오른쪽 갓길이 늘 비어 있어서, 거기로만 달리면 아무도 안 만나고 이겼다
-// 2km쯤마다 왼쪽이나 오른쪽 끝 차로를 고깔로 막는다. 안에는 칸막이 세 줄(부수면 한 줄마다 속도 22%를 잃는다)과 공사 트럭(단단하다)이 있다. 갓길에는 비상등 켠 고장차가 서 있다
+// 2km쯤마다 왼쪽이나 오른쪽 끝 차로를 고깔로 막는다. 안에는 칸막이 네 줄(부수면 한 줄마다 속도 23.5%를 잃는다)과 공사 트럭(단단하다)이 있다. 갓길에는 비상등 켠 고장차가 서 있다
+// 앞에서 미리 알려 주는 것은 하나도 없다(39차: 화면 글자, 길가 안내판, 미니맵 점, 화살표 수레를 모두 없앰). 눈으로 보고 비켜야 한다
 // 자리는 seed로 정해서 같이 달리는 사람에게는 모두 같은 자리이고, 싱글플레이는 맵마다 늘 같은 자리다(기록이 공평하게)
 const TAPER = 90, OR = 0xf07a1c;
 class Works {
@@ -32,43 +33,27 @@ class Works {
     const W3 = 0xffffff, bar = join([paint(new THREE.BoxGeometry(0.05, 0.26, 1.42).translate(0, 0.92, 0), () => W3), paint(new THREE.BoxGeometry(0.05, 0.22, 1.42).translate(0, 0.52, 0), () => W3)]), leg = join([...[-0.6, 0.6].flatMap((z) => [paint(new THREE.BoxGeometry(0.05, 1.08, 0.05).rotateZ(0.16).translate(-0.12, 0.52, z), () => 0x8a8d90), paint(new THREE.BoxGeometry(0.05, 1.08, 0.05).rotateZ(-0.16).translate(0.12, 0.52, z), () => 0x8a8d90)]), paint(new THREE.BoxGeometry(0.36, 0.12, 0.3).translate(0, 0.06, -0.6), () => 0x5b4a35), paint(new THREE.BoxGeometry(0.36, 0.12, 0.3).translate(0, 0.06, 0.6), () => 0x5b4a35)]);
     const lamp = paint(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 10).translate(0, 1.13, 0.55), () => 0xffa21a);
     this.lampM = std('lamp', { emissive: 0xff8a10, emissiveIntensity: 1 }); this.cones = inst(cone, std('cone', { emissive: OR, emissiveIntensity: glow * 0.5 }), 190); this.bars = [inst(bar, std('bar', { map: stripe, emissive: 0xffffff, emissiveMap: stripe, emissiveIntensity: glow }), 60), inst(leg, std('leg', {}), 60), inst(lamp, this.lampM, 60)];
-    // 화살표 전광판 수레: 화살표가 비켜 갈 쪽을 가리킨다
-    const arrow = tex(256, 128, (g, w, h) => { g.fillStyle = '#0c0d0e'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffb21e'; const dot = (x, y) => { g.beginPath(); g.arc(x, y, 5.2, 0, 7); g.fill(); }; for (const x0 of [34, 104, 174]) for (let k = -4; k <= 4; k++) dot(x0 + 44 - Math.abs(k) * 11, h / 2 + k * 12); });
-    const cart = join([paint(new THREE.BoxGeometry(1.5, 0.5, 1.5).translate(0.1, 0.55, 0), () => OR), paint(new THREE.BoxGeometry(0.1, 1.2, 0.1).translate(0, 1.3, 0), () => 0x777a7d), ...[-0.72, 0.72].map((z) => paint(new THREE.CylinderGeometry(0.3, 0.3, 0.18, 12).rotateX(Math.PI / 2).translate(0.1, 0.3, z), () => 0x17181a)), paint(new THREE.BoxGeometry(0.09, 1.2, 2.3).translate(0.02, 2.35, 0), () => 0x1a1b1d)]);
-    this.arrM = std('arr', { vertexColors: false, map: arrow, emissive: 0xffffff, emissiveMap: arrow, emissiveIntensity: 1.5 }); const face = (m) => { const g = new THREE.PlaneGeometry(2.2, 1.1).rotateY(-Math.PI / 2).translate(-0.035, 2.35, 0); if (m) { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setX(i, 1 - u.getX(i)); } return g; };
-    this.cart = inst(cart, std('cart', {}), 6); this.arr = { 1: inst(face(0), this.arrM, 6), [-1]: inst(face(1), this.arrM, 6) };
-    // 안내판: 600m·300m 앞과 바로 앞. 세로로 세우고 막힌 차로를 그림으로 보여 준다(글자를 다 못 읽어도 알게). 오른쪽 것은 방음벽에 묻히지 않게 판만 갓길 쪽으로 내민다
-    const F = '"Apple SD Gothic Neo","Malgun Gothic","Noto Sans CJK KR",sans-serif', sign = (L, bg, g0) => tex(340, 512, (g, w, h) => {
-      g.fillStyle = '#17181a'; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.fillRect(9, 9, w - 18, h - 18); g.fillStyle = '#141414'; g.textAlign = 'center'; L.forEach((x, k) => { let px = 116; do { g.font = `900 ${px}px ${F}`; px -= 4; } while (g.measureText(x).width > w - 44 && px > 30); g.fillText(x, w / 2, (g0 ? 122 : 150) + k * (g0 ? 116 : 138)); });
-      if (g0) for (let k = 0; k < tr.LN; k++) { const x = w / 2 + (k - (tr.LN - 1) / 2) * 60, shut = k === (g0 > 0 ? 0 : tr.LN - 1); g.lineWidth = 17; g.strokeStyle = g.fillStyle = shut ? '#c01810' : '#141414'; g.beginPath(); g.moveTo(x, h - 34); g.lineTo(x, shut ? h - 150 : h - 190); g.stroke(); if (shut) { g.fillRect(x - 27, h - 172, 54, 24); } else { g.beginPath(); g.moveTo(x - 24, h - 180); g.lineTo(x, h - 226); g.lineTo(x + 24, h - 180); g.fill(); } }
-    });
-    this.post = inst(paint(new THREE.CylinderGeometry(0.07, 0.07, 3.2, 8).translate(0.1, 1.6, 0), () => 0x7a7d80), std('post', {}), 34); this.back = inst(paint(new THREE.BoxGeometry(0.07, 2.62, 1.76).translate(0.045, 3.35, 0), () => 0x55585c), std('back', {}), 34); this.sign = {};
-    const mk = (n, L, bg, g0) => { const T = sign(L, bg, g0); this.sign[n] = inst(new THREE.PlaneGeometry(1.7, 2.56).rotateY(-Math.PI / 2).translate(0, 3.35, 0), std('sign', { vertexColors: false, color: night ? 0x2e2e2e : 0xffffff, map: T, emissive: 0xffffff, emissiveMap: T, emissiveIntensity: night ? 0.62 : 0.06 }), 6); };
-    for (const g of [1, -1]) for (const d of [600, 300, 100]) mk(g * d, d === 100 ? ['공사중', '서행'] : ['공사중', d + 'm'], '#f58a1f', g); mk('n200', ['갓길', '없음', '200m'], '#f2c41c'); mk('n0', ['갓길', '없음', '시작'], '#f2c41c');
-    this.zones = []; this.fly = []; this.prev = new Map(); this.last = ''; this.M = new THREE.Matrix4(); this.warned = null; this.bang = 0;
+    this.zones = []; this.fly = []; this.prev = new Map(); this.last = ''; this.M = new THREE.Matrix4(); this.bang = 0;
   }
-  all() { return [this.cones, ...this.bars, this.cart, this.arr[1], this.arr[-1], this.post, this.back, ...Object.values(this.sign)]; }
-  // 안내판 하나: k 어떤 판, q 길을 따라 몇 m, e 1 왼쪽 분리대 위 / -1 오른쪽 가드레일 뒤
-  board(k, q, e, put) { if (q < 20) return; const p = this.tr.at(q), W = (e > 0 ? this.t.wallL : this.t.wallR)[p.i], y = p.z + (e > 0 ? 1.0 : 0), at = (lat) => { this.M.makeRotationY(Math.atan2(p.ty, p.tx)); this.M.setPosition(p.x + p.nx * lat, y, -(p.y + p.ny * lat)); return this.M; }; put(this.post, at(e > 0 ? W + 0.37 : -(W + 0.12))); at(e > 0 ? W + 0.37 : -(W - 0.5)); put(this.back, this.M); put(this.sign[k], this.M); }
+  all() { return [this.cones, ...this.bars]; }
   // 자리 정하기. 돌려주는 값: 서 있는 차들(공사 트럭과 고장차). 다른 차들과 같이 그리고, 부딪히면 벽처럼 단단하다
   plan(seed) {
-    const R = rng(seed), t = this.t, tr = this.tr, sp = t.spacing, s0 = t.startI * sp, s1 = t.finishI * sp, cars = []; this.zones = []; this.fly = []; this.prev.clear(); this.last = ''; this.warned = null; let s = s0 + 950 + R() * 450, last = 0, run = 0;
+    const R = rng(seed), J = rng(seed + 9), t = this.t, tr = this.tr, sp = t.spacing, s0 = t.startI * sp, s1 = t.finishI * sp, cars = []; this.zones = []; this.fly = []; this.prev.clear(); this.last = ''; let s = s0 + 950 + R() * 450, last = 0, run = 0;
     const park = (kind, s, lat, yaw, col, solid = false) => { const c = tr.make(false), g = carKit(kind); Object.assign(c, { fix: true, solid, id: -1, kind, s, lat, want: lat, yaw, col, v: 0, v0: 0, no: (R() * TP.n) | 0, g: solid ? { ...g, m: 40000 } : g, stun: 1, lane: -1, lane0: -1, off: false, home: [s, lat, yaw] }); cars.push(c); return c; };
     while (s < s1 - 700) {
       let g = R() < 0.62 ? 1 : -1; run = g === last ? run + 1 : 1; if (run > 2) { g = -g; run = 1; } last = g; const len = 215 + R() * 60; let a = s, W = this.wall(a - 25, a + len + 25, g); for (let k = 0; k < 12 && W[1] - W[0] > 0.1; k++) { a += 40; W = this.wall(a - 25, a + len + 25, g); } if (a > s1 - 650) break; const b = a + len, x0 = g * this.x0, xw = g * (W[0] - 0.25), w = Math.abs(xw - x0), mid = (x0 + xw) / 2, z = { a, b, g, x0, xw, lane: g > 0 ? 0 : tr.LN - 1, cones: [], rows: [] };
       for (let q = 0; q <= TAPER; q += 7.5) z.cones.push({ s: a + q, lat: xw + (x0 + g * 0.2 - xw) * (q / TAPER) }); for (let q = TAPER + 9; a + q < b; q += 9) z.cones.push({ s: a + q, lat: x0 + g * 0.2 }); for (let q = 1; q <= 2; q++) z.cones.push({ s: b + q * 5, lat: x0 + (xw - x0) * q * 0.36 });
-      const n = Math.max(2, Math.floor(w / 1.62)); for (const q of [106, 128, 150]) z.rows.push({ s: a + q, k: 0.22, by: new Set(), items: Array.from({ length: n }, (_, i) => ({ s: a + q + (R() - 0.5) * 0.5, lat: x0 + (xw - x0) * (i + 0.5) / n, w: 0.72, yaw: (R() - 0.5) * 0.18 })) }); z.rows.push({ s: a + TAPER + 2, k: 0.28, by: new Set(), cart: true, items: [{ s: a + TAPER + 2, lat: g > 0 ? mid : x0 - 2.0, w: 1.15, yaw: 0 }] });
+      const n = Math.max(2, Math.floor(w / 1.62)); for (const [q, U] of [[TAPER + 2, J], [110, R], [130, R], [150, R]]) z.rows.push({ s: a + q, k: 0.235, by: new Set(), items: Array.from({ length: n }, (_, i) => ({ s: a + q + (U() - 0.5) * 0.5, lat: x0 + (xw - x0) * (i + 0.5) / n, w: 0.72, yaw: (U() - 0.5) * 0.18 })) });
       park('truck', a + 182, g > 0 ? mid : x0 - 1.7, 0.03 * g, 0xe8a51c, true); if (g < 0 && w > 5.4) park('pickup', a + 178, xw + 1.3, -0.04, 0xe8a51c, true);
       this.zones.push(z); s = b + 1500 + R() * 900;
     }
     // 갓길 고장차: 뒤에 고깔 세 개. 갓길이 넓은 자리에만, 공사 구간 가까이는 빼고
     for (let q = s0 + 330 + R() * 160; q < s1 - 200; q += 270 + R() * 240) { if (this.zones.some((z) => z.g < 0 && q > z.a - 220 && q < z.b + 90) || this.wall(q - 45, q + 12, -1)[0] < this.hw + 2.6) continue; const u = R(), kind = u < 0.34 ? 'truck' : u < 0.5 ? 'van' : u < 0.75 ? 'sedan' : 'suv', c = park(kind, q, -(this.hw + 1.62), (R() - 0.5) * 0.08, PAINTS[(R() * PAINTS.length) | 0]); this.zones.push({ a: q - 24, b: q + 6, g: 0, cones: [20, 14, 9].map((d, i) => ({ s: q - c.g.L / 2 - d, lat: -(this.hw + 0.5 + i * 0.35) })), rows: [] }); }
-    for (const [a, b] of this.t.slim || []) this.zones.push({ a, b, g: 0, slim: true, cones: [], rows: [] });
     for (const z of this.zones) for (const o of [...z.cones, ...z.rows.flatMap((k) => k.items)]) { const p = this.tr.at(o.s); o.m = new THREE.Matrix4().compose(new THREE.Vector3(p.x + p.nx * o.lat, p.z + 0.012, -(p.y + p.ny * o.lat)), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.atan2(p.ty, p.tx) + (o.yaw || 0), Math.atan(p.sl), 'YZX')), new THREE.Vector3(1, 1, 1)); o.m0 = o.m.clone(); }
     this.zones.sort((a, b) => a.a - b.a); this.cars = cars; return cars;
   }
   // 처음부터 다시: 쓰러진 것들을 세우고, 밀린 고장차를 제자리로
-  heal() { this.fly = []; this.prev.clear(); this.last = ''; this.warned = null; for (const z of this.zones) { for (const o of [...z.cones, ...z.rows.flatMap((k) => k.items)]) if (o.off) { o.off = false; o.m.copy(o.m0); } for (const k of z.rows) k.by.clear(); } for (const c of this.cars) { [c.s, c.lat, c.yaw] = c.home; c.v = c.latV = 0; c.stun = 1; c.bumped = false; } }
+  heal() { this.fly = []; this.prev.clear(); this.last = ''; for (const z of this.zones) { for (const o of [...z.cones, ...z.rows.flatMap((k) => k.items)]) if (o.off) { o.off = false; o.m.copy(o.m0); } for (const k of z.rows) k.by.clear(); } for (const c of this.cars) { [c.s, c.lat, c.yaw] = c.home; c.v = c.latV = 0; c.stun = 1; c.bumped = false; } }
   // a~b 사이에서 벽이 가장 가까운 거리와 먼 거리(g: 1 왼쪽, -1 오른쪽)
   wall(a, b, g) { const t = this.t, W = g > 0 ? t.wallL : t.wallR; let m = 1e9, M = 0; for (let i = Math.max(0, Math.floor(a / t.spacing)); i <= Math.min(t.N - 1, Math.ceil(b / t.spacing)); i++) { m = Math.min(m, W[i]); M = Math.max(M, W[i]); } return [m, M]; }
   // lane 차로가 s 앞(near m 안)에서 막히거나 지금 막혀 있는지
@@ -79,27 +64,23 @@ class Works {
   strike(id, s, lat, v, car, real) {
     const p0 = this.prev.get(id) ?? s, lo = Math.min(p0, s) - 2.3, hi = Math.max(p0, s) + 2.3; this.prev.set(id, s); if (Math.abs(s - p0) > 40 || v < 1) return 0; let hit = 0;
     for (const z of this.zones) {
-      if (z.a > hi + 5 || z.b + 14 < lo || z.slim) continue;
+      if (z.a > hi + 5 || z.b + 14 < lo) continue;
       for (const c of z.cones) if (!c.off && c.s > lo && c.s < hi && Math.abs(c.lat - lat) < 1.12) { this.knock(c, this.cones, v, lat); if (real) { car.vx *= 0.994; car.vy *= 0.994; } hit = Math.max(hit, 0.7); }
-      for (const r of z.rows) if (r.s > lo && r.s < hi) { let any = false; for (const o of r.items) if (!o.off && Math.abs(o.lat - lat) < o.w + 0.92) { this.knock(o, r.cart ? this.cart : this.bars[0], v, lat); any = true; } if (any) { if (real && !r.by.has(id)) { r.by.add(id); car.vx *= 1 - r.k; car.vy *= 1 - r.k; car.r *= 0.7; } hit = Math.max(hit, Math.min(9, 2 + v * r.k * 0.5)); } }
+      for (const r of z.rows) if (r.s > lo && r.s < hi) { let any = false; for (const o of r.items) if (!o.off && Math.abs(o.lat - lat) < o.w + 0.92) { this.knock(o, this.bars[0], v, lat); any = true; } if (any) { if (real && !r.by.has(id)) { r.by.add(id); car.vx *= 1 - r.k; car.vy *= 1 - r.k; car.r *= 0.7; } hit = Math.max(hit, Math.min(9, 2 + v * r.k * 0.5)); } }
     }
     return hit;
   }
   knock(o, mesh, v, lat) { o.off = true; this.last = ''; const p = this.tr.at(o.s), k = 0.55 + Math.random() * 0.45, y = (o.lat - lat) * 2.2 + (Math.random() - 0.5) * 3; const q = new THREE.Quaternion(), e = new THREE.Vector3(), w = new THREE.Vector3(); o.m.decompose(e, q, w); o.f = { p: e, q, v: new THREE.Vector3((p.tx * v + p.nx * y) * k, 1.5 + Math.random() * 2.5 + v * 0.05, -(p.ty * v + p.ny * y) * k), w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(16), g: p.z + 0.08, t: 0 }; this.fly.push(o); if (this.fly.length > 60) this.fly.shift(); }
-  // 가까운 공사 안내: 700m 안으로 들어오면 한 번. [거리, 막힌 쪽]. 갓길로 달리고 있으면 갓길이 없어지는 것도 알린다(막힌 쪽 0)
-  ahead(s, lat) { const z = this.zones.find((z) => (z.g ? z.a - s < 700 : z.slim && lat < -this.hw - 0.2 && z.a - s < 320) && z.a > s + 60); if (!z || this.warned === z) return null; this.warned = z; return [z.a - s, z.g]; }
   update(dt, s, time, on) {
-    for (const m of this.all()) m.visible = on; if (!on) return; const blink = time * 1.6 % 1 < 0.55; this.lampM.emissiveIntensity = blink ? 2.4 : 0.12; this.arrM.emissiveIntensity = time * 1.25 % 1 < 0.62 ? 1.9 : 0.05;
+    for (const m of this.all()) m.visible = on; if (!on) return; const blink = time * 1.6 % 1 < 0.55; this.lampM.emissiveIntensity = blink ? 2.4 : 0.12;
     let live = false; for (const o of this.fly) { const f = o.f; if (f.t > 4) continue; live = true; f.t += dt; f.v.y -= 9.8 * dt; f.p.addScaledVector(f.v, dt); if (f.p.y < f.g) { f.p.y = f.g; f.v.y = Math.abs(f.v.y) * 0.35; f.v.x *= 0.72; f.v.z *= 0.72; f.w.multiplyScalar(0.62); if (f.v.length() < 0.6) f.t = 9; } const a = f.w.length() * dt; if (a > 1e-4) f.q.premultiply(new THREE.Quaternion().setFromAxisAngle(f.w.clone().normalize(), a)); o.m.compose(f.p, f.q, new THREE.Vector3(1, 1, 1)); }
     const L = this.zones.filter((z) => z.b > s - 160 && z.a < s + 1250), key = L.map((z) => z.a | 0).join(); if (key === this.last && !live) return; this.last = key;
     const n = new Map(), put = (m, M) => { const k = n.get(m) || 0; if (k < m.instanceMatrix.count) { m.setMatrixAt(k, M); n.set(m, k + 1); } };
     for (const z of L) {
-      for (const c of z.cones) put(this.cones, c.m); for (const r of z.rows) for (const o of r.items) if (r.cart) { put(this.cart, o.m); put(this.arr[z.g > 0 ? 1 : -1], o.m); } else for (const m of this.bars) put(m, o.m);
-      if (z.slim) { this.board('n200', z.a - 270, -1, put); this.board('n0', z.a - 70, -1, put); } if (z.g) for (const d of [600, 300, 100]) for (const e of [1, -1]) this.board(z.g * d, z.a - d, e, put);
+      for (const c of z.cones) put(this.cones, c.m); for (const r of z.rows) for (const o of r.items) for (const m of this.bars) put(m, o.m);
     }
     for (const m of this.all()) { m.count = n.get(m) || 0; m.instanceMatrix.needsUpdate = true; }
   }
-  dots(s) { const L = []; for (const z of this.zones) if (z.g && Math.abs(z.a - s) < 900) for (let q = z.a; q <= z.b; q += 45) { const p = this.tr.at(q), x = z.x0 + z.g * 2; L.push({ x: p.x + p.nx * x, y: p.y + p.ny * x, psi: Math.atan2(p.ty, p.tx), color: '#ff8a1e' }); } return L; }
   dispose() { for (const m of this.all()) { this.root.remove(m); m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); m.dispose(); } }
 }
 
@@ -252,6 +233,6 @@ export class Traffic {
     }
     return hit;
   }
-  dots() { return !this.on ? [] : this.works.dots(this.s).concat(this.flow.filter((c) => !c.off && c.x !== undefined && Math.abs(c.s - this.s) < 500 && c.s > 2).map((c) => ({ x: c.x, y: c.y, psi: c.psi, color: '#9fb0c4' }))); }
+  dots() { return !this.on ? [] : this.flow.filter((c) => !c.off && c.x !== undefined && Math.abs(c.s - this.s) < 500 && c.s > 2).map((c) => ({ x: c.x, y: c.y, psi: c.psi, color: '#9fb0c4' })); }
   dispose() { this.works.dispose(); for (const m of [...Object.values(this.mesh).flat(), this.blob, this.plates]) { this.root.remove(m); m.dispose(); } this.plates.geometry.dispose(); this.plates.material.dispose(); this.blob.material.alphaMap.dispose(); this.blob.material.dispose(); }
 }

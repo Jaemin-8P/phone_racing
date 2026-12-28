@@ -203,7 +203,13 @@ export class Car {
       const cap = inward + pkA * slipK / (p.frontStiff ?? 1) + maxSteer * clamp(1 - (speed - 2) / 2.5, 0, 1);
       turnIn = clamp(turnIn, -cap, cap);
     }
-    const delta = clamp(turnIn + this.counter * (1 - share * same), -maxSteer, maxSteer);
+    let delta = clamp(turnIn + this.counter * (1 - share * same), -maxSteer, maxSteer);
+    // 후진(39차): 꺾는 앞바퀴가 뒤따라오는 쪽이라, 끝까지 꺾으면 앞이 바깥으로 흘러 그대로 돌아 버렸다(전륜·4륜은 헛돌기까지 해서 더 심했다).
+    // 타이어가 넉넉히 버티는 만큼만 꺾고, 생각보다 더 돌면 그만큼 되꺾어 준다
+    if (this.dir < 0 && u < -1) {
+      const wb = p.wheelbase, lim = Math.atan(wb * 0.50 * p.tire.mu * this.looseMu * Math.min(1, this.surfMu) * G / (u * u)), d0 = clamp(want * p.maxSteer, -lim, lim);
+      delta = clamp(d0 + (u * Math.tan(d0) / wb - r) * wb / u * 1.2, -p.maxSteer, p.maxSteer);
+    }
     this.delta = delta;
 
     // ── 공력
@@ -297,7 +303,7 @@ export class Car {
       // 뒷바퀴가 옆으로도 미끄러지는 중이면(옆 미끄럼각이 클수록) 헛돎을 더 줄여 옆으로 버틸 그립을 남긴다
       // (안 그러면 풀악셀에서 뒤가 계속 바깥으로 흘러 핸들을 놔도 차가 천천히 계속 돈다)
       let comb = 1;
-      if (assists.tcsCombined && this.dir > 0) {
+      if (assists.tcsCombined && (this.dir > 0 || p.driven !== 'rear')) {
         let aMax = 0;
         for (const w of drivenWheels) aMax = Math.max(aMax, Math.abs(w.alpha));
         const ra = Math.min(1, aMax / pkA);

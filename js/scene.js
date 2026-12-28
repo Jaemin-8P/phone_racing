@@ -11,11 +11,11 @@ import { planMarks, buildMarks } from './world/marks.js';
 import { buildPlants } from './world/plants.js';
 import { restPlan, restMouth, buildRest } from './world/rest.js';
 import { Mirror } from './world/mirror.js';
-import { loadCity, loadTerrain } from './data/geo.js';
+import { loadCity, loadTerrain, loadPhoto } from './data/geo.js';
 import { racingLine } from './bot.js';
 
 export { toV3 };
-const loadSat = (key) => new Promise((ok) => new THREE.TextureLoader().load(new URL(`../assets/geo/sat_${key}.jpg`, import.meta.url).href, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; ok(t); }, undefined, () => ok(null)));
+const loadSat = async (key) => { let url; try { url = URL.createObjectURL(await loadPhoto(key)); const t = await new THREE.TextureLoader().loadAsync(url); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; } catch (e) { return null; } finally { if (url) URL.revokeObjectURL(url); } };
 
 // 맵에 필요한 파일을 미리 받아 둔다(차고에서 맵을 고르는 순간 부르면 출발이 빨라진다)
 export const preload = (def) => Promise.all([loadTextures(), def.ter ? loadTerrain(def.key) : null, def.osm ? loadCity(def.osm) : null]);
