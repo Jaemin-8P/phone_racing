@@ -4,7 +4,7 @@ import { CARS } from './data/cars.js';
 import { MAPS } from './data/maps.js';
 import { RelayHost, relayJoin, hasOwn } from './relay.js';
 
-const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 41, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const PREFIX = 'phoneracer-room-v1-', ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', VER = 42, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const MAX = 8, NF = 16;                                                         // 최대 인원, 차 하나의 위치 자료 칸 수
 const LONG = NF * 48;                                                                      // 한 번에 받는 가장 긴 위치 묶음(차 8대 + 밀었다는 소식 + 고속도로의 다른 차들)
 // 한 사람이 보낸 묶음: 첫 칸은 그 사람 차의 위치, 뒤에는 '내가 누구를 밀었다'(첫 숫자 −1)만 올 수 있다

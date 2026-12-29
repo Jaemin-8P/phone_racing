@@ -310,7 +310,7 @@ function bindSettings() {
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.value; onSetting(k); el.blur(); });
   }
-  { const el = $('set-driftAid'); syncers.push(() => { el.value = String(settings.driftAid); }); el.addEventListener('change', () => { settings.driftAid = Number(el.value); onSetting('driftAid'); el.blur(); }); }      // 드리프트 보정(40차): 기본 없음, 켜도 20%까지
+  { const el = $('set-driftAid'); syncers.push(() => { el.value = String(settings.driftAid); }); el.addEventListener('change', () => { settings.driftAid = Number(el.value); onSetting('driftAid'); el.blur(); }); }      // 드리프트 보정(40차, 42차): 0 기본, 0.2까지 더, −1 타이어 힘만
   syncers.push(() => { $('navi').hidden = !settings.navi; $('navi').style.opacity = settings.naviAlpha; $('gPanel').hidden = !settings.showG; $('tireView').hidden = !settings.showTires; });
   syncers.push(() => { const f = Math.round(view ? view.mirrors.bestFov(camera.aspect) : 60); $('fovRec').textContent = `${CARS[settings.car].short} 추천 ${f}°`; $('set-fovIn').disabled = settings.fovAuto; if (settings.fovAuto) $('set-fovIn').value = f; $('fovInVal').textContent = `${settings.fovAuto ? f : settings.fovIn}°`; $('fovVal').textContent = `${settings.fov}°`; });
   // 어떤 그래픽으로 돌고 있는지(27차에 짧게). 잘 돌아가면 아무 말도 안 하고, 달리는 중 계속 느릴 때만 한 번 알려 준다
@@ -329,7 +329,7 @@ function toggleMode() {
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
   settings.modeBy[CARS[settings.car].cls] = settings.mode;
   save(); sync(); showInfo();
-  note(settings.mode === 'drift' ? '드리프트 모드: 사이드로 걸고 악셀을 밟으면 뒷바퀴가 안쪽으로 밀어요 · 핸들을 꺾은 만큼 차 머리가 돌아가요 · 바깥으로 밀리면 악셀을 떼세요' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
+  note(settings.mode === 'drift' ? `드리프트 모드: 사이드로 걸고 악셀을 밟으면 뒷바퀴가 안쪽으로 밀어요 · 핸들을 꺾은 만큼 차 머리가 돌아가요 · 바깥으로 밀리면 ${params.driven === 'front' ? '악셀을 떼세요' : 'Shift로 더 꺾으세요'}` : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
 }
 let noteTimer = 0, helpTime = 0;
 function note(text, sec = 2.2) { $('note').textContent = text; noteTimer = sec; }
@@ -351,7 +351,7 @@ function needBot() {
   if (botKey === key) return bot;
   const env = envelope(params), S = track.samples, K = booked(track, params) ? aceKit(track, botLine(), params, settings.car, sigOf(params)) : null, L = slide || !K ? botLine() : K.L.own; bot = new Bot(track, params, { use: 0.97, line: K ? K.L.own : L, env, plan: K ? K.P.own : undefined }); if (K) bot.R = K.R;
   // 드리프트 모드에서는 급한 코너를 미끄러지며 도는 빠르기로 보여 준다(34차)
-  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92, 0.88) : null, P = D ? D.plan : K ? acePlan(track, L, K.R, gripOf(track, params, L.off), { U: 0.95, UB: 0.88 }) : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
+  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92, 0.6) : null, P = D ? D.plan : K ? acePlan(track, L, K.R, gripOf(track, params, L.off), { U: 0.95, UB: 0.88 }) : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
   botKey = key;
   if (raceLine) raceLine.dispose();
   raceLine = new RaceLine(scene, track, L, (i) => (D && D.z[i]) || P.v[i] ** 2 * Math.abs(L.k[i]) > env.half(P.v[i]) * track.surfaceAt(i, L.x[i], L.y[i]).mu * Math.min(1, Math.max(0.35, 1 + S[i].kv * P.v[i] ** 2 / 9.81)));

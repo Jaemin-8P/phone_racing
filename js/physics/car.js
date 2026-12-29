@@ -138,7 +138,7 @@ export class Car {
     let want = -clamp(inp.steer, -1, 1);                  // 입력 +(오른쪽) → 바퀴각 −
     if (this.wall.t > 0 && want * this.wall.sg > 0) want *= 0.15;      // 벽에서 막 튕겨 나온 동안은 벽 쪽으로 꺾은 핸들이 덜 먹는다
     const uu = Math.max(Math.abs(u), 1);
-    const maxSteer = assists.maxSteer ?? p.maxSteer;          // 드리프트 세팅은 핸들이 더 꺾인다
+    const maxSteer = (assists.maxSteer ?? p.maxSteer) + (assists.driftLock ?? 0) * this.latchK;          // 드리프트 세팅은 핸들이 더 꺾인다. 드리프트가 걸린 동안은 한 번 더(42차, 진짜 드리프트 차의 앵글 키트처럼)
     let limit = maxSteer;
     if (assists.speedSteer) {
       // 그 속도에서 가장 잘 도는 각도 = 최대 횡G로 돌 때 필요한 각도(L/R) + 타이어가 버티며 비틀리는 각(최대 그립 각의 절반).
@@ -376,7 +376,7 @@ export class Car {
     this.rpm += (rpmTarget - this.rpm) * Math.min(1, dt * 25);
 
     // 출발 부스트(게임용): 시속 25km까지 엔진 힘을 키우고 65km까지 서서히 원래대로. 힘이 약한 차도 가볍게 튀어 나간다(21차)
-    const boost = 1 + (p.boost ?? 0) * clamp(1 - (Math.abs(u) - 7) / 11, 0, 1);
+    const boost = (1 + (p.boost ?? 0) * clamp(1 - (Math.abs(u) - 7) / 11, 0, 1)) * (1 + (assists.driftPower ?? 0) * this.latchK * clamp(1 - (speed - 15) / 10, 0, 1));
     let Te = hbOn ? 0 : throttle * torqueAt(p.torqueCurve, this.rpm) * boost;
     if (this.rpm >= p.redline) Te = 0;                        // 리미터
     if (!this.clutchSlip) Te -= (1 - throttle) * p.engineBrake * (this.rpm / p.redline);
@@ -581,12 +581,16 @@ export class Car {
       const going = clamp(this.r * side / 0.15, 0, 1) * clamp((speed - 4) / 6, 0, 1) * road;    // 그쪽으로 돌기 시작한 만큼만
       const hard = (this.p.turn ?? 0) * (assists.turnScale ?? 1) * clamp((Math.abs(want) - 0.35) / 0.65, 0, 1);     // 키보드 기본(절반)에서도 조금(23차)
       const nose = clamp(-beta * side, 0, 1.3), slide = this.latchK * clamp((nose - 0.07) / 0.13, 0, 1);      // 차 머리가 가는 방향보다 안쪽으로 돌아간 각도(rad)
-      // 드리프트 보정(40차, 설정에서 0~20%): 타이어가 지금 안쪽으로 돌려주는 힘에 얹는다. 20%면 도는 힘 가운데 20%가 보정이라는 뜻이고, 기본은 0(타이어 힘만)
-      // 23~39차에는 길을 저절로 따라가게 하는 힘까지 있어서 도는 힘의 3/4이 보정이었다
-      const aid = Math.min(0.2, assists.driftAid ?? 0), drift = aid > 0 ? Math.max(0, pathK * side / speed) * aid / (1 - aid) * slide : 0;
+      // 드리프트로 도는 힘(42차): 그립 모드에서는 Shift를 누르면 위의 '도는 힘'(hard)이 붙는데 드리프트에는 없어서, 빠를 때 앞으로 밀리고 그냥 도는 편이 늘 더 잘 돌았다.
+      // 그래서 타이어가 지금 안쪽으로 돌려주는 힘(tyre)의 65%, 차 머리를 크게 돌리면 100%까지 더 얹는다(extra). 차 머리와 가는 길을 함께 돌리므로 드리프트 각도는 그대로다.
+      // 느릴 때는 반경 14 − 6.5 × 핸들(m)보다 더 좁게 휘지 않게 해서 유턴 안쪽 벽으로 파고들지 않는다. 반경 20m보다 완만하게 도는 동안(45m부터는 전부)은 도는 만큼 속도로 값을 치른다 → 유턴은 드리프트가, 빠르고 완만한 코너는 그립이 유리하다
+      const tyre = Math.max(0, pathK * side / speed) * slide, key = Math.abs(want), D = assists.driftTurn;
+      const extra = D && tyre > 0 ? Math.min((D.base + D.deep * clamp((nose - 0.6) / 0.45, 0, 1)) * clamp(key / 0.4, 0, 1), Math.max(0, speed * speed / ((14 - 6.5 * key) * tyre) - 1)) : 0;
+      // 드리프트 보정(40차, 설정에서 0~20%, 기본 0): 그 위에 더 얹는 몫. 20%면 도는 힘 전체의 20%가 이 보정이다
+      const aid = Math.min(0.2, assists.driftAid ?? 0), drift = tyre * ((1 + extra) / (1 - aid) - 1);
       const a = (hard * (1 - slide) + drift) * going, turn = a / speed * side * dt;
-      const c = Math.cos(turn), s = Math.sin(turn), vx = this.vx;
-      this.vx = vx * c - this.vy * s; this.vy = vx * s + this.vy * c; this.psi += turn;
+      const c = Math.cos(turn), s = Math.sin(turn), vx = this.vx, cost = extra > 0 ? 1 - tyre * extra * D.cost * Math.min(1, key) * clamp((speed * speed / (tyre * (1 + extra)) - 20) / 25, 0, 1) * going * dt / speed : 1;
+      this.vx = (vx * c - this.vy * s) * cost; this.vy = (vx * s + this.vy * c) * cost; this.psi += turn;
       this.turnA = a * side;
     }
     if (assists.driftCtl && this.driftLatched) return;                                          // 드리프트 중 각도는 driftControl이 맡는다
@@ -598,7 +602,7 @@ export class Car {
   }
 
   // 드리프트 각도 조절(22차, 게임용 보조): 핸들을 꺾은 만큼 차 머리가 안쪽으로 더 돌아간다.
-  // 키보드 기본(절반)이면 약 35°, 끝까지(Shift) 꺾으면 약 65°, 사이드를 같이 당기면 거기서 더 돌아간다(끝까지 꺾은 채 계속 당기면 한 바퀴 돌 수도 있다).
+  // 키보드 기본(절반)이면 약 38°, 끝까지(Shift) 꺾으면 약 65°, 사이드를 같이 당기면 거기서 더 돌아간다(끝까지 꺾은 채 계속 당기면 한 바퀴 돌 수도 있다).
   // 핸들을 놓으면 펴지고, 반대로 꺾으면 더 빨리 펴진다. 타이어 힘만으로는 '꺾고 있으면 끝없이 돌거나, 저절로 펴지거나' 둘 중 하나라서
   // 플레이어가 원하는 각도를 유지할 수 없었다. 그래서 차가 도는 빠르기(r)를 '원하는 각도로 가는 빠르기'에 맞춰 준다.
   driftControl(dt, want, inp, u, v, speed, v0, assists, pathK) {

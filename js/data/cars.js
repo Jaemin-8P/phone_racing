@@ -504,13 +504,14 @@ export const CARS = {
 
 // 같은 종류끼리 성능 맞추기(38차): 실제 제원 그대로면 같은 종류에서도 직선 1km가 3~4초씩 벌어져서, 아무리 잘 몰아도 느린 차로는 이길 수 없었다.
 // 접지력(grip)·출력(pow)·공기저항(cda)·최종감속(fd)에 곱하는 배율, 더하는 다운포스(cl, 40차), 최고속 제한(vmax, km/h). 서서 출발해 1km 가는 시간과 최고속이 같아지게 힘을, 서킷 랩타임이 같아지게 접지력을 구했다
-// 40차: 랩타임은 '가장 빠른 라인을 한계까지 연습한 봇'(js/ace.js)이 실제로 달린 시간으로 맞춘다. 맵 101개를 다 달려 보니 빠른 서킷에서는 911(다운포스가 셈)이 아이오닉보다 6%까지, GR86이 시빅보다 3.7%까지 빨랐다. 그래서 다운포스 차이도 좁혔다(cl). 드리프트는 보정이 없어져서(타이어 힘만) 따로 맞출 것이 없다. 푸는 도구는 dev-40/gt40.mjs
+// 40차: 랩타임은 '가장 빠른 라인을 한계까지 연습한 봇'(js/ace.js)이 실제로 달린 시간으로 맞춘다. 맵 101개를 다 달려 보니 빠른 서킷에서는 911(다운포스가 셈)이 아이오닉보다 6%까지, GR86이 시빅보다 3.7%까지 빨랐다. 그래서 다운포스 차이도 좁혔다(cl). 푸는 도구는 dev-40/gt40.mjs
+// 42차: 드리프트로 도는 힘(dt, 타이어 힘의 몇 배를 더할지)과 드리프트 중 엔진 힘(dp)도 차마다 맞췄다. 급한 U턴 51곳·하루나산 36곳·빠른 서킷 19곳을 드리프트와 그립으로 달려 보고, 두 방법의 차이가 차마다 비슷해지게 했다. 앞바퀴 굴림과 4륜은 타이어 힘만으로는 덜 돌아서 더 크다
 const TUNE = {
-  ae86: { grip: 0.986 }, roadster: { grip: 0.965, pow: 1.076, cda: 1.12 }, swift: { grip: 0.882, pow: 0.913, cda: 0.965, cl: 0.6 },
-  mx5: { grip: 1.0 }, gr86: { grip: 0.938, pow: 0.923, cda: 1.323 }, ek9: { grip: 0.935, pow: 1.082, cda: 1.15, cl: 0.65 },
-  s15: { grip: 1.016, pow: 1.04, cda: 0.998 }, rx7: { grip: 0.991, pow: 0.882, cda: 1.267 }, gryaris: { grip: 0.974, pow: 0.965, cda: 1.023, vmax: 243, cl: 0.3 }, evox: { grip: 0.982 },
-  ioniq5n: { grip: 1.039, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290, cl: 1.26 }, gt3rs: { grip: 0.971, pow: 0.935, cda: 0.842, vmax: 290, cl: -1.94 }, m4: { grip: 1.068, pow: 1.052, cda: 0.871, vmax: 290, cl: 0.8 }, gtr: { grip: 1.012, pow: 1.021, cda: 0.889, vmax: 290, cl: 0.7 },
-  '720s': { grip: 1.001 }, pista: { grip: 0.966, cda: 0.945, cl: -0.3 }, gt2rs: { grip: 1.026, pow: 1.139, cda: 1.146 },
+  ae86: { grip: 0.986 }, roadster: { grip: 0.965, pow: 1.076, cda: 1.12 }, swift: { grip: 0.882, pow: 0.913, cda: 0.965, cl: 0.6, dt: 0.92, dp: 0.5 },
+  mx5: { grip: 1.0 }, gr86: { grip: 0.938, pow: 0.923, cda: 1.323 }, ek9: { grip: 0.935, pow: 1.082, cda: 1.15, cl: 0.65, dt: 0.88, dp: 0.5 },
+  s15: { grip: 1.016, pow: 1.04, cda: 0.998, dt: 0.6 }, rx7: { grip: 0.991, pow: 0.882, cda: 1.267 }, gryaris: { grip: 0.974, pow: 0.965, cda: 1.023, vmax: 243, cl: 0.3, dt: 0.72, dp: 0.5 }, evox: { grip: 0.982, dt: 0.72, dp: 0.5 },
+  ioniq5n: { grip: 1.039, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290, cl: 1.26, dt: 0.9, dp: 0.5 }, gt3rs: { grip: 0.971, pow: 0.935, cda: 0.842, vmax: 290, cl: -1.94, dt: 0.9, dp: 0.5 }, m4: { grip: 1.068, pow: 1.052, cda: 0.871, vmax: 290, cl: 0.8 }, gtr: { grip: 1.012, pow: 1.021, cda: 0.889, vmax: 290, cl: 0.7, dt: 0.72, dp: 0.5 },
+  '720s': { grip: 1.001, dt: 0.9, dp: 0.5 }, pista: { grip: 0.966, cda: 0.945, cl: -0.3, dt: 0.9, dp: 0.5 }, gt2rs: { grip: 1.026, pow: 1.139, cda: 1.146, dt: 1.0, dp: 0.5 },
   rb19: { grip: 0.998 }, fw45: { grip: 1.014, cda: 1.449 }, mcl38: { grip: 0.977, cda: 0.817 }, sf23: { grip: 1.029, cda: 0.883 },
 };
 for (const [k, c] of Object.entries(CARS)) {
@@ -521,6 +522,7 @@ for (const [k, c] of Object.entries(CARS)) {
   c.cgEff = c.cgHeight / f.grip;                                     // 접지력이 커진 만큼 쏠림도 커져서 안쪽 바퀴가 뜬다 → 쏠리는 정도는 실제 차 수준으로 유지
   c.gripUp = f.grip; c.boost = c.boost ?? f.boost; c.turn = f.turn; c.rearHold = REAR_HOLD; c.scrub = SCRUB; c.slick = c.driven === 'all' ? AWD_SLICK : 1;
   c.maxSteer = MAX_STEER[c.feel];
+  c.driftTurn = t.dt ?? 0.65; c.driftPower = t.dp ?? 0.3;             // 드리프트로 도는 힘·미는 힘(42차, js/assists.js)
 }
 // 게임용 배율을 뺀 '실제 제원 그대로'의 차. 공개 성능과 맞는지 확인할 때만 쓴다(tests/cars-check.mjs)
 export function realCar(c) {
