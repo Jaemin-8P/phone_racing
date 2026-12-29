@@ -5,8 +5,8 @@ import { KEY_STEER } from '../keyboard.js';
 const DT = 1 / 1000;
 const FLAT = { mu: 1, roll: 1, name: 'asphalt' };
 export const GRIP_ASSIST = {
-  abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, driftAssist: false, driftPush: 0, driftHold: 0,
-  driftStart: false, escPreLatch: true, rearGrip: 1, frontGrip: 1, driftTurn: 0, spinAngle: 0.4, hbAngle: 0.35, lsdLock: 1, speedSteer: true, autoCounter: true, counterGain: 1,
+  abs: true, absRear: 0.6, cbc: 0.8, tcs: true, esc: true, inwardGuard: true, driftAssist: false,
+  driftStart: false, escPreLatch: true, spinAngle: 0.4, hbAngle: 0.35, lsdLock: 1, speedSteer: true, autoCounter: true, counterGain: 1,
 };
 
 export function launch(p, v0 = 0) {

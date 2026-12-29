@@ -17,7 +17,8 @@ import { Recorder } from './recorder.js';
 import { SkidMarks, Smoke, Sparks, GMeter, RaceLine } from './effects.js';
 import { Turns } from './turns.js';
 import { Navi } from './navi.js';
-import { Bot, racingLine, envelope, speedPlan, driftPlan } from './bot.js';
+import { Bot, racingLine, envelope, speedPlan, driftPlan, sigOf } from './bot.js';
+import { aceKit, acePlan, gripOf, openBook, booked } from './ace.js';
 import { Garage } from './garage.js';
 import { Traffic } from './traffic.js';
 import { Pace, gpuInfo } from './pace.js';
@@ -36,7 +37,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 const approach = (v, t, rate, dt) => { const d = t - v, s = rate * dt; return Math.abs(d) <= s ? t : v + Math.sign(d) * s; };
 
 // ── 설정 (브라우저에 저장)
-const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, topTilt: 58, topZoom: 1, tipTop: false, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', rules: [], room: {} };
+const DEFAULTS = { tipLook: false, v: 25, mode: 'grip', speedSteer: true, counterLevel: 3, driftAid: 0, comfort: false, rail: 0.25, fov: 70, fovAuto: true, fovIn: 60, quality: 'auto', style: 'normal', camera: 'chase', shadows: true, mirrors: true, mirrorWin: true, cleanHud: true, topTilt: 58, topZoom: 1, tipTop: false, navi: true, naviAlpha: 0.65, naviScale: 0.85, mapScale: 1.2, showG: true, showTires: true, line: 'corner', map: 'practice', car: 'mx5', modeBy: null, wx: 'real', time: 'real', bloom: true, name: '', rules: [], room: {} };
 const TIRE = 'semi';      // 타이어는 차마다 고정(25차): 드리프트와 그립을 맞춰 온 세미슬릭. 포뮬러는 전용 슬릭(cars.js의 tireFixed)
 const settings = (() => {
   try {
@@ -84,7 +85,7 @@ let trackIdx = 0, goodIdx = 0, playing = false, paused = false, gScale = 2;
 
 const isFormula = () => CARS[settings.car].cls === 'formula';
 const driftMode = () => settings.mode === 'drift' && !isFormula();       // 포뮬러는 그립 모드만
-const assistsNow = (drift) => makeAssists(drift, params, { speedSteer: settings.speedSteer, counterLevel: settings.counterLevel, tires: TIRE });
+const assistsNow = (drift) => makeAssists(drift, params, { speedSteer: settings.speedSteer, counterLevel: settings.counterLevel, driftAid: settings.driftAid });
 
 function resetToTrack(i) {
   const s = track.samples[i];
@@ -98,7 +99,7 @@ const mapKey = () => `${settings.map}|${settings.wx}|${settings.time}`;
 async function loadMap(key) {
   const want = mapKey();
   if (loadedMap === want) return;
-  const def = { ...MAPS[key] }, geo = await loadGeo(def);
+  const def = { ...MAPS[key] }, [geo] = await Promise.all([loadGeo(def), openBook().catch(() => null)]);      // openBook: 페이커의 연습 기록(시범 주행과 주행 라인도 그걸로 그린다, 40차)
   loadedMap = null;
   if (traffic) { traffic.dispose(); traffic = null; }
   if (world) { world.dispose(); world = null; }
@@ -309,6 +310,7 @@ function bindSettings() {
     syncers.push(() => { el.value = settings[k]; });
     el.addEventListener('change', () => { settings[k] = el.value; onSetting(k); el.blur(); });
   }
+  { const el = $('set-driftAid'); syncers.push(() => { el.value = String(settings.driftAid); }); el.addEventListener('change', () => { settings.driftAid = Number(el.value); onSetting('driftAid'); el.blur(); }); }      // 드리프트 보정(40차): 기본 없음, 켜도 20%까지
   syncers.push(() => { $('navi').hidden = !settings.navi; $('navi').style.opacity = settings.naviAlpha; $('gPanel').hidden = !settings.showG; $('tireView').hidden = !settings.showTires; });
   syncers.push(() => { const f = Math.round(view ? view.mirrors.bestFov(camera.aspect) : 60); $('fovRec').textContent = `${CARS[settings.car].short} 추천 ${f}°`; $('set-fovIn').disabled = settings.fovAuto; if (settings.fovAuto) $('set-fovIn').value = f; $('fovInVal').textContent = `${settings.fovAuto ? f : settings.fovIn}°`; $('fovVal').textContent = `${settings.fov}°`; });
   // 어떤 그래픽으로 돌고 있는지(27차에 짧게). 잘 돌아가면 아무 말도 안 하고, 달리는 중 계속 느릴 때만 한 번 알려 준다
@@ -327,7 +329,7 @@ function toggleMode() {
   settings.mode = settings.mode === 'drift' ? 'grip' : 'drift';
   settings.modeBy[CARS[settings.car].cls] = settings.mode;
   save(); sync(); showInfo();
-  note(settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치면 드리프트가 걸려요 · 코너 쪽으로 핸들을 잡고 있으면 계속 안쪽으로 돌아요' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
+  note(settings.mode === 'drift' ? '드리프트 모드: 사이드를 툭 치면 걸려요 · 핸들을 꺾은 만큼 차 머리가 돌아가요 · 바깥으로 밀리면 악셀을 떼세요' : '그립 모드: TCS·ESC 켬 · 살짝 미끄러져도 스핀 전에 잡아줌');
 }
 let noteTimer = 0, helpTime = 0;
 function note(text, sec = 2.2) { $('note').textContent = text; noteTimer = sec; }
@@ -343,12 +345,13 @@ function toStart() {
 let lineFor = null, lineVal = null;
 const botLine = () => { if (lineFor !== track) { lineFor = track; lineVal = racingLine(track, 1.9); } return lineVal; };
 // 봇: 가장 빠른 길과 코너 속도를 계산(주행 라인·시범 주행에 같이 쓴다)
+// 40차: 시범 주행은 페이커가 한다. 길에 그리는 라인도 페이커의 라인이고, 따라 하기 좋게 한계의 95%로 도는 빠르기로 브레이크 지점을 보여 준다
 function needBot() {
   const slide = settings.mode === 'drift' && params.cls !== 'formula', key = `${loadedMap}|${settings.car}|${slide}|${track.rain}`;
   if (botKey === key) return bot;
-  const L = botLine(), env = envelope(params), S = track.samples; bot = new Bot(track, params, { use: 0.97, line: L, env });
-  // 길에 그리는 모범답(34차): 타이어 한계의 96%까지 쓰는 빠르기. 드리프트 모드에서는 급한 코너를 미끄러지며 도는 빠르기로 보여 준다
-  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92, true) : null, P = D ? D.plan : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
+  const env = envelope(params), S = track.samples, K = booked(track, params) ? aceKit(track, botLine(), params, settings.car, sigOf(params)) : null, L = slide || !K ? botLine() : K.L.own; bot = new Bot(track, params, { use: 0.97, line: K ? K.L.own : L, env, plan: K ? K.P.own : undefined }); if (K) bot.R = K.R;
+  // 드리프트 모드에서는 급한 코너를 미끄러지며 도는 빠르기로 보여 준다(34차)
+  const D = slide ? driftPlan(track, L, env, params, 0.94, 0.92, true) : null, P = D ? D.plan : K ? acePlan(track, L, K.R, gripOf(track, params, L.off), { U: 0.95, UB: 0.88 }) : speedPlan(track, L, env, params, 0.96, 0.92); bot.show = P;
   botKey = key;
   if (raceLine) raceLine.dispose();
   raceLine = new RaceLine(scene, track, L, (i) => (D && D.z[i]) || P.v[i] ** 2 * Math.abs(L.k[i]) > env.half(P.v[i]) * track.surfaceAt(i, L.x[i], L.y[i]).mu * Math.min(1, Math.max(0.35, 1 + S[i].kv * P.v[i] ** 2 / 9.81)));
@@ -357,7 +360,7 @@ function needBot() {
 function toggleBot() {
   if (race) return; autopilot = !autopilot; lap.timing = false;                // 봇이 섞인 랩은 기록하지 않는다
   if (autopilot) { needBot(); bot.i = trackIdx; bot.inp = { throttle: 0, brake: 0, steer: 0, handbrake: 0 }; }
-  note(autopilot ? '시범 주행: 봇이 운전해요 · B를 다시 누르거나 조작하면 끝나요' : '시범 주행 끝', 3);
+  note(autopilot ? '시범 주행: 페이커가 운전해요 · B를 다시 누르거나 조작하면 끝나요' : '시범 주행 끝', 3);
 }
 
 // ── 랩 타임(맵·차마다 따로 저장)
@@ -661,7 +664,6 @@ function frame(now) {
   const drift = driftMode() && !autopilot;
   const assists = assistsNow(drift);
   if (drift) assists.bend = track.bend(trackIdx, Math.max(15, car.speed * 0.7));      // 앞길이 굽는 방향(드리프트를 이어 갈지 풀지)
-  if (drift) assists.follow = track.follow(track.nearest(car.x, car.y, trackIdx), car, followBuf);      // 앞길을 따라가려면 얼마나 휘어야 하는지
 
   if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) resetToTrack(goodIdx);      // 계산이 깨지면 멈추지 말고 길 위로 되돌린다
   trackIdx = goodIdx = track.nearest(car.x, car.y, trackIdx);
@@ -675,7 +677,6 @@ function frame(now) {
   while (acc >= STEP && n < 120) {
     const wasAir = car.air;
     car.step(STEP, inp, assists, surf, ground);
-    if (drift && (n & 15) === 15) track.follow(track.nearest(car.x, car.y, trackIdx), car, followBuf);      // 화면이 끊기는 컴퓨터에서도 드리프트 길잡이는 0.016초마다 새로 본다
     if (!Number.isFinite(car.x + car.y + car.psi + car.vx + car.vy + car.r)) { resetToTrack(goodIdx); acc = 0; break; }
     if (wasAir && !car.air) land = Math.max(land, car.landing);
     impact = Math.max(impact, collideWalls(car, track, trackIdx));   // 방호벽에 부딪히면 튕겨냄
@@ -788,7 +789,7 @@ function frame(now) {
   post.render(scene, camera);
   view.mirrors.overlay(renderer);
 }
-const vel3 = new THREE.Vector3(), followBuf = { k: 0, e: 0, roomL: 9, roomR: 9 };
+const vel3 = new THREE.Vector3();
 // 주행 라인에서 지금 차와 가장 가까운 지점
 function nearLine() {
   const L = bot.line, N = track.N; let best = trackIdx, bd = Infinity;

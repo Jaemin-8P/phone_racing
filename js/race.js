@@ -1,6 +1,7 @@
 // 멀티플레이 경기 진행(28차): 출발선에 줄 서기 → 빨간불 다섯 개 → 꺼지면 출발 → 순위 → 결과. 봇 상대도 여기서 달린다
 import { CARS } from './data/cars.js';
 import { Driver, LEVELS, slipstream } from './bot.js';
+import { openBook } from './ace.js';
 import { Rivals, FLAG, TAG } from './rivals.js';
 import { NF, RULES } from './room.js';
 import { GRID } from './track.js';
@@ -78,7 +79,7 @@ export class Race {
   }
   async prepare() {
     if (this.judge.on.has('ram')) this.judge.line = this.g.bestLine();
-    if (this.room.isHost) { const envs = {}; for (const c of this.cfg.cars) if (c.bot) { await new Promise((ok) => setTimeout(ok, 0)); const b = new Driver(c, this.track, this.g.bestLine(), envs); this.bots.push(b); const r = this.rivals.map.get(c.id); r.local = b.car; r.drv = b; } }
+    if (this.room.isHost) { if (this.cfg.cars.some((c) => c.bot && LEVELS[c.level]?.ace)) await openBook().catch((e) => console.warn(e)); const envs = {}; for (const c of this.cfg.cars) if (c.bot) { await new Promise((ok) => setTimeout(ok, 0)); const b = new Driver(c, this.track, this.g.bestLine(), envs); this.bots.push(b); const r = this.rivals.map.get(c.id); r.local = b.car; r.drv = b; } }
     const n = this.cfg.cars.length; for (const c of this.cars.values()) { const s = gridSlot(this.track, c.slot, n); if (c.id !== this.id) this.rivals.push(c.id, { t: 0, x: s.x, y: s.y, z: s.z, psi: s.psi, vx: 0, vy: 0, r: 0, steer: 0, flags: 0 }, 0); c.prog = this.track.open ? s.i : s.i - this.track.N; } for (const b of this.bots) { const s = gridSlot(this.track, this.cars.get(b.id).slot, n); b.place(s); b.way = new Way(this.track, s.i); }
     this.rivals.update(0, 0.016, this.g.camera); await this.rivals.warm(this.g.renderer, this.g.root, this.g.camera);
   }

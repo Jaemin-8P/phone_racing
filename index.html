@@ -147,7 +147,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <p id="mapDesc"></p>
     <div id="mapTools"><input id="mapFind" type="search" placeholder="서킷이나 나라 이름 찾기" aria-label="맵 찾기"><div id="mapChips"></div></div>
     <div id="mapList"></div>
-    <h3>이 맵에 강한 차</h3>
+    <h3>이 맵에서 빠른 차 <span id="mapBestCls"></span></h3>
     <div id="mapBest" class="picks"></div>
   </section>
   <section id="stage" aria-label="차 돌려보기">
@@ -182,7 +182,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
       <label>차 종류 <select id="r-cls"></select></label>
       <label>부딪힘 <select id="r-hits"><option value="1">부딪혀요</option><option value="0">통과해요</option></select></label>
       <label>공개 <select id="r-pub"><option value="1">목록에 보여요</option><option value="0">코드로만</option></select></label>
-      <label class="wide">봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">고수</option></select></span></label>
+      <label class="wide">봇 <span><select id="r-bots"></select><select id="r-level" aria-label="봇 실력"><option value="0">쉬움</option><option value="1">보통</option><option value="2">고수</option><option value="3">페이커</option></select></span></label>
       <div class="rules"><span>룰</span><div id="r-rules"></div></div>
       <p id="ruleHint" hidden></p>
     </div>
@@ -246,7 +246,7 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
       <li>무리하면 미끄러져요. 왼쪽 아래 타이어 색이 빨개지면 한계를 넘은 거예요(설정에서 끌 수 있어요)</li>
     </ul>
     <h3>그립 모드와 드리프트 모드 (M 키 또는 차고 아래쪽)</h3>
-    <p class="small"><b>그립</b>: 미끄러짐을 막아 주는 장치(TCS·ESC)가 켜져서 빠르고 안정적이에요. 사이드로 30°쯤까지는 미끄러뜨릴 수 있어요.<br><b>드리프트</b>: 사이드를 툭 치면 걸리고, 핸들을 꺾은 만큼 차 머리가 더 돌아가요. 키보드 기본은 약 35°, Shift는 약 65°예요. 핸들을 놓으면 펴져요. 각도가 클수록, 빠를수록 안쪽으로 더 휘어요. 모드는 차종마다 따로 기억하고, 포뮬러는 그립 모드만 돼요.</p>
+    <p class="small"><b>그립</b>: 미끄러짐을 막아 주는 장치(TCS·ESC)가 켜져서 빠르고 안정적이에요. 사이드로 30°쯤까지는 미끄러뜨릴 수 있어요.<br><b>드리프트</b>: 사이드를 툭 치면 걸리고, 핸들을 꺾은 만큼 차 머리가 더 돌아가요. 키보드 기본은 약 35°, Shift는 약 65°예요. 핸들을 놓으면 펴져요. 도는 힘은 타이어 힘뿐이라 빠를수록 크게 돌아요. 급한 유턴은 시속 35~65로 들어가고, 바깥으로 밀리면 악셀을 떼세요. 설정에서 보정을 20%까지 켤 수 있어요. 모드는 차종마다 따로 기억하고, 포뮬러는 그립 모드만 돼요.</p>
     <p class="small">타이어와 성능은 차마다 고정이에요. 엔진 힘·무게·최고속은 공개된 제원이고, 접지력·다운포스·출발 힘은 키보드로 몰 수 있게 실제보다 올렸어요.</p>
     <button class="btn" data-close>닫기</button>
   </div>
@@ -285,6 +285,18 @@ if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.hei
     <p class="hint">
       뒤가 미끄러지면 앞바퀴가 저절로 미끄러지는 쪽으로 돌아가서 차를 펴 줘요. 1단계는 없음이에요.
       시험해 보니 3단계가 가장 빨리 펴지고 되튐도 작았어요. 4·5단계는 반대쪽으로 13~17° 튀어요.
+    </p>
+    <label class="range">드리프트 보정
+      <select id="set-driftAid">
+        <option value="0">없음 (기본)</option>
+        <option value="0.05">5%</option>
+        <option value="0.1">10%</option>
+        <option value="0.15">15%</option>
+        <option value="0.2">20% (최대)</option>
+      </select>
+    </label>
+    <p class="hint">
+      드리프트할 때 안쪽으로 도는 힘 가운데 게임이 더해 주는 몫이에요. 없음이면 타이어 힘만으로 돌아요. 켜면 그만큼 더 안쪽으로 휘고 속도도 덜 줄어요. 봇들은 늘 없음으로 달려요.
     </p>
     <h3>화면에 띄우는 것</h3>
     <label><input type="checkbox" id="set-navi"> 위쪽 내비 지도 (왼쪽 아래에 다음 코너 화살표)</label>

@@ -21,7 +21,7 @@ export function slipCurve(rho, C) {
 // 흙길에서는 더 많이 미끄러져야 최대 그립이 나오고, 넘어서도 잘 안 떨어진다(흙을 밀어내며 버틴다).
 export function tireForce(kappa, tanAlpha, Fz, mu, tire, out, slipVel = 0, refLoad = tire.refLoad, soft = 1) {
   if (Fz <= 0) {
-    out.fx = 0; out.fy = 0; out.rho = 0; out.dk = 0;
+    out.fx = 0; out.fy = 0; out.rho = 0; out.dk = 0; out.k0 = 0;
     return out;
   }
   const sx = kappa / (tire.peakSlip * soft);
@@ -44,7 +44,8 @@ export function tireForce(kappa, tanAlpha, Fz, mu, tire, out, slipVel = 0, refLo
   }
   // 앞뒤 미끄러짐이 조금 늘 때 힘이 얼마나 느는지(바퀴 회전을 안정적으로 계산하는 데 쓴다)
   const B = Math.tan(Math.PI / (2 * C)), k = muEff * Fz * (tire.muLong || 1) / (tire.peakSlip * soft);
-  if (rho < 1e-6) out.dk = k * C * B;
+  out.k0 = k * C * B;      // 막 미끄러지기 시작할 때의 뻣뻣함
+  if (rho < 1e-6) out.dk = out.k0;
   else {
     const fp = C * B * Math.cos(C * Math.atan(B * rho)) / (1 + B * B * rho * rho), c2 = (sx * sx) / (rho * rho);
     out.dk = Math.max(0, k * (fp * c2 + F / (muEff * Fz) / rho * (1 - c2)));

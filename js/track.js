@@ -348,23 +348,6 @@ export function buildTrack(def, geo, spacing) {
       for (let k = 0; k < n; k++) a += samples[ix(i + k)].curv;
       return a / n;
     },
-    // 지금 가는 방향에서 앞길을 따라가려면 얼마나 휘어야 하는지(k, 1/m, + 는 왼쪽), 길 방향보다 얼마나 왼쪽으로 가고 있는지(e, rad), 양쪽 벽까지 거리. 드리프트 회전 보조가 쓴다
-    follow(i, car, out) {
-      const s = samples[i], v = Math.max(car.speed, 4), Ld = Math.min(24, Math.max(7, v * 0.5)), j = open ? Math.min(N - 1, i + Math.round(Ld / spacing)) : ix(i + Math.round(Ld / spacing)), q = samples[j], lat = this.lateral(i, car.x, car.y), b = this.bend(i, Ld * 1.6);
-      const off = Math.sign(b) * Math.min(1.1, q.hw * 0.28) * Math.min(1, Math.abs(b) / 0.01), dx = q.x + q.nx * off - car.x, dy = q.y + q.ny * off - car.y, h = car.speed > 2 ? Math.atan2(car.vy, car.vx) : car.psi, L = Math.max(3, Math.hypot(dx, dy)), a = Math.atan2(dy, dx) - h;
-      { const o2 = Math.sign(b) * Math.max(Math.abs(off), Math.min(1, Math.abs(b) / 0.02) * (q.hw - 3.2)), x2 = q.x + q.nx * o2 - car.x, y2 = q.y + q.ny * o2 - car.y; out.kIn = 2 * Math.sin(Math.atan2(y2, x2) - h) / Math.max(3, Math.hypot(x2, y2)); }      // kIn: 안쪽 라인을 탈 때(핸들을 끝까지 꺾었을 때)
-      out.k = 2 * Math.sin(a) / L; out.e = Math.atan2(s.tx * Math.sin(h) - s.ty * Math.cos(h), s.tx * Math.cos(h) + s.ty * Math.sin(h)); out.roomL = this.wallL[i] - lat; out.roomR = this.wallR[i] + lat;
-      // 36차: 이대로 미끄러지면 바깥 벽(또는 길 끝에서 1.5m)에 닿는지 1.5초 앞까지 그려 본다. 닿는다면 얼마나 줄여야 안 닿는지(m/s²)를 hot에 적는다. 드리프트는 A(m/s²)만큼 안쪽으로 휜다고 보고, 막 걸었을 때는 덜 휜다
-      out.hot = 0; if (car.driftLatched && v > 12) {
-        const g = Math.sign(car.nose || car.wantF || 0), A = 32 + 8 * Math.min(1, Math.max(0, Math.abs(car.wantF || 0) - 0.5) * 2), W = g > 0 ? this.wallR : this.wallL, body = 0.6 + car.p.length * 0.5 * Math.min(0.85, Math.abs(Math.sin(car.nose || 0)));
-        if (g) for (let b = 0, was = 0; ; was = b, b += 3.5) {
-          let o = -g * lat, w = -g * v * Math.sin(out.e), d = 0, over = -9; for (let t = 0.1; t < 1.55; t += 0.1) { const u = Math.max(7, v - b * t); d += u * 0.1; const m = ix(i + Math.round(d / spacing)), q = samples[m]; w += (u * u * q.curv * g - A * Math.min(1, Math.max(0.3, (car.latchAge + t) * 2))) * 0.1; w = Math.max(w, -4); o += w * 0.1; over = Math.max(over, o + body - Math.min(W[m], q.hw + 1.5)); if (over > 0) break; }
-          if (over <= 0) break; out.hot = b + 3.5; if (b >= 14) break;
-        }
-      }
-      { let L9 = 1e9, R9 = 1e9; for (let d = 0; d <= 20; d += 4) { const n = open ? Math.min(N - 1, i + Math.round(d / spacing)) : ix(i + Math.round(d / spacing)); const e = samples[n].hw + 1.5; L9 = Math.min(L9, this.wallL[n], e); R9 = Math.min(R9, this.wallR[n], e); } out.nearL = L9 - lat; out.nearR = R9 + lat; }      // 앞 20m에서 가장 좁은 곳의 벽까지(U턴 끝에서 길이 다시 좁아진다). 벽이 먼 서킷에서는 길 끝에서 1.5m까지
-      return out;
-    },
     lateral(i, x, y) {
       const s = samples[i];
       return (x - s.x) * s.nx + (y - s.y) * s.ny;
@@ -398,7 +381,7 @@ export function buildTrack(def, geo, spacing) {
   };
   return track;
 }
-const RAIN2 = { mu: 0.93, roll: 1.03, name: 'wet', loose: 0.98 };          // 약한 비
+export const RAIN2 = { mu: 0.93, roll: 1.03, name: 'wet', loose: 0.98 };          // 약한 비
 
 // ── 길 가장자리(23차): 서킷 종류마다 다른 연석·포장 런오프·자갈밭·벽
 // 벽 종류: 0 없음 1 가드레일 2 콘크리트 3 콘크리트+철망 4 타이어 벽 5 산길 가드레일 6 바위·옹벽 7 산울타리 8 짚단 9 돌담 10 다리 난간 11 중앙분리대 12 도시 난간

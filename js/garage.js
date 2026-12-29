@@ -2,23 +2,22 @@
 import * as THREE from 'three';
 import { CARS, CLASSES } from './data/cars.js';
 import { MAPS, MAP_CLASSES, WET } from './data/maps.js';
-import { SPEC, LAPS, LAPS_EVEN } from './data/stats.js';
+import { SPEC, LAPS } from './data/stats.js';
 import { buildTrack } from './track.js';
+import { fmtLap } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
 const ROAD = Object.keys(CARS).filter((k) => CARS[k].cls !== 'formula'), FORMULA = Object.keys(CARS).filter((k) => CARS[k].cls === 'formula');
 const groupOf = (k) => (CARS[k].cls === 'formula' ? FORMULA : ROAD);
-const lapsOf = (k) => (CARS[k].cls === 'formula' ? LAPS : LAPS_EVEN);
 
-// 맵마다 '평균보다 몇 % 빠른가'(차들의 힘을 비슷하게 맞춰 놓고 봤을 때). + 면 그 맵과 잘 맞는 차
-export function edge(car, map) {
-  const G = groupOf(car), L = lapsOf(car), t = L[car] && L[car][map];
-  if (!t) return null;
-  return (mean(G.map((c) => L[c][map] || t)) / t - 1) * 100;
-}
-export const bestCars = (map, n = 3, G = ROAD) => G.filter((c) => edge(c, map) != null).sort((a, b) => edge(b, map) - edge(a, map)).slice(0, n);
+// 페이커가 그 차로 그 맵을 실제로 달린 시간(초, 그 나라 대표 날씨, 40차). 서킷은 달리던 채로 한 바퀴, 도착점이 따로 있는 맵은 출발선에서 도착까지
+export const lapOf = (car, map) => LAPS[car]?.[map] ?? null;
+const kin = (k) => Object.keys(CARS).filter((c) => CARS[c].cls === CARS[k].cls);      // 같은 종류의 차들
+export const fastCars = (map, car) => kin(car).filter((c) => lapOf(c, map)).sort((a, b) => lapOf(a, map) - lapOf(b, map));
+// 같은 종류의 평균보다 몇 % 빠른가. + 면 그 맵이 잘 맞는 차
+export const edge = (car, map) => { const t = lapOf(car, map); return t ? (mean(kin(car).map((c) => lapOf(c, map) || t)) / t - 1) * 100 : null; };
 export const bestMaps = (car, n = 3) => Object.keys(MAPS).filter((m) => edge(car, m) != null).sort((a, b) => edge(car, b) - edge(car, a)).slice(0, n);
 
 // 능력치 막대: 같은 부류(일반차·포뮬러) 안에서의 위치
@@ -124,11 +123,9 @@ export class Garage {
     const k = this.sel.car, c = CARS[k], m = this.sel.map, s = SPEC[k];
     if (this.last !== m) { this.last = m; if (MAPS[m].cls !== this.tab) { this.tab = MAPS[m].cls; this.filter = 'all'; $('mapFind').value = ''; document.querySelectorAll('#mapChips .chipBtn').forEach((c, i) => c.classList.toggle('on', i === 0)); } this.drawMaps(); }
     { const q = MAPS[m], o = this.outline(m); $('mapInfo').innerHTML = o.svg; const d = el('div'); d.append(el('b', '', q.name), el('span', '', [q.nat, `${(o.len / 1000).toFixed(1)}km`, o.climb > 3 ? `높이차 ${o.climb.toFixed(0)}m` : '', q.cls === 'f1' ? years(q) : ''].filter(Boolean).join(' · ')), el('small', '', q.src === 'draw' ? '모양과 길이는 실제, 높낮이는 대략' : q.src === 'real' ? '실제 좌표와 높이' : '')); $('mapInfo').append(d); }
-    // 이 맵에 강한 차
-    const bx = $('mapBest'); bx.textContent = '';
-    const chip = (key, text) => { const b = el('button', 'pick' + (key === k ? ' on' : ''), text); b.onclick = () => this.on.car(key); return b; };
-    for (const q of bestCars(m)) bx.append(chip(q, CARS[q].short));
-    if (MAPS[m].cls === 'f1') for (const q of bestCars(m, 1, FORMULA)) bx.append(chip(q, `F ${CARS[q].short}`));
+    // 이 맵에서 빠른 차: 고른 차와 같은 종류끼리, 페이커가 실제로 달린 순서대로
+    const bx = $('mapBest'), fast = fastCars(m, k), t0 = lapOf(fast[0], m); bx.textContent = ''; $('mapBestCls').textContent = `· ${CLASSES[c.cls].name}`;
+    for (const q of fast) { const b = el('button', 'pick' + (q === k ? ' on' : ''), CARS[q].short), d = lapOf(q, m) - t0; if (d > 0) b.append(el('small', '', ` +${d.toFixed(2)}초`)); b.onclick = () => this.on.car(q); bx.append(b); }
     // 차 설명
     $('carName').textContent = c.name; $('carTag').textContent = c.tag;
     $('carMeta').textContent = `${CLASSES[c.cls].name} · ${c.year} · ${c.ps}마력${c.real.ps !== c.ps ? `(실제 ${c.real.ps})` : ''} · ${c.mass.toLocaleString()}kg · ${{ rear: '후륜', front: '전륜', all: '4륜' }[c.driven]} · ${c.engine}`;
@@ -141,9 +138,9 @@ export class Garage {
     if (this.lastCar !== k) { this.lastCar = k; this.cls = c.cls; this.drawCars(); }
     document.querySelectorAll('.carCard').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
     // 고른 조합 한 줄
-    const e = edge(k, m), rank = bestCars(m, 99, G).indexOf(k) + 1, far = !['f1', 'free'].includes(MAPS[m].cls) && c.cls === 'formula';
-    $('match').textContent = far ? '포뮬러는 서킷용이에요. 바닥이 낮아 이 맵에서는 제 실력이 안 나와요' : e == null ? '' : rank <= 3 ? '이 맵과 잘 맞는 차예요' : rank > G.length - 2 ? '이 맵에서는 조금 불리한 차예요' : '이 맵에서는 보통이에요';
-    $('match').dataset.s = far ? 'bad' : rank <= 3 ? 'good' : rank > G.length - 2 ? 'bad' : '';
+    const t = lapOf(k, m), rank = fast.indexOf(k) + 1, far = !['f1', 'free'].includes(MAPS[m].cls) && c.cls === 'formula';
+    $('match').textContent = (t ? `페이커 기록 ${fmtLap(t)} · ${rank === 1 ? `${CLASSES[c.cls].name}에서 1등` : `1등 ${CARS[fast[0]].short}보다 ${(t - t0).toFixed(2)}초 느림`}` : '') + (far ? ' · 포뮬러는 서킷용이라 이 맵에서는 바닥이 낮아 불리해요' : '');
+    $('match').dataset.s = far ? 'bad' : rank === 1 ? 'good' : '';
     $('modeRow').classList.toggle('off', c.cls === 'formula');
   }
 

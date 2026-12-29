@@ -45,7 +45,7 @@ function formula(o) {
     torqueCurve: [[3000, 420], [6000, 560], [8000, 640], [9500, 650], [10500, 640], [11500, 622], [12500, 560]],
     engineInertia: 0.05, engineBrake: 110, driveEff: 0.94,
     gears: [4.08, 3.38, 2.81, 2.34, 1.95, 1.62, 1.35, 1.12], finalDrive: 4.0, reverseGear: 4, shiftTime: 0.03, shiftGap: 0.12,
-    driven: 'rear', lsd: { preload: 120, ramp: 0.5, viscous: 260 }, handbrake: true, maxSteer: 0.42, driftPush: 0,
+    driven: 'rear', lsd: { preload: 120, ramp: 0.5, viscous: 260 }, handbrake: true, maxSteer: 0.42,
     tireFixed: true,                                              // 전용 슬릭 타이어(타이어 선택과 무관)
     ...o,
     tire: { mu: 1.72 * (o.gripK ?? 1), peakAngle: 0.105, peakSlip: 0.09, shapeC: 1.5, loadSens: 0.07 },
@@ -98,7 +98,7 @@ export const CARS = {
     torqueCurve: [[1000, 105], [2000, 122], [3000, 134], [4000, 142], [5200, 149], [6000, 145], [6600, 138], [7200, 124], [7600, 112]],
     engineInertia: 0.10, engineBrake: 38,
     gears: [3.587, 2.022, 1.384, 1.000, 0.861], finalDrive: 4.30, shiftTime: 0.24,   // [공개] T50 5단
-    driven: 'rear', lsd: { preload: 60, ramp: 0.40, viscous: 120 }, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 60, ramp: 0.40, viscous: 120 },
   }),
   roadster: mk({
     name: 'Eunos Roadster (NA 1.6)', short: '로드스터 NA', cls: 'light', feel: 'mountain', year: '1989~97',
@@ -118,7 +118,7 @@ export const CARS = {
     torqueCurve: [[1000, 98], [2000, 115], [3000, 124], [4000, 131], [5000, 136], [5500, 137], [6000, 134], [6500, 130], [7000, 118], [7200, 110]],
     engineInertia: 0.10, engineBrake: 36,
     gears: [3.136, 1.888, 1.330, 1.000, 0.814], finalDrive: 4.30, shiftTime: 0.20,
-    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 140 }, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 140 },
   }),
   swift: mk({
     name: 'Suzuki Swift Sport (ZC33S)', short: '스위프트', cls: 'light', feel: 'city', year: '2017~25',
@@ -137,7 +137,7 @@ export const CARS = {
     torqueCurve: [[1000, 120], [1500, 165], [2000, 210], [2500, 230], [3500, 230], [4000, 222], [4500, 208], [5000, 194], [5500, 179], [6000, 152], [6300, 135]],
     engineInertia: 0.11, engineBrake: 34,
     gears: [3.615, 2.047, 1.518, 1.156, 0.918, 0.794], finalDrive: 3.944, shiftTime: 0.20,   // [공개] 6단
-    driven: 'front', lsd: { preload: 40, ramp: 0.34, viscous: 150 }, driftPush: 2.3,
+    driven: 'front', lsd: { preload: 40, ramp: 0.34, viscous: 150 },
   }),
   mx5: {
     name: 'Mazda MX-5 (ND 2.0)', short: 'MX-5', cls: 'sport', feel: 'mountain', year: '2016~',
@@ -222,7 +222,7 @@ export const CARS = {
     torqueCurve: [[1000, 165], [2000, 205], [3000, 238], [3700, 250], [4500, 243], [5500, 241], [6500, 240], [7000, 236], [7500, 218]],
     engineInertia: 0.13, engineBrake: 46,
     gears: [3.626, 2.189, 1.541, 1.213, 1.000, 0.767], finalDrive: 4.10, shiftTime: 0.20,   // [공개] 6단
-    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 }, driftPush: 3.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 },
   }),
   ek9: mk({
     name: 'Honda Civic Type R (EK9)', short: '시빅 EK9', cls: 'sport', feel: 'city', year: '1997~2000',
@@ -241,7 +241,7 @@ export const CARS = {
     torqueCurve: [[1000, 98], [2000, 122], [3000, 138], [4000, 147], [5000, 148], [5800, 147], [6200, 154], [7000, 159], [7500, 160], [8200, 158.5], [8600, 148], [8800, 138]],
     engineInertia: 0.09, engineBrake: 44,
     gears: [3.230, 2.105, 1.458, 1.107, 0.848], finalDrive: 4.40, shiftTime: 0.18,   // [공개] 5단
-    driven: 'front', lsd: { preload: 60, ramp: 0.42, viscous: 170 }, driftPush: 2.6,
+    driven: 'front', lsd: { preload: 60, ramp: 0.42, viscous: 170 },
   }),
   s15: mk({
     name: 'Nissan Silvia S15 Spec-R', short: '실비아 S15', cls: 'turbo', feel: 'mountain', year: '1999~2002',
@@ -260,7 +260,7 @@ export const CARS = {
     torqueCurve: [[1000, 140], [2000, 185], [3000, 235], [4000, 266], [4800, 275], [5600, 275], [6400, 274], [7000, 240], [7300, 215]],
     engineInertia: 0.15, engineBrake: 45,
     gears: [3.626, 2.200, 1.541, 1.213, 1.000, 0.767], finalDrive: 3.692, shiftTime: 0.22,   // [공개] 6단
-    driven: 'rear', lsd: { preload: 40, ramp: 0.38, viscous: 130 }, driftPush: 3.2, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 40, ramp: 0.38, viscous: 130 },
   }),
 
   rx7: mk({
@@ -280,7 +280,7 @@ export const CARS = {
     torqueCurve: [[1000, 120], [2000, 205], [2500, 255], [3500, 290], [4500, 306], [5000, 314], [6000, 310], [6500, 302.5], [7000, 285], [7500, 262], [8000, 232]],
     engineInertia: 0.10, engineBrake: 34,
     gears: [3.483, 2.015, 1.391, 1.000, 0.719], finalDrive: 4.30, shiftTime: 0.22,   // [공개] 5단
-    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 }, driftPush: 3.5, driftRear: { semi: 0.96, sport: 0.98, street: 1 },
+    driven: 'rear', lsd: { preload: 45, ramp: 0.40, viscous: 140 },
   }),
   // ───────── 도시형: 순간가속과 트랙션의 4륜 ─────────
   gryaris: mk({
@@ -301,7 +301,7 @@ export const CARS = {
     engineInertia: 0.14, engineBrake: 42,
     gears: [3.538, 2.238, 1.535, 1.162, 0.919, 0.767], finalDrive: 3.941, shiftTime: 0.28, driveEff: 0.82,   // [공개·환산] 6단
     driven: 'all', split: 0.52, driftSplit: 0.72, center: { preload: 100, ramp: 0.7, viscous: 900 },
-    lsdF: { preload: 30, ramp: 0.28, viscous: 110 }, lsd: { preload: 40, ramp: 0.35, viscous: 130 }, driftPush: 1.8,
+    lsdF: { preload: 30, ramp: 0.28, viscous: 110 }, lsd: { preload: 40, ramp: 0.35, viscous: 130 },
   }),
   evox: mk({
     name: 'Mitsubishi Lancer Evolution X', short: '란에보 X', cls: 'turbo', feel: 'city', year: '2007~16',
@@ -321,7 +321,7 @@ export const CARS = {
     engineInertia: 0.17, engineBrake: 52,
     gears: [3.655, 2.368, 1.754, 1.322, 1.008, 0.775], finalDrive: 4.062, shiftTime: 0.10, driveEff: 0.86,   // 듀얼클러치 6단
     driven: 'all', split: 0.5, driftSplit: 0.62, center: { preload: 140, ramp: 0.65, viscous: 1000 },
-    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 2.1,
+    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 },
   }),
   ioniq5n: mk({
     name: 'Hyundai Ioniq 5 N', short: '아이오닉 5 N', cls: 'gt', feel: 'circuit', year: '2023~',
@@ -341,7 +341,7 @@ export const CARS = {
     engineInertia: 0.03, engineBrake: 190, driveEff: 0.94,
     gears: [1], finalDrive: 10.65, reverseGear: 0.6, shiftTime: 0,
     driven: 'all', split: 0.62, driftSplit: 0.95, center: { preload: 200, ramp: 0.55, viscous: 900 },
-    lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 }, driftPush: 0, holdDecel: 8,
+    lsdF: null, lsd: { preload: 60, ramp: 0.4, viscous: 200 },
     boost: 0.3,                                                     // 전기모터는 원래 저속 힘이 커서 출발 부스트를 덜 받는다
   }),
 
@@ -363,7 +363,7 @@ export const CARS = {
     torqueCurve: [[1000, 250], [2000, 310], [3000, 365], [4000, 405], [5000, 440], [6300, 465], [7500, 455], [8500, 434], [9000, 405]],
     engineInertia: 0.12, engineBrake: 70,
     gears: [3.75, 2.38, 1.72, 1.34, 1.11, 0.96, 0.84], finalDrive: 4.55, shiftTime: 0.05,   // [공개 + 최종감속 추정] PDK 7단
-    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 2.1, holdDecel: 5,
+    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 },
   }),
   m4: mk({
     name: 'BMW M4 Competition (G82)', short: 'M4', cls: 'gt', feel: 'circuit', year: '2020~',
@@ -382,7 +382,7 @@ export const CARS = {
     torqueCurve: [[1000, 300], [2000, 520], [2750, 650], [5500, 650], [6250, 573], [6800, 522], [7200, 485]],
     engineInertia: 0.2, engineBrake: 65,
     gears: [5.000, 3.200, 2.143, 1.720, 1.313, 1.000, 0.823, 0.640], finalDrive: 3.154, reverseGear: 3.478, shiftTime: 0.10,   // [공개]
-    driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 }, driftPush: 0.9, holdDecel: 4,
+    driven: 'rear', lsd: { preload: 60, ramp: 0.45, viscous: 180 },
   }),
 
   gtr: mk({
@@ -403,7 +403,7 @@ export const CARS = {
     engineInertia: 0.19, engineBrake: 66,
     gears: [4.056, 2.301, 1.595, 1.248, 1.001, 0.796], finalDrive: 3.70, shiftTime: 0.08, driveEff: 0.86,   // [공개] 듀얼클러치 6단
     driven: 'all', split: 0.60, driftSplit: 0.72, center: { preload: 140, ramp: 0.65, viscous: 1000 },
-    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 }, driftPush: 1.1, holdDecel: 4,
+    lsdF: { preload: 30, ramp: 0.28, viscous: 120 }, lsd: { preload: 90, ramp: 0.5, viscous: 220 },
   }),
   '720s': mk({
     name: 'McLaren 720S', short: '720S', cls: 'super', feel: 'circuit', year: '2017~22',
@@ -422,7 +422,7 @@ export const CARS = {
     torqueCurve: [[1000, 320], [2000, 480], [3000, 640], [4000, 700], [5500, 770], [6500, 762], [7500, 674], [8200, 585]],
     engineInertia: 0.16, engineBrake: 75,
     gears: [3.98, 2.61, 1.91, 1.48, 1.16, 0.91, 0.69], finalDrive: 3.31, shiftTime: 0.05,
-    driven: 'rear', lsd: { preload: 40, ramp: 0.32, viscous: 140 }, driftPush: 0, holdDecel: 5,
+    driven: 'rear', lsd: { preload: 40, ramp: 0.32, viscous: 140 },
   }),
   pista: mk({
     name: 'Ferrari 488 Pista', short: '488 피스타', cls: 'super', feel: 'circuit', year: '2018~20',
@@ -441,7 +441,7 @@ export const CARS = {
     torqueCurve: [[1000, 330], [2000, 540], [3000, 690], [4500, 755], [6000, 757], [7000, 695], [8000, 632], [8200, 600]],
     engineInertia: 0.15, engineBrake: 75,
     gears: [3.08, 2.19, 1.63, 1.29, 1.03, 0.84, 0.69], finalDrive: 4.44, shiftTime: 0.04,   // [공개] 듀얼클러치 7단
-    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 150 }, driftPush: 0, holdDecel: 5,
+    driven: 'rear', lsd: { preload: 45, ramp: 0.34, viscous: 150 },
   }),
   gt2rs: mk({
     name: 'Porsche 911 GT2 RS (991.2)', short: '911 GT2 RS', cls: 'super', feel: 'circuit', year: '2017~19',
@@ -460,7 +460,7 @@ export const CARS = {
     torqueCurve: [[1000, 320], [2000, 600], [2500, 750], [4500, 750], [5500, 742], [6300, 728], [7000, 702.5], [7200, 680]],
     engineInertia: 0.16, engineBrake: 72,
     gears: [3.91, 2.29, 1.58, 1.18, 0.94, 0.79, 0.67], finalDrive: 3.96, shiftTime: 0.05,   // [공개] PDK 7단
-    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 }, driftPush: 0, holdDecel: 5,
+    driven: 'rear', lsd: { preload: 90, ramp: 0.45, viscous: 220 },
   }),
   // team: 이 게임에서 만든 가상 팀 [이름, 엠블럼(js/brands.js)]
   // ───────── 포뮬러: 무게·출력은 규정대로 같고(768kg · 750kW) 공력과 타이어 성향만 다르다 ─────────
@@ -503,21 +503,20 @@ export const CARS = {
 };
 
 // 같은 종류끼리 성능 맞추기(38차): 실제 제원 그대로면 같은 종류에서도 직선 1km가 3~4초씩 벌어져서, 아무리 잘 몰아도 느린 차로는 이길 수 없었다.
-// 접지력(grip)·출력(pow)·공기저항(cda)·최종감속(fd)에 곱하는 배율과 최고속 제한(vmax, km/h). 서서 출발해 1km 가는 시간과 최고속이 같아지게 힘을, 서킷 랩타임이 같아지게 접지력을 구했다
-// 39차: 랩타임을 계산값이 아니라 '봇이 실제로 달린 시간'으로 맞춘다. 드리프트로 도는 산길·도시에서는 앞바퀴 굴림과 4륜이 5~8%나 빨랐다(앞바퀴가 가는 쪽으로 끌어당겨서).
-// 그건 차마다의 드리프트 추진(driftPush)으로 맞췄다. 푸는 도구는 dev/cal39.mjs
+// 접지력(grip)·출력(pow)·공기저항(cda)·최종감속(fd)에 곱하는 배율, 더하는 다운포스(cl, 40차), 최고속 제한(vmax, km/h). 서서 출발해 1km 가는 시간과 최고속이 같아지게 힘을, 서킷 랩타임이 같아지게 접지력을 구했다
+// 40차: 랩타임은 '가장 빠른 라인을 한계까지 연습한 봇'(js/ace.js)이 실제로 달린 시간으로 맞춘다. 맵 101개를 다 달려 보니 빠른 서킷에서는 911(다운포스가 셈)이 아이오닉보다 6%까지, GR86이 시빅보다 3.7%까지 빨랐다. 그래서 다운포스 차이도 좁혔다(cl). 드리프트는 보정이 없어져서(타이어 힘만) 따로 맞출 것이 없다. 푸는 도구는 dev-40/gt40.mjs
 const TUNE = {
-  s15: { grip: 1.012, pow: 1.04, cda: 0.969 }, evox: { grip: 0.976 }, gryaris: { grip: 0.970, pow: 0.965, cda: 1.023, vmax: 243 },
-  gt3rs: { grip: 0.946, pow: 0.935, cda: 0.842, vmax: 290 }, m4: { grip: 1.121, pow: 1.052, cda: 0.871, vmax: 290 }, ioniq5n: { grip: 0.984, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290 },
-  fw45: { grip: 1.009, cda: 1.449 }, mcl38: { grip: 0.993, cda: 0.817 }, sf23: { grip: 1.016, cda: 0.883 },
-  // 39차에 들어온 차: 라이트는 AE86, 스포츠는 MX-5, 터보는 S15, GT는 M4, 슈퍼카는 720S에 맞췄다
-  roadster: { grip: 0.966, pow: 1.076, cda: 1.12 }, swift: { grip: 0.870, pow: 0.913, cda: 0.93 }, gr86: { grip: 0.953, pow: 0.923, cda: 1.323 }, ek9: { grip: 0.918, pow: 1.082, cda: 1.15 },
-  rx7: { grip: 1.008, pow: 0.882, cda: 1.267 }, gtr: { grip: 1.043, pow: 1.021, cda: 0.889, vmax: 290 }, pista: { grip: 0.970, cda: 0.945 }, gt2rs: { grip: 1.023, pow: 1.139, cda: 1.146 },
+  ae86: { grip: 0.986 }, roadster: { grip: 0.965, pow: 1.076, cda: 1.12 }, swift: { grip: 0.882, pow: 0.913, cda: 0.965, cl: 0.6 },
+  mx5: { grip: 1.0 }, gr86: { grip: 0.938, pow: 0.923, cda: 1.323 }, ek9: { grip: 0.935, pow: 1.082, cda: 1.15, cl: 0.65 },
+  s15: { grip: 1.016, pow: 1.04, cda: 0.998 }, rx7: { grip: 0.991, pow: 0.882, cda: 1.267 }, gryaris: { grip: 0.974, pow: 0.965, cda: 1.023, vmax: 243, cl: 0.3 }, evox: { grip: 0.982 },
+  ioniq5n: { grip: 1.039, pow: 1.046, cda: 0.868, fd: 0.86, vmax: 290, cl: 1.26 }, gt3rs: { grip: 0.971, pow: 0.935, cda: 0.842, vmax: 290, cl: -1.94 }, m4: { grip: 1.068, pow: 1.052, cda: 0.871, vmax: 290, cl: 0.8 }, gtr: { grip: 1.012, pow: 1.021, cda: 0.889, vmax: 290, cl: 0.7 },
+  '720s': { grip: 1.001 }, pista: { grip: 0.966, cda: 0.945, cl: -0.3 }, gt2rs: { grip: 1.026, pow: 1.139, cda: 1.146 },
+  rb19: { grip: 0.998 }, fw45: { grip: 1.014, cda: 1.449 }, mcl38: { grip: 0.977, cda: 0.817 }, sf23: { grip: 1.029, cda: 0.883 },
 };
 for (const [k, c] of Object.entries(CARS)) {
   const f = FEEL[c.feel], t = TUNE[k] || {};
   c.real = { mu: c.tire.mu, ClA: c.ClA, maxSteer: c.maxSteer, torqueCurve: c.torqueCurve, CdA: c.CdA, finalDrive: c.finalDrive, vmax: c.vmax, ps: c.ps };     // 실제 값(비교용, realCar가 쓴다)
-  c.tire.mu *= f.grip * (t.grip ?? 1); c.ClA = c.ClA * f.aero + f.aeroAdd;
+  c.tire.mu *= f.grip * (t.grip ?? 1); c.ClA = c.ClA * f.aero + f.aeroAdd + (t.cl ?? 0);
   if (t.pow) { c.torqueCurve = c.torqueCurve.map(([r, q]) => [r, q * t.pow]); c.ps = Math.round(c.ps * t.pow); } c.CdA *= t.cda ?? 1; c.finalDrive *= t.fd ?? 1; if (t.vmax) c.vmax = t.vmax / 3.6;
   c.cgEff = c.cgHeight / f.grip;                                     // 접지력이 커진 만큼 쏠림도 커져서 안쪽 바퀴가 뜬다 → 쏠리는 정도는 실제 차 수준으로 유지
   c.gripUp = f.grip; c.boost = c.boost ?? f.boost; c.turn = f.turn; c.rearHold = REAR_HOLD; c.scrub = SCRUB; c.slick = c.driven === 'all' ? AWD_SLICK : 1;
